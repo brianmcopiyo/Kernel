@@ -1,0 +1,27 @@
+#ifndef DRIVERS_GPU_FRAMEBUFFER_H
+#define DRIVERS_GPU_FRAMEBUFFER_H
+
+#include <stddef.h>
+#include <stdint.h>
+#include "../../boot/limine.h"
+
+struct framebuffer_info {
+    uint32_t *address;
+    uint64_t width;
+    uint64_t height;
+    uint64_t pitch;
+    uint16_t bpp;
+    uint8_t red_shift;
+    uint8_t green_shift;
+    uint8_t blue_shift;
+    int ready;
+};
+
+int framebuffer_init(const struct limine_framebuffer_response *response);
+struct framebuffer_info framebuffer_get_info(void);
+uint32_t framebuffer_pack_rgb(uint8_t red, uint8_t green, uint8_t blue);
+void framebuffer_put_pixel(uint64_t x, uint64_t y, uint32_t color);
+void framebuffer_fill_rect(uint64_t x, uint64_t y, uint64_t width, uint64_t height, uint32_t color);
+void framebuffer_clear(uint32_t color);
+
+#endif

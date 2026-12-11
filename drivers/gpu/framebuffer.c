@@ -1,0 +1,68 @@
+#include "framebuffer.h"
+
+static struct framebuffer_info active_fb;
+
+int framebuffer_init(const struct limine_framebuffer_response *response) {
+    if (response == NULL || response->framebuffer_count == 0 || response->framebuffers[0] == NULL) {
+        active_fb.ready = 0;
+        return -1;
+    }
+
+    const struct limine_framebuffer *fb = response->framebuffers[0];
+    active_fb.address = (uint32_t *)fb->address;
+    active_fb.width = fb->width;
+    active_fb.height = fb->height;
+    active_fb.pitch = fb->pitch;
+    active_fb.bpp = fb->bpp;
+    active_fb.red_shift = fb->red_mask_shift;
+    active_fb.green_shift = fb->green_mask_shift;
+    active_fb.blue_shift = fb->blue_mask_shift;
+    active_fb.ready = (active_fb.address != NULL && active_fb.bpp == 32) ? 1 : 0;
+
+    return active_fb.ready ? 0 : -1;
+}
+
+struct framebuffer_info framebuffer_get_info(void) {
+    return active_fb;
+}
+
+uint32_t framebuffer_pack_rgb(uint8_t red, uint8_t green, uint8_t blue) {
+    return ((uint32_t)red << active_fb.red_shift) |
+           ((uint32_t)green << active_fb.green_shift) |
+           ((uint32_t)blue << active_fb.blue_shift);
+}
+
+void framebuffer_put_pixel(uint64_t x, uint64_t y, uint32_t color) {
+    if (!active_fb.ready || x >= active_fb.width || y >= active_fb.height) {
+        return;
+    }
+
+    uint8_t *row = (uint8_t *)active_fb.address + (y * active_fb.pitch);
+    uint32_t *pixel = (uint32_t *)(row + (x * sizeof(uint32_t)));
+    *pixel = color;
+}
+
+void framebuffer_fill_rect(uint64_t x, uint64_t y, uint64_t width, uint64_t height, uint32_t color) {
+    if (!active_fb.ready || x >= active_fb.width || y >= active_fb.height) {
+        return;
+    }
+
+    uint64_t max_x = x + width;
+    uint64_t max_y = y + height;
+    if (max_x > active_fb.width) {
+        max_x = active_fb.width;
+    }
+    if (max_y > active_fb.height) {
+        max_y = active_fb.height;
+    }
+
+    for (uint64_t py = y; py < max_y; py++) {
+        for (uint64_t px = x; px < max_x; px++) {
+            framebuffer_put_pixel(px, py, color);
+        }
+    }
+}
+
+void framebuffer_clear(uint32_t color) {
+    framebuffer_fill_rect(0, 0, active_fb.width, active_fb.height, color);
+}

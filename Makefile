@@ -1,0 +1,57 @@
+CC ?= x86_64-elf-gcc
+LD ?= x86_64-elf-ld
+QEMU ?= qemu-system-x86_64
+XORRISO ?= xorriso
+LIMINE ?= limine
+LIMINE_DIR ?= /usr/local/share/limine
+
+CFLAGS := -std=gnu11 -ffreestanding -fno-stack-protector -fno-pic -mno-red-zone -mcmodel=kernel -mgeneral-regs-only -Wall -Wextra -Werror
+LDFLAGS := -nostdlib -z max-page-size=0x1000 -T linker.ld
+
+SRCS := \
+	arch/x86_64/gdt.c \
+	arch/x86_64/idt.c \
+	arch/x86_64/pic.c \
+	arch/x86_64/pit.c \
+	boot/requests.c \
+	core/kmain.c \
+	core/shell.c \
+	drivers/serial/uart16550.c \
+	drivers/gpu/framebuffer.c \
+	drivers/gpu/font.c \
+	drivers/console/console.c \
+	drivers/input/ps2_keyboard.c \
+	mm/pmm.c \
+	mm/vmm.c \
+	mm/heap.c
+
+OBJS := $(patsubst %.c,build/%.o,$(SRCS))
+TARGET := build/kernel.elf
+ISO := build/kernel.iso
+
+.PHONY: all iso run clean
+
+all: $(TARGET)
+
+$(TARGET): $(OBJS) linker.ld
+	mkdir -p $(dir $@)
+	$(LD) $(LDFLAGS) $(OBJS) -o $@
+
+build/%.o: %.c
+	mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -c $< -o $@
+
+iso: $(TARGET) limine.conf
+	mkdir -p build/iso_root/boot build/iso_root/EFI/BOOT
+	cp $(TARGET) build/iso_root/boot/kernel.elf
+	cp limine.conf build/iso_root/limine.conf
+	cp $(LIMINE_DIR)/limine-bios.sys $(LIMINE_DIR)/limine-bios-cd.bin $(LIMINE_DIR)/limine-uefi-cd.bin build/iso_root/boot/
+	cp $(LIMINE_DIR)/BOOTX64.EFI build/iso_root/EFI/BOOT/BOOTX64.EFI
+	$(XORRISO) -as mkisofs -b boot/limine-bios-cd.bin -no-emul-boot -boot-load-size 4 -boot-info-table --efi-boot boot/limine-uefi-cd.bin -efi-boot-part --efi-boot-image --protective-msdos-label build/iso_root -o $(ISO)
+	$(LIMINE) bios-install $(ISO)
+
+run: iso
+	$(QEMU) -M q35 -cdrom $(ISO) -serial stdio -no-reboot
+
+clean:
+	rm -rf build

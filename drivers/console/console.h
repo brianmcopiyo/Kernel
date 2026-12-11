@@ -1,0 +1,12 @@
+#ifndef DRIVERS_CONSOLE_CONSOLE_H
+#define DRIVERS_CONSOLE_CONSOLE_H
+
+#include <stdint.h>
+
+void console_init(uint32_t fg_rgb, uint32_t bg_rgb);
+void console_putc(char c);
+void console_puts(const char *str);
+void console_put_hex64(uint64_t value);
+void console_put_dec(uint64_t value);
+
+#endif
