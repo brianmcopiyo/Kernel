@@ -1,0 +1,70 @@
+# Kernel
+
+A freestanding x86_64 kernel booted by Limine. It initializes the serial console, framebuffer console, memory managers, PCI bus, AHCI storage, and a small RFS1 filesystem, then starts an interactive shell.
+
+## Requirements
+
+- `x86_64-elf-gcc` and `x86_64-elf-ld`, or a host `gcc`/`ld` that can produce freestanding x86_64 objects
+- GNU Make
+- `xorriso`
+- Limine installed so its BIOS and UEFI boot files are available under `LIMINE_DIR` (default `/usr/local/share/limine`)
+- `qemu-system-x86_64` for local boot
+
+Compile flags are `-std=gnu11 -ffreestanding -fno-stack-protector -fno-pic -mno-red-zone -mcmodel=kernel -mgeneral-regs-only -Wall -Wextra -Werror`.
+
+## Build
+
+```sh
+make clean && make
+make iso
+```
+
+`make` builds `build/kernel.elf`. `make iso` creates `build/kernel.iso` and installs the Limine BIOS stages.
+
+An equivalent build with the host compiler is:
+
+```sh
+make CC=gcc LD=ld clean all
+```
+
+## Boot
+
+```sh
+make run
+```
+
+This starts QEMU with `-M q35`, boots the ISO, and connects COM1 to the terminal. The framebuffer console mirrors serial output and accepts PS/2 keyboard input.
+
+To expose a SATA disk to the AHCI controller, attach a raw image as an IDE/SATA drive, for example:
+
+```sh
+qemu-system-x86_64 -M q35 -cdrom build/kernel.iso -drive file=disk.img,if=none,id=hd0,format=raw -device ide-hd,drive=hd0 -serial stdio -no-reboot
+```
+
+The kernel scans PCI, initializes the AHCI controller at class `1/6`, registers ATA disks as block devices, and mounts block device 0 when an `RFS1` superblock is present at LBA 1.
+
+## Filesystem and storage
+
+AHCI DMA reads and writes 512-byte sectors. Registered disks appear as `sd*` devices. `disks` lists active AHCI ports and registered block devices. `readtest` reads sector 0 of the first block device and prints its first 16 bytes in hexadecimal.
+
+The filesystem uses magic `RFS1` (`0x52465331`). The superblock occupies LBA 1 and holds up to 16 directory entries. File data starts at LBA 8. Names are at most 31 characters. Append rebuilds a file with its previous contents plus the new bytes and reallocates sectors when needed. An appended file cannot exceed 4096 bytes.
+
+## Shell commands
+
+| Command | Description |
+| --- | --- |
+| `help` | List available commands |
+| `uptime` | Print seconds since the PIT started |
+| `ticks` | Print the PIT tick count |
+| `meminfo` | Print total and free physical pages |
+| `pci` | List enumerated PCI devices |
+| `disks` | List AHCI ports and block devices |
+| `readtest` | Read sector 0 and print the first 16 bytes |
+| `ls` | List files on the mounted filesystem |
+| `stat <filename>` | Print name, size, and starting sector |
+| `cat <filename>` | Print file contents |
+| `write <filename> <text>` | Create or replace a file |
+| `rm <filename>` | Delete a file |
+| `clear` | Clear the console |
+
+`vfs_append_file` can extend an existing file or create it when the name is new. The shell `append` command is added in the following integration step.
