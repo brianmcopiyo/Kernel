@@ -1,26 +1,10 @@
 #include "width.h"
 #include "../variant.h"
-#include "../x86_64/io.h"
 
 extern char variant_profile_width;
 
 static volatile uint8_t variant_probe;
-
-uint8_t variant_mask8(uint16_t value) {
-    return (uint8_t)(value & ARCH_PORT_MASK);
-}
-
-uint8_t variant_reg_read8(arch_port_t port) {
-    return variant_mask8(port_inb((uint16_t)port));
-}
-
-void variant_reg_write8(arch_port_t port, uint8_t value) {
-    port_outb((uint16_t)port, variant_mask8(value));
-}
-
-arch_word_t variant_word_narrow(uint16_t value) {
-    return (arch_word_t)variant_mask8(value);
-}
+static volatile uint8_t variant_window[ARCH_PAGE_SIZE];
 
 int variant_extent_ok(uint64_t base, uint64_t length) {
     if (length == 0ULL || length > ARCH_EXTENT_LIMIT) {
@@ -39,21 +23,18 @@ int variant_extent_ok(uint64_t base, uint64_t length) {
 }
 
 void variant_boot_init(void) {
+    uint8_t offset = variant_zero_page_offset(0x01A5U);
     variant_probe = variant_word_narrow(0x1A5U);
-    (void)variant_extent_ok((uint64_t)variant_probe, 16ULL);
-    (void)variant_mask8(variant_probe);
-}
-
-const char *variant_profile(void) {
-    return "byte-banked";
-}
-
-uint64_t variant_extent_span(void) {
-    return 16ULL;
-}
-
-uint64_t variant_link_width(void) {
-    return (uint64_t)(uintptr_t)&variant_profile_width;
+    variant_probe = variant_byte_add_wrap(variant_probe, 0x80U);
+    variant_probe = variant_byte_add_sat(0xF0U, 0x20U);
+    variant_probe = variant_byte_sub_wrap(0x10U, 0x20U);
+    variant_probe = variant_bank_window(0x02U, offset);
+    variant_bus_write_byte((uint8_t *)variant_window, variant_bank_window(0x02U, offset), variant_probe);
+    variant_probe = variant_bus_read_byte((const uint8_t *)variant_window, offset);
+    (void)variant_zero_page_ok(offset);
+    (void)variant_bank_address(0x02U, offset);
+    (void)variant_extent_ok((uint64_t)offset, 16ULL);
+    (void)ARCH_BUS_BYTES;
 }
 
 const char *variant_name(void) {
@@ -62,6 +43,10 @@ const char *variant_name(void) {
 
 const char *variant_label(void) {
     return ARCH_VARIANT_LABEL;
+}
+
+const char *variant_profile(void) {
+    return ARCH_VARIANT_PROFILE;
 }
 
 unsigned int variant_width_bits(void) {
@@ -78,4 +63,12 @@ unsigned int variant_addr_bits(void) {
 
 uint64_t variant_kernel_base(void) {
     return ARCH_KERNEL_BASE;
+}
+
+uint64_t variant_extent_span(void) {
+    return 16ULL;
+}
+
+uint64_t variant_link_width(void) {
+    return (uint64_t)(uintptr_t)&variant_profile_width;
 }

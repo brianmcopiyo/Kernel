@@ -53,7 +53,7 @@ SRCS := $(SHARED_SRCS) arch/64bit/boot.c
 OBJS := $(patsubst %.c,build/%.o,$(SRCS))
 TARGET := build/kernel.elf
 ISO := build/kernel.iso
-VARIANT_8BIT_OBJS := $(patsubst %.c,build/8bit/%.o,$(SHARED_SRCS)) build/8bit/arch/8bit/boot.o
+VARIANT_8BIT_OBJS := $(patsubst %.c,build/8bit/%.o,$(SHARED_SRCS)) build/8bit/arch/8bit/boot.o build/8bit/arch/8bit/bus.o
 VARIANT_16BIT_OBJS := $(patsubst %.c,build/16bit/%.o,$(SHARED_SRCS)) build/16bit/arch/16bit/boot.o
 VARIANT_32BIT_OBJS := $(patsubst %.c,build/32bit/%.o,$(SHARED_SRCS)) build/32bit/arch/32bit/boot.o
 VARIANT_64BIT_OBJS := $(patsubst %.c,build/64bit/%.o,$(SHARED_SRCS)) build/64bit/arch/64bit/boot.o
@@ -116,7 +116,7 @@ build/8bit/arch/8bit/%.o: arch/8bit/%.c arch/8bit/width.h arch/variant.h
 	mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -DARCH_VARIANT_8BIT -Iarch/8bit -c $< -o $@
 
-build/8bit/kernel.elf: $(VARIANT_8BIT_OBJS) arch/8bit/linker.ld
+build/8bit/kernel.elf: $(VARIANT_8BIT_OBJS) arch/8bit/linker.ld arch/8bit/bus.c
 	mkdir -p $(dir $@)
 	$(LD) -nostdlib -z max-page-size=0x1000 -T arch/8bit/linker.ld $(VARIANT_8BIT_OBJS) -o $@
 

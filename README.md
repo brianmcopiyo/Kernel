@@ -58,7 +58,7 @@ The kernel is a small educational operating-system core. It runs as a 64-bit ELF
 | `arch/variant.h` | Shared variant identity, profile, link width, and extent interface implemented by each width folder |
 | `boot/` | Limine requests and boot protocol headers |
 | `arch/x86_64/` | GDT, IDT, PIC, PIT, and port I/O |
-| `arch/8bit/` | 8-bit data and word width traits, register and port helpers, and bounded narrow extents |
+| `arch/8bit/` | 8-bit accumulator profile with byte-wide bus transfers, zero-page and banked `0xFF` windows, wrapping and saturating byte arithmetic, and narrow port helpers |
 | `arch/16bit/` | 16-bit word and segment traits, port and offset helpers, and bounded 16-bit addresses |
 | `arch/32bit/` | 32-bit address and register width traits, page and descriptor helpers, and variant entry hooks |
 | `arch/64bit/` | Single 64-bit x86_64 higher-half Limine entry, HHDM, DMA, page bounds, and 32-bit compatibility bridges |

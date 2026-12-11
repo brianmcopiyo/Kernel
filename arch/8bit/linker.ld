@@ -1,6 +1,8 @@
 ENTRY(kmain)
 
 variant_profile_width = 8;
+variant_profile_bus = 1;
+variant_profile_window = 255;
 
 PHDRS
 {
