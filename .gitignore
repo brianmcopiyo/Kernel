@@ -93,3 +93,4 @@ $RECYCLE.BIN/
 .env
 .env.*
 !.env.example
+tools/__pycache__/
