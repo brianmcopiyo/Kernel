@@ -55,6 +55,7 @@ Example session:
 write hello.txt Hello
 append hello.txt world
 cat hello.txt
+truncate hello.txt 5
 stat hello.txt
 ls
 rm hello.txt
@@ -76,5 +77,6 @@ rm hello.txt
 | `cat <filename>` | Print file contents |
 | `write <filename> <text>` | Create or replace a file |
 | `append <filename> <text>` | Append text to a file, creating it if needed |
+| `truncate <filename> <size>` | Set a file size, keeping leading bytes or extending with zeros |
 | `rm <filename>` | Delete a file |
 | `clear` | Clear the console |
