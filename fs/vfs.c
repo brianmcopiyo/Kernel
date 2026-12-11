@@ -1044,6 +1044,9 @@ int vfs_find_file(const char *name, struct vfs_file_info *out_info) {
 }
 
 int vfs_stat(const char *name, struct vfs_file_info *out_info) {
+    if (guard_path(name, VFS_OP_READ) != 0) {
+        return -1;
+    }
     return vfs_find_file(name, out_info);
 }
 
