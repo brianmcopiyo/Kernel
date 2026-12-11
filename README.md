@@ -38,7 +38,7 @@ The kernel is a small educational operating-system core. It runs as a 64-bit ELF
 | Filesystem | RFS1 volume with files, directories, copy, move, and compression |
 | Shell | Commands, history, aliases, scripts, pipes, redirection, and wildcards |
 | Network | Static IPv4 address, ARP, ICMP ping, UDP send, and HTTP GET |
-| Store | Catalog listing, install, update, removal, path protection, and staged system updates |
+| Store | Launchable store session, catalog listing, install, update, removal, path protection, and staged system updates |
 
 ### 1.2 Source layout
 
@@ -433,6 +433,10 @@ The stack supports Ethernet frames, ARP resolution with an 8-entry cache, IPv4, 
 
 The store downloads packages from an HTTP catalog server. By default it contacts `10.0.2.2` on port `8080`. `STORE_HOST` and `STORE_PORT` change that destination.
 
+Launch the interactive store app with `store` or `app store`. The session uses the prompt `store> `. Inside that session, `list`, `check`, `install <app>`, `update [app]`, `remove <app>`, `apply`, `policy`, `acl`, `policy unsigned|restrict|signed on|off`, and `exec <app> <read|write|append|stat|rm> <path> [data]` run directly. `exit` or `quit` returns to the main `> ` prompt. From the main prompt, `store <subcommand>` still runs the same operations.
+
+Store status and policy labels are amber. Package names, versions, paths, and data are green. Captured pipeline and redirection output stays free of ANSI escape sequences.
+
 Installed packages are recorded in `/packages.db`. Each package payload is written as `/pkg.<name>`. The catalog holds up to 8 packages, names may be up to 19 characters, and payloads may be up to 2048 bytes.
 
 The sample server in `tools/app_server.py` publishes:
@@ -443,15 +447,20 @@ The sample server in `tools/app_server.py` publishes:
 | `clock` | 1 | Signed |
 | `notes` | 2 | Signed |
 | `system` | 1 by default, or `/tmp/store-system-version` | Signed |
+| `store` | 1 by default, or `/tmp/store-app-version` | Signed |
 
 The running system is a built-in package named `system`. Its current version is compiled as `1`. `store list` always shows that entry as installed, with the compiled version as the local version. When the catalog offers a higher system version, the listing also shows the available version. The sample server publishes `system` as a signed 64-bit x86_64 ELF image.
+
+The store app is also an installed package named `store`, with compiled version `1` until a higher catalog version is installed. `list` shows `store` as installed. `check` compares `system`, `store`, and other installed packages with the catalog. `update store` downloads a higher `store` version, writes the payload to `/pkg.store`, and records the installed version in `/packages.db`.
 
 Signed packages carry an FNV-style signature over the name, version, and payload. Unsigned packages install while unsigned installs are allowed, which is the default. System updates always require a signed package and a valid signature.
 
 | Command | Behavior |
 | --- | --- |
-| `store list` | Fetches `/catalog` and prints name, version, signature state, and local install state, including the built-in `system` package |
-| `store check` | Reports whether `system` is current or a higher version is available, and lists installed packages with newer catalog versions |
+| `store` | Starts the interactive store session with the `store> ` prompt |
+| `app store` | Starts the same interactive store session |
+| `store list` | Fetches `/catalog` and prints name, version, signature state, and local install state, including the built-in `system` package and the `store` package |
+| `store check` | Reports whether `system` and `store` are current or a higher version is available, and lists installed packages with newer catalog versions |
 | `store install <app>` | Downloads `/package/<app>` and installs it when it is not already present |
 | `store update <app>` | Replaces an installed package when the catalog version is newer |
 | `store update system` | Stages a higher signed system ELF for the next reboot |
@@ -587,10 +596,13 @@ Commands are grouped by purpose. The `help` command prints the full command list
 
 | Command | Description |
 | --- | --- |
-| `store list` | List catalog packages and local install state, including `system` |
-| `store check` | Check for a higher system version and newer installed package versions |
+| `store` | Start the interactive store session |
+| `app store` | Start the interactive store session |
+| `store list` | List catalog packages and local install state, including `system` and `store` |
+| `store check` | Check for a higher system version, a higher store version, and newer installed package versions |
 | `store install <app>` | Download and install a package |
-| `store update [app]` | Update one package, stage `system` when requested, or update installed packages and stage a higher system version when no name is given |
+| `store update [app]` | Update one package, including `store`, stage `system` when requested, or update installed packages and stage a higher system version when no name is given |
+| `exit` / `quit` | Leave the interactive store session and return to the main prompt |
 | `store apply` | Place the staged system ELF at `/boot/kernel.elf` before copying it to `boot():/boot/kernel.elf` |
 | `store remove <app>` | Remove an installed package, except the built-in `system` package |
 | `store unsigned [on\|off]` | Show or change whether unsigned packages may be installed |
@@ -734,6 +746,12 @@ store exec clock read /pkg.clock
 store check
 store update system
 store apply
+store update store
+store
+list
+check
+policy
+exit
 store remove hello
 ```
 
@@ -840,6 +858,7 @@ The console uses a bitmap font on the Limine framebuffer, with a 16-pixel margin
 | RFS1 file size | 4096 bytes |
 | Store catalog size | 8 packages |
 | System version | 1 |
+| Store app version | 1 |
 | System staging payload | `/store/staging/kernel.elf` |
 | System pending state | `/store/system.next` |
 | System boot image | `/boot/kernel.elf` |
