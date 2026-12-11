@@ -537,7 +537,7 @@ On startup the kernel creates built-in accounts `root` (UID `0`, admin privilege
 | `chown <user> <path>` | Set the owner recorded in `/etc/perms.db`. Restricted to admin privilege |
 | `chmod <rw\|ro\|rwx\|r-x\|none> <path>` | Set read and write bits recorded in `/etc/perms.db` |
 
-File ownership and mode bits in `/etc/perms.db` are checked together with path normalization and the protected prefixes `/sys`, `/boot`, `/etc`, `/kernel`, `/aliases.cfg`, `/packages.db`, `/store`, and `/store/registry.db`. `root` may read and write files subject to those protected-path and policy rules. Non-root users cannot modify protected files or unowned files that lack write permission. Newly created files are owned by the active user. `store exec` applies the same ownership checks. Status labels are amber and user names, UIDs, roles, paths, and data are green; piped and redirected output stays free of ANSI sequences. `su` works from `>` and from the `store>` session.
+File ownership and mode bits in `/etc/perms.db` are checked together with path normalization and the protected prefixes `/sys`, `/boot`, `/etc`, `/kernel`, `/aliases.cfg`, `/packages.db`, `/store`, and `/store/registry.db`. `root` may read and write files subject to those protected-path and policy rules. Non-root users cannot modify protected files or unowned files that lack write permission. Newly created files are owned by the active user. `store exec` applies the same ownership checks. Status labels are amber and user names, UIDs, roles, paths, and data are green; piped and redirected output stays free of ANSI sequences. `su` works from `>` and from the `store>` session. Package install, update, uninstall, apply, and policy changes require admin privilege.
 
 ## 9. Command reference
 
