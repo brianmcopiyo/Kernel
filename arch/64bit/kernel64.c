@@ -22,7 +22,7 @@ int kernel64_profile_ready(void) {
     if (!variant_self_check_ok()) {
         return 0;
     }
-    if (!variant_kernel_bound_ok(ARCH_KERNEL_BASE)) {
+    if (!variant_kernel_base_ok(ARCH_KERNEL_BASE)) {
         return 0;
     }
     if (!variant_hhdm_bound_ok(ARCH_HHDM_BASE_MIN)) {

@@ -8,13 +8,22 @@ LIMINE_DIR ?= /usr/local/share/limine
 CFLAGS := -std=gnu11 -ffreestanding -fno-stack-protector -fno-pic -mno-red-zone -mcmodel=kernel -mgeneral-regs-only -Wall -Wextra -Werror -I.
 LDFLAGS := -nostdlib -z max-page-size=0x1000 -T arch/64bit/linker.ld
 
-SAFE_SHARED_SRCS := \
+WIDTH_NEUTRAL_SRCS := \
+	boot/requests.c \
+	drivers/serial/uart16550.c \
+	drivers/gpu/framebuffer.c \
+	drivers/gpu/font.c \
+	drivers/console/console.c \
+	mm/runtime.c
+
+ARCH_X86_64_SRCS := \
 	arch/x86_64/gdt.c \
 	arch/x86_64/idt.c \
 	arch/x86_64/pic.c \
-	arch/x86_64/pit.c \
+	arch/x86_64/pit.c
+
+BIT64_SUBSYSTEM_SRCS := \
 	block/block.c \
-	boot/requests.c \
 	core/store.c \
 	core/store/db.c \
 	core/store/stage.c \
@@ -23,10 +32,6 @@ SAFE_SHARED_SRCS := \
 	core/auth/cmd.c \
 	drivers/net/e1000.c \
 	net/net.c \
-	drivers/serial/uart16550.c \
-	drivers/gpu/framebuffer.c \
-	drivers/gpu/font.c \
-	drivers/console/console.c \
 	drivers/input/ps2_keyboard.c \
 	drivers/pci/pci.c \
 	drivers/storage/ahci.c \
@@ -34,9 +39,6 @@ SAFE_SHARED_SRCS := \
 	mm/pmm.c \
 	mm/vmm.c \
 	mm/heap.c \
-	mm/runtime.c
-
-BIT64_CORE_SRCS := \
 	core/kmain.c \
 	core/shell.c \
 	core/smp.c \
@@ -54,15 +56,9 @@ BIT64_CORE_SRCS := \
 	arch/64bit/longmode.c \
 	arch/64bit/kernel64.c
 
-NARROW_SAFE_SRCS := \
-	boot/requests.c \
-	drivers/serial/uart16550.c \
-	drivers/gpu/framebuffer.c \
-	drivers/gpu/font.c \
-	drivers/console/console.c \
-	mm/runtime.c
+NARROW_SAFE_SRCS := $(WIDTH_NEUTRAL_SRCS)
 
-SRCS := $(SAFE_SHARED_SRCS) $(BIT64_CORE_SRCS)
+SRCS := $(WIDTH_NEUTRAL_SRCS) $(ARCH_X86_64_SRCS) $(BIT64_SUBSYSTEM_SRCS)
 OBJS := $(patsubst %.c,build/%.o,$(SRCS))
 TARGET := build/kernel.elf
 ISO := build/kernel.iso
@@ -70,7 +66,7 @@ ISO := build/kernel.iso
 ARCH_8BIT_SRCS := $(NARROW_SAFE_SRCS) arch/8bit/boot.c arch/8bit/bus.c arch/8bit/kernel8.c
 ARCH_16BIT_SRCS := $(NARROW_SAFE_SRCS) arch/16bit/boot.c arch/16bit/segment.c arch/16bit/kernel16.c
 ARCH_32BIT_SRCS := $(NARROW_SAFE_SRCS) arch/32bit/boot.c arch/32bit/page.c arch/32bit/kernel32.c
-ARCH_64BIT_SRCS := $(SAFE_SHARED_SRCS) $(BIT64_CORE_SRCS)
+ARCH_64BIT_SRCS := $(WIDTH_NEUTRAL_SRCS) $(ARCH_X86_64_SRCS) $(BIT64_SUBSYSTEM_SRCS)
 
 VARIANT_8BIT_OBJS := $(patsubst %.c,build/8bit/%.o,$(ARCH_8BIT_SRCS))
 VARIANT_16BIT_OBJS := $(patsubst %.c,build/16bit/%.o,$(ARCH_16BIT_SRCS))

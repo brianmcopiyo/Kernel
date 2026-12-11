@@ -1,5 +1,14 @@
 #include "width.h"
-#include "../x86_64/io.h"
+
+static uint32_t port_inl32(uint16_t port) {
+    uint32_t value;
+    __asm__ volatile("inl %1, %0" : "=a"(value) : "Nd"(port) : "memory");
+    return value;
+}
+
+static void port_outl32(uint16_t port, uint32_t value) {
+    __asm__ volatile("outl %0, %1" : : "a"(value), "Nd"(port) : "memory");
+}
 
 uint32_t variant_mask32(uint64_t value) {
     return (uint32_t)(value & ARCH_ADDR_LIMIT);
@@ -14,11 +23,11 @@ arch_reg_t variant_reg_store32(arch_reg_t value) {
 }
 
 uint32_t variant_port_read32(arch_port_t port) {
-    return port_inl((uint16_t)port);
+    return port_inl32((uint16_t)port);
 }
 
 void variant_port_write32(arch_port_t port, uint32_t value) {
-    port_outl((uint16_t)port, variant_mask32(value));
+    port_outl32((uint16_t)port, variant_mask32(value));
 }
 
 arch_page_t variant_page_index(arch_addr_t address) {
@@ -33,7 +42,7 @@ arch_page_t variant_page_table_index(arch_addr_t address) {
     return (address >> ARCH_PAGE_TABLE_SHIFT) & ARCH_PAGE_INDEX_MASK;
 }
 
-arch_page_t variant_page_offset(arch_addr_t address) {
+arch_page_t variant_page_offset32(arch_addr_t address) {
     return address & ARCH_PAGE_OFFSET_MASK;
 }
 
@@ -71,7 +80,7 @@ int variant_self_test(void) {
     if (variant_page_dir_index(sample) != 769U || variant_page_table_index(sample) != 1U) {
         return -1;
     }
-    if (variant_page_offset(sample) != 0x080U || variant_page_index(sample) != 0xC0401U) {
+    if (variant_page_offset32(sample) != 0x080U || variant_page_index(sample) != 0xC0401U) {
         return -1;
     }
     if (variant_reg_store32(variant_reg_load32(aligned)) != aligned) {

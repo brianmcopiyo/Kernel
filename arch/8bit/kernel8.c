@@ -182,18 +182,18 @@ int shell_execute_line(const char *line) {
     if (starts8(line, "load8 ")) {
         uint8_t v = variant_word_narrow((uint16_t)(unsigned char)line[6]);
         g_reg8_accum = v;
-        g_ram8[variant_zero_page_offset(g_reg8_accum)] = v;
+        variant_bus_write8(g_ram8, variant_zero_page_offset(g_reg8_accum), v);
         g_reg8_flags = (g_reg8_accum == 0u) ? 1u : 0u;
         return 0;
     }
     if (starts8(line, "add8 ")) {
         uint8_t v = variant_word_narrow((uint16_t)(unsigned char)(line[5] ? line[5] : 1));
-        g_reg8_accum = variant_byte_add_wrap(g_reg8_accum, v);
+        g_reg8_accum = variant_add8_wrap(g_reg8_accum, v);
         g_reg8_flags = (g_reg8_accum == 0u) ? 1u : 0u;
         return 0;
     }
     if (starts8(line, "bank8 ")) {
-        g_reg8_bank = variant_mask8((uint16_t)(unsigned char)(line[6] ? line[6] : 0));
+        g_reg8_bank = variant_bank_select((arch_bank_t)(unsigned char)(line[6] ? line[6] : 0));
         return 0;
     }
     if (g_store8_session) {

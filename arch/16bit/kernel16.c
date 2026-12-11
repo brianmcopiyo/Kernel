@@ -177,8 +177,8 @@ int shell_execute_line(const char *line) {
     }
     if (starts16(line, "step16 ")) {
         uint16_t d = variant_offset16((uint32_t)(unsigned char)(line[7] ? line[7] : 2));
-        g_reg16_ip = variant_offset_add(g_reg16_ip, d);
-        g_reg16_si = variant_word_align(variant_offset_add(g_reg16_si, d));
+        g_reg16_ip = variant_offset16_add(g_reg16_ip, d);
+        g_reg16_si = variant_para_align16(variant_offset16_add(g_reg16_si, d));
         g_reg16_ax = variant_mask16((uint32_t)g_reg16_ax + (uint32_t)d);
         return 0;
     }

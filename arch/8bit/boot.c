@@ -25,15 +25,15 @@ int variant_extent_ok(uint64_t base, uint64_t length) {
 
 void variant_boot_init(void) {
     uint8_t offset = variant_zero_page_offset(0x01A5U);
+    arch_bank_t bank = variant_bank_select(0x02U);
     variant_probe = variant_word_narrow(0x1A5U);
-    variant_probe = variant_byte_add_wrap(variant_probe, 0x80U);
-    variant_probe = variant_byte_add_sat(0xF0U, 0x20U);
-    variant_probe = variant_byte_sub_wrap(0x10U, 0x20U);
-    variant_probe = variant_bank_window(0x02U, offset);
-    variant_bus_write_byte((uint8_t *)variant_window, variant_bank_window(0x02U, offset), variant_probe);
-    variant_probe = variant_bus_read_byte((const uint8_t *)variant_window, offset);
-    (void)variant_zero_page_ok(offset);
-    (void)variant_bank_address(0x02U, offset);
+    variant_probe = variant_add8_wrap(variant_probe, 0x80U);
+    variant_probe = variant_add8_sat(0xF0U, 0x20U);
+    variant_probe = variant_bank_offset(offset);
+    variant_bus_write8((uint8_t *)variant_window, variant_bank_offset(offset), variant_probe);
+    variant_probe = variant_bus_read8((const uint8_t *)variant_window, offset);
+    (void)variant_is_zero_page(offset);
+    (void)variant_bank_compose(bank, offset);
     (void)variant_extent_ok((uint64_t)offset, 16ULL);
     (void)ARCH_BUS_BYTES;
     variant_check_state = (variant_self_test() == 0) ? 1 : 0;

@@ -23,11 +23,11 @@ int variant_extent_ok(uint64_t base, uint64_t length) {
 }
 
 void variant_boot_init(void) {
-    arch_offset_t offset = variant_offset_add(variant_offset16(0x12345U), 0x0010U);
-    variant_probe = variant_cs_ip(0xF000U, variant_word_align(offset));
-    variant_probe ^= variant_ds_si(0x0040U, offset);
-    variant_probe ^= variant_segment_align(0x1234U);
-    variant_probe ^= variant_segment_linear(0xFFFFU, 0xFFFFU);
+    arch_offset_t offset = variant_offset16_add(variant_offset16(0x12345U), 0x0010U);
+    variant_probe = variant_cs_ip(0xF000U, variant_align16_up(offset));
+    variant_probe ^= variant_ds_si(0x0040U, variant_para_align16(offset));
+    variant_probe ^= variant_segment_address(0x1234U, 0x0000U);
+    variant_probe ^= variant_segment_address(0xFFFFU, 0xFFFFU);
     (void)variant_extent_ok((uint64_t)variant_offset16(variant_probe), 32ULL);
     (void)variant_mask16(variant_probe);
     variant_check_state = (variant_self_test() == 0) ? 1 : 0;

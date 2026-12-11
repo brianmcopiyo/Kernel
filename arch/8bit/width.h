@@ -27,18 +27,18 @@ typedef uint8_t arch_bank_t;
 typedef uint16_t arch_port_t;
 
 uint8_t variant_mask8(uint16_t value);
+arch_word_t variant_word_narrow(uint16_t value);
 uint8_t variant_reg_read8(arch_port_t port);
 void variant_reg_write8(arch_port_t port, uint8_t value);
-arch_word_t variant_word_narrow(uint16_t value);
-uint8_t variant_byte_add_wrap(uint8_t left, uint8_t right);
-uint8_t variant_byte_add_sat(uint8_t left, uint8_t right);
-uint8_t variant_byte_sub_wrap(uint8_t left, uint8_t right);
+uint8_t variant_bus_read8(const uint8_t *window, arch_addr_t offset);
+void variant_bus_write8(uint8_t *window, arch_addr_t offset, uint8_t value);
+int variant_is_zero_page(uint16_t address);
 uint8_t variant_zero_page_offset(uint16_t address);
-int variant_zero_page_ok(uint16_t address);
-uint8_t variant_bank_window(arch_bank_t bank, arch_addr_t offset);
-uint16_t variant_bank_address(arch_bank_t bank, arch_addr_t offset);
-uint8_t variant_bus_read_byte(const uint8_t *window, arch_addr_t offset);
-void variant_bus_write_byte(uint8_t *window, arch_addr_t offset, uint8_t value);
+arch_bank_t variant_bank_select(arch_bank_t bank);
+uint8_t variant_bank_offset(arch_addr_t offset);
+uint16_t variant_bank_compose(arch_bank_t bank, arch_addr_t offset);
+uint8_t variant_add8_wrap(uint8_t left, uint8_t right);
+uint8_t variant_add8_sat(uint8_t left, uint8_t right);
 int variant_extent_ok(uint64_t base, uint64_t length);
 int variant_self_test(void);
 

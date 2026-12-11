@@ -9,9 +9,9 @@ static volatile int variant_check_state = 0;
 
 void variant_boot_init(void) {
     variant_probe = variant_page_align64(ARCH_KERNEL_BASE);
-    (void)variant_canonical_ok(ARCH_KERNEL_BASE);
+    (void)variant_canonical_addr_ok(ARCH_KERNEL_BASE);
     (void)variant_higher_half_ok(ARCH_KERNEL_BASE);
-    (void)variant_kernel_bound_ok(ARCH_KERNEL_BASE);
+    (void)variant_kernel_base_ok(ARCH_KERNEL_BASE);
     (void)variant_hhdm_bound_ok(ARCH_HHDM_BASE_MIN);
     (void)variant_dma_bound_ok(0x1000ULL, ARCH_PAGE_SIZE);
     (void)variant_page_bound_ok(ARCH_KERNEL_BASE, ARCH_PAGE_SIZE);

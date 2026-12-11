@@ -28,7 +28,7 @@ void variant_boot_init(void) {
     variant_probe = variant_page_index(address);
     variant_probe ^= variant_page_dir_index(0xC0001234U);
     variant_probe ^= variant_page_table_index(0xC0001234U);
-    variant_probe ^= variant_page_offset(0xC0001234U);
+    variant_probe ^= variant_page_offset32(0xC0001234U);
     variant_probe ^= variant_reg_store32(variant_reg_load32(0xC0000000U));
     variant_descriptor_sample = variant_descriptor_pack(0xC0000000U, 0x000FFFFFU, 0x9AU, 0x0CU);
     variant_descriptor_sample ^= variant_gate_pack(0xC0000100U, 0x0008U, 0x8EU);

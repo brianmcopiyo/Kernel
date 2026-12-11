@@ -24,9 +24,9 @@ typedef uint64_t arch_reg_t;
 typedef uint64_t arch_page_t;
 
 uint64_t variant_page_align64(uint64_t address);
-int variant_canonical_ok(uint64_t address);
+int variant_canonical_addr_ok(uint64_t address);
 int variant_higher_half_ok(uint64_t address);
-int variant_kernel_bound_ok(uint64_t address);
+int variant_kernel_base_ok(uint64_t address);
 int variant_hhdm_bound_ok(uint64_t virt);
 int variant_dma_bound_ok(uint64_t phys, uint64_t length);
 int variant_page_bound_ok(uint64_t address, uint64_t length);
