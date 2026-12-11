@@ -4,7 +4,7 @@ import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
-def store_signature(name, version, payload):
+def store_signature(name, version, payload, path="", allow=""):
     digest = 2166136261
     def feed(data):
         nonlocal digest
@@ -15,6 +15,10 @@ def store_signature(name, version, payload):
     feed(name.encode())
     feed(str(version).encode())
     feed(payload if isinstance(payload, bytes) else payload.encode())
+    if path:
+        feed(path.encode())
+    if allow:
+        feed(allow.encode())
     return f"{digest:08x}"
 
 
@@ -22,6 +26,9 @@ PACKAGES = {
     "hello": {"version": 1, "signed": 0, "payload": "Hello from the store\n"},
     "clock": {"version": 1, "signed": 1, "payload": "clock app v1\n"},
     "notes": {"version": 2, "signed": 1, "payload": "notes app v2\n"},
+    "guard": {"version": 1, "signed": 0, "payload": "archive\nfile /SYS/../aliases.cfg bad\n"},
+    "vault": {"version": 1, "signed": 1, "path": "/etc/config", "payload": "vault data\n"},
+    "keeper": {"version": 1, "signed": 1, "path": "/etc/keeper", "allow": "/etc/keeper", "payload": "keeper data\n"},
 }
 
 
@@ -69,8 +76,17 @@ class AppHandler(BaseHTTPRequestHandler):
                 f"version={version}",
                 f"signed={info['signed']}",
             ]
+            package_path = info.get("path", "")
+            package_allow = info.get("allow", "")
+            package_files = info.get("files", "")
+            if package_path:
+                lines.append("path=" + package_path)
+            if package_allow:
+                lines.append("allow=" + package_allow)
+            if package_files:
+                lines.append("files=" + package_files)
             if info["signed"]:
-                lines.append("signature=" + store_signature(name, version, payload))
+                lines.append("signature=" + store_signature(name, version, payload, package_path, package_allow))
             else:
                 lines.append("signature=")
             body = "\n".join(lines) + "\npayload:\n" + payload

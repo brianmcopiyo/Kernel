@@ -6,11 +6,32 @@
 
 #define STORE_REGISTRY_PATH "/packages.db"
 #define STORE_HTTP_MAX 4096U
+#define STORE_ARCHIVE_MAX 8U
 
 struct installed_package {
     char name[STORE_NAME_MAX];
     unsigned int version;
     int signed_package;
+};
+
+struct archive_entry {
+    char path[VFS_PATH_MAX];
+    char content[128];
+    size_t content_len;
+    int is_dir;
+};
+
+struct package_image {
+    char payload[STORE_PAYLOAD_MAX];
+    size_t payload_len;
+    unsigned int version;
+    int signed_package;
+    char path[VFS_PATH_MAX];
+    char allow[96];
+    char files[128];
+    struct archive_entry entries[STORE_ARCHIVE_MAX];
+    size_t entry_count;
+    int archive;
 };
 
 static struct installed_package installed_table[STORE_CATALOG_MAX];
@@ -127,6 +148,13 @@ static void package_path(const char *name, char *out, size_t cap) {
     append_text(out, cap, &pos, name);
 }
 
+static void sidecar_path(const char *name, const char *suffix, char *out, size_t cap) {
+    size_t pos = 0;
+    append_text(out, cap, &pos, "/pkg.");
+    append_text(out, cap, &pos, name);
+    append_text(out, cap, &pos, suffix);
+}
+
 static uint32_t fnv_feed(uint32_t hash, const uint8_t *data, size_t len) {
     for (size_t i = 0; i < len; i++) {
         hash ^= data[i];
@@ -135,13 +163,20 @@ static uint32_t fnv_feed(uint32_t hash, const uint8_t *data, size_t len) {
     return hash;
 }
 
-static uint32_t package_signature(const char *name, const char *version, const char *payload, size_t len) {
+static uint32_t package_signature(const char *name, const char *version, const char *payload, size_t len,
+                                  const char *path, const char *allow) {
     uint32_t hash = 2166136261U;
     const char *key = "store-key";
     hash = fnv_feed(hash, (const uint8_t *)key, text_len(key));
     hash = fnv_feed(hash, (const uint8_t *)name, text_len(name));
     hash = fnv_feed(hash, (const uint8_t *)version, text_len(version));
     hash = fnv_feed(hash, (const uint8_t *)payload, len);
+    if (path != 0 && path[0] != '\0') {
+        hash = fnv_feed(hash, (const uint8_t *)path, text_len(path));
+    }
+    if (allow != 0 && allow[0] != '\0') {
+        hash = fnv_feed(hash, (const uint8_t *)allow, text_len(allow));
+    }
     return hash;
 }
 
@@ -483,8 +518,186 @@ static int payload_view(const char *body, size_t len, const char **out_payload, 
     return -1;
 }
 
-static int download_package(const char *name, char *payload_out, size_t payload_cap, size_t *payload_len,
-                            unsigned int *version, int *signed_package) {
+static int path_starts(const char *text, const char *prefix) {
+    size_t i = 0;
+    while (prefix[i] != '\0') {
+        if (text[i] != prefix[i]) {
+            return 0;
+        }
+        i++;
+    }
+    return 1;
+}
+
+static int reject_path(const char *path) {
+    if (path == 0 || path[0] == '\0') {
+        return 0;
+    }
+    if (!vfs_path_allowed(path, VFS_OP_WRITE)) {
+        set_error("Package targets a protected path.");
+        return -1;
+    }
+    return 0;
+}
+
+static int scan_payload_paths(const char *payload, size_t len) {
+    size_t i = 0;
+    while (i < len) {
+        while (i < len && (payload[i] == ' ' || payload[i] == '\n' || payload[i] == '\r' || payload[i] == '\t')) {
+            i++;
+        }
+        char token[VFS_PATH_MAX];
+        size_t n = 0;
+        int pathish = 0;
+        while (i < len && payload[i] != ' ' && payload[i] != '\n' && payload[i] != '\r' && payload[i] != '\t') {
+            char c = payload[i++];
+            if (c == '/' || c == '\\') {
+                pathish = 1;
+            }
+            if (n + 1U < sizeof(token)) {
+                token[n++] = c;
+            }
+        }
+        token[n] = '\0';
+        if (n >= 2U && token[0] == '.' && token[1] == '.') {
+            pathish = 1;
+        }
+        if (pathish && reject_path(token) != 0) {
+            return -1;
+        }
+    }
+    return 0;
+}
+
+static int check_file_list(const char *files) {
+    size_t i = 0;
+    while (files[i] != '\0') {
+        while (files[i] == ' ' || files[i] == ',') {
+            i++;
+        }
+        if (files[i] == '\0') {
+            break;
+        }
+        char item[VFS_PATH_MAX];
+        size_t n = 0;
+        while (files[i] != '\0' && files[i] != ',') {
+            if (n + 1U < sizeof(item)) {
+                item[n++] = files[i];
+            }
+            i++;
+        }
+        while (n > 0 && item[n - 1U] == ' ') {
+            n--;
+        }
+        item[n] = '\0';
+        if (reject_path(item) != 0) {
+            return -1;
+        }
+    }
+    return 0;
+}
+
+static int parse_archive(struct package_image *image) {
+    image->archive = 0;
+    image->entry_count = 0;
+    const char *payload = image->payload;
+    size_t len = image->payload_len;
+    if (len < 8U || !path_starts(payload, "archive\n")) {
+        if (!(len >= 9U && path_starts(payload, "archive\r\n"))) {
+            return 0;
+        }
+    }
+    image->archive = 1;
+    size_t i = 0;
+    while (i < len && payload[i] != '\n') {
+        i++;
+    }
+    if (i < len && payload[i] == '\n') {
+        i++;
+    }
+    while (i < len) {
+        while (i < len && (payload[i] == '\n' || payload[i] == '\r')) {
+            i++;
+        }
+        if (i >= len) {
+            break;
+        }
+        char line[160];
+        size_t llen = 0;
+        while (i < len && payload[i] != '\n' && payload[i] != '\r') {
+            if (llen + 1U < sizeof(line)) {
+                line[llen++] = payload[i];
+            }
+            i++;
+        }
+        line[llen] = '\0';
+        if (llen == 0) {
+            continue;
+        }
+        if (image->entry_count >= STORE_ARCHIVE_MAX) {
+            set_error("Package archive is too large.");
+            return -1;
+        }
+        struct archive_entry *entry = &image->entries[image->entry_count];
+        entry->content[0] = '\0';
+        entry->content_len = 0;
+        entry->is_dir = 0;
+        size_t p = 0;
+        if (path_starts(line, "dir ")) {
+            entry->is_dir = 1;
+            p = 4;
+        } else if (path_starts(line, "file ")) {
+            p = 5;
+        } else {
+            set_error("Invalid package archive.");
+            return -1;
+        }
+        while (line[p] == ' ') {
+            p++;
+        }
+        size_t n = 0;
+        while (line[p] != '\0' && line[p] != ' ' && n + 1U < sizeof(entry->path)) {
+            entry->path[n++] = line[p++];
+        }
+        entry->path[n] = '\0';
+        if (entry->path[0] == '\0') {
+            set_error("Invalid package archive.");
+            return -1;
+        }
+        if (reject_path(entry->path) != 0) {
+            return -1;
+        }
+        if (!entry->is_dir) {
+            while (line[p] == ' ') {
+                p++;
+            }
+            size_t c = 0;
+            while (line[p] != '\0' && c + 1U < sizeof(entry->content)) {
+                entry->content[c++] = line[p++];
+            }
+            entry->content[c] = '\0';
+            entry->content_len = c;
+        }
+        image->entry_count++;
+    }
+    return 0;
+}
+
+static int validate_image(struct package_image *image) {
+    vfs_set_app_policy(image->signed_package, image->allow);
+    if (reject_path(image->path) != 0) {
+        return -1;
+    }
+    if (image->files[0] != '\0' && check_file_list(image->files) != 0) {
+        return -1;
+    }
+    if (scan_payload_paths(image->payload, image->payload_len) != 0) {
+        return -1;
+    }
+    return parse_archive(image);
+}
+
+static int download_package(const char *name, struct package_image *image) {
     if (!name_ok(name)) {
         set_error("Invalid package name.");
         return -1;
@@ -513,11 +726,17 @@ static int download_package(const char *name, char *payload_out, size_t payload_
         set_error("Package name mismatch.");
         return -1;
     }
-    if (parse_uint(field_version, version) != 0) {
+    if (parse_uint(field_version, &image->version) != 0) {
         set_error("Invalid package version.");
         return -1;
     }
-    *signed_package = (field_signed[0] == '1') ? 1 : 0;
+    image->signed_package = (field_signed[0] == '1') ? 1 : 0;
+    image->path[0] = '\0';
+    image->allow[0] = '\0';
+    image->files[0] = '\0';
+    (void)field_value(http_body, len, "path", image->path, sizeof(image->path));
+    (void)field_value(http_body, len, "allow", image->allow, sizeof(image->allow));
+    (void)field_value(http_body, len, "files", image->files, sizeof(image->files));
 
     const char *payload = 0;
     size_t plen = 0;
@@ -525,18 +744,18 @@ static int download_package(const char *name, char *payload_out, size_t payload_
         set_error("Package payload missing.");
         return -1;
     }
-    if (plen > payload_cap) {
+    if (plen > sizeof(image->payload)) {
         set_error("Package payload too large.");
         return -1;
     }
 
-    if (*signed_package) {
+    if (image->signed_package) {
         if (field_value(http_body, len, "signature", field_signature, sizeof(field_signature)) != 0) {
             set_error("Package signature missing.");
             return -1;
         }
         char expect[9];
-        format_hex8(package_signature(field_name, field_version, payload, plen), expect);
+        format_hex8(package_signature(field_name, field_version, payload, plen, image->path, image->allow), expect);
         if (!hex_equal(field_signature, expect)) {
             set_error("Package signature invalid.");
             return -1;
@@ -547,33 +766,175 @@ static int download_package(const char *name, char *payload_out, size_t payload_
     }
 
     for (size_t i = 0; i < plen; i++) {
-        payload_out[i] = payload[i];
+        image->payload[i] = payload[i];
     }
-    *payload_len = plen;
+    image->payload_len = plen;
+    if (image->path[0] == '\0') {
+        package_path(name, image->path, sizeof(image->path));
+    }
+    return validate_image(image);
+}
+
+static void drop_sidecars(const char *name) {
+    char path[40];
+    sidecar_path(name, ".acl", path, sizeof(path));
+    (void)vfs_delete_file(path);
+    sidecar_path(name, ".dst", path, sizeof(path));
+    (void)vfs_delete_file(path);
+    sidecar_path(name, ".idx", path, sizeof(path));
+    (void)vfs_delete_file(path);
+}
+
+static void rollback_image(const char *name, const struct package_image *image) {
+    char path[40];
+    package_path(name, path, sizeof(path));
+    (void)vfs_delete_file(path);
+    if (image->path[0] != '\0' && !text_equal(image->path, path)) {
+        if (!vfs_path_protected(image->path) || vfs_path_allowed(image->path, VFS_OP_WRITE)) {
+            (void)vfs_delete_file(image->path);
+        }
+    }
+    for (size_t i = 0; i < image->entry_count; i++) {
+        if (!image->entries[i].is_dir) {
+            (void)vfs_delete_file(image->entries[i].path);
+        }
+    }
+    for (size_t i = image->entry_count; i > 0; i--) {
+        if (image->entries[i - 1U].is_dir) {
+            (void)vfs_rmdir(image->entries[i - 1U].path, 0);
+        }
+    }
+    drop_sidecars(name);
+}
+
+static int ensure_parents(const char *path) {
+    char current[VFS_PATH_MAX];
+    size_t n = 0;
+    size_t start = 0;
+    if (path[0] == '/') {
+        current[n++] = '/';
+        start = 1;
+    }
+    for (size_t i = start; path[i] != '\0'; i++) {
+        if (path[i] == '/' || path[i] == '\\') {
+            current[n] = '\0';
+            if (n > 0 && !(n == 1U && current[0] == '/')) {
+                struct vfs_file_info info;
+                if (vfs_stat(current, &info) != 0) {
+                    if (vfs_mkdir(current) != 0) {
+                        return -1;
+                    }
+                }
+            }
+            if (n + 1U < sizeof(current)) {
+                current[n++] = '/';
+            }
+            continue;
+        }
+        if (n + 1U < sizeof(current)) {
+            current[n++] = path[i];
+        }
+    }
+    current[n] = '\0';
     return 0;
 }
 
-static int write_installed(const char *name, unsigned int version, int signed_package, const char *payload, size_t len, int replace) {
-    char path[32];
+static int extract_image(const char *name, const struct package_image *image) {
+    char path[40];
     package_path(name, path, sizeof(path));
-    if (vfs_write_file(path, payload, len) != 0) {
-        set_error("Package write failed.");
+    vfs_set_app_policy(image->signed_package, image->allow);
+    int failed = 0;
+    if (image->path[0] != '\0' && !text_equal(image->path, path)) {
+        if (ensure_parents(image->path) != 0) {
+            failed = 1;
+        }
+    }
+    for (size_t i = 0; !failed && i < image->entry_count; i++) {
+        if (ensure_parents(image->entries[i].path) != 0) {
+            failed = 1;
+        }
+    }
+    vfs_set_restricted(1);
+    if (!failed && vfs_write_file(path, image->payload, image->payload_len) != 0) {
+        failed = 1;
+    }
+    if (!failed && image->path[0] != '\0' && !text_equal(image->path, path)) {
+        if (vfs_write_file(image->path, image->payload, image->payload_len) != 0) {
+            failed = 1;
+        }
+    }
+    for (size_t i = 0; !failed && i < image->entry_count; i++) {
+        if (image->entries[i].is_dir) {
+            if (vfs_mkdir(image->entries[i].path) != 0) {
+                failed = 1;
+            }
+        } else if (vfs_write_file(image->entries[i].path, image->entries[i].content, image->entries[i].content_len) != 0) {
+            failed = 1;
+        }
+    }
+    vfs_set_restricted(0);
+    if (failed) {
+        rollback_image(name, image);
+        set_error("Package extraction failed.");
+        return -1;
+    }
+    if (image->allow[0] != '\0') {
+        sidecar_path(name, ".acl", path, sizeof(path));
+        if (vfs_write_file(path, image->allow, text_len(image->allow)) != 0) {
+            rollback_image(name, image);
+            set_error("Package write failed.");
+            return -1;
+        }
+    }
+    package_path(name, path, sizeof(path));
+    if (!text_equal(image->path, path)) {
+        char dst[40];
+        sidecar_path(name, ".dst", dst, sizeof(dst));
+        if (vfs_write_file(dst, image->path, text_len(image->path)) != 0) {
+            rollback_image(name, image);
+            set_error("Package write failed.");
+            return -1;
+        }
+    }
+    if (image->entry_count > 0) {
+        char idx_body[STORE_PAYLOAD_MAX];
+        size_t idx_pos = 0;
+        idx_body[0] = '\0';
+        for (size_t i = 0; i < image->entry_count; i++) {
+            append_text(idx_body, sizeof(idx_body), &idx_pos, image->entries[i].path);
+            append_text(idx_body, sizeof(idx_body), &idx_pos, "\n");
+        }
+        char idx_path[40];
+        sidecar_path(name, ".idx", idx_path, sizeof(idx_path));
+        if (vfs_write_file(idx_path, idx_body, idx_pos) != 0) {
+            rollback_image(name, image);
+            set_error("Package write failed.");
+            return -1;
+        }
+    }
+    return 0;
+}
+
+static int write_installed(const char *name, const struct package_image *image, int replace) {
+    if (extract_image(name, image) != 0) {
         return -1;
     }
     int idx = find_installed(name);
     if (idx < 0) {
         if (installed_count >= STORE_CATALOG_MAX) {
+            rollback_image(name, image);
             set_error("Installed package table full.");
             return -1;
         }
         idx = (int)installed_count++;
         copy_text(installed_table[idx].name, name, sizeof(installed_table[idx].name));
     } else if (!replace) {
+        rollback_image(name, image);
         set_error("Package already installed.");
         return -1;
     }
-    installed_table[idx].version = version;
-    installed_table[idx].signed_package = signed_package;
+    installed_table[idx].version = image->version;
+    installed_table[idx].signed_package = image->signed_package;
     return save_registry();
 }
 
@@ -590,23 +951,66 @@ int store_install(const char *name, unsigned int *out_version, int *out_signed) 
         set_error("Package already installed.");
         return -1;
     }
-    char payload[STORE_PAYLOAD_MAX];
-    size_t plen = 0;
-    unsigned int version = 0;
-    int signed_package = 0;
-    if (download_package(name, payload, sizeof(payload), &plen, &version, &signed_package) != 0) {
+    struct package_image image;
+    if (download_package(name, &image) != 0) {
         return -1;
     }
-    if (write_installed(name, version, signed_package, payload, plen, 0) != 0) {
+    if (write_installed(name, &image, 0) != 0) {
         return -1;
     }
     if (out_version != 0) {
-        *out_version = version;
+        *out_version = image.version;
     }
     if (out_signed != 0) {
-        *out_signed = signed_package;
+        *out_signed = image.signed_package;
     }
     return 0;
+}
+
+static void remove_owned_files(const char *name) {
+    char path[40];
+    char buf[STORE_PAYLOAD_MAX];
+    size_t len = 0;
+    sidecar_path(name, ".idx", path, sizeof(path));
+    if (vfs_read_file(path, buf, sizeof(buf) - 1U, &len) == 0) {
+        buf[len] = '\0';
+        size_t i = 0;
+        char items[STORE_ARCHIVE_MAX][VFS_PATH_MAX];
+        size_t count = 0;
+        while (i < len && count < STORE_ARCHIVE_MAX) {
+            size_t n = 0;
+            while (i < len && buf[i] != '\n' && buf[i] != '\r') {
+                if (n + 1U < VFS_PATH_MAX) {
+                    items[count][n++] = buf[i];
+                }
+                i++;
+            }
+            items[count][n] = '\0';
+            while (i < len && (buf[i] == '\n' || buf[i] == '\r')) {
+                i++;
+            }
+            if (n > 0) {
+                count++;
+            }
+        }
+        for (size_t k = 0; k < count; k++) {
+            if (!vfs_path_protected(items[k])) {
+                if (vfs_delete_file(items[k]) != 0) {
+                    (void)vfs_rmdir(items[k], 0);
+                }
+            } else {
+                (void)vfs_delete_file(items[k]);
+            }
+        }
+    }
+    sidecar_path(name, ".dst", path, sizeof(path));
+    if (vfs_read_file(path, buf, sizeof(buf) - 1U, &len) == 0) {
+        buf[len] = '\0';
+        (void)vfs_delete_file(buf);
+    }
+    package_path(name, path, sizeof(path));
+    (void)vfs_delete_file(path);
+    drop_sidecars(name);
 }
 
 static int update_one(const char *name, unsigned int *out_version, int *out_changed) {
@@ -615,14 +1019,11 @@ static int update_one(const char *name, unsigned int *out_version, int *out_chan
         set_error("Package not installed.");
         return -1;
     }
-    char payload[STORE_PAYLOAD_MAX];
-    size_t plen = 0;
-    unsigned int version = 0;
-    int signed_package = 0;
-    if (download_package(name, payload, sizeof(payload), &plen, &version, &signed_package) != 0) {
+    struct package_image image;
+    if (download_package(name, &image) != 0) {
         return -1;
     }
-    if (version <= installed_table[idx].version) {
+    if (image.version <= installed_table[idx].version) {
         if (out_version != 0) {
             *out_version = installed_table[idx].version;
         }
@@ -631,11 +1032,12 @@ static int update_one(const char *name, unsigned int *out_version, int *out_chan
         }
         return 0;
     }
-    if (write_installed(name, version, signed_package, payload, plen, 1) != 0) {
+    drop_sidecars(name);
+    if (write_installed(name, &image, 1) != 0) {
         return -1;
     }
     if (out_version != 0) {
-        *out_version = version;
+        *out_version = image.version;
     }
     if (out_changed != 0) {
         *out_changed = 1;
@@ -696,9 +1098,7 @@ int store_remove(const char *name) {
         set_error("Package not installed.");
         return -1;
     }
-    char path[32];
-    package_path(name, path, sizeof(path));
-    (void)vfs_delete_file(path);
+    remove_owned_files(name);
     for (size_t i = (size_t)idx; i + 1U < installed_count; i++) {
         installed_table[i] = installed_table[i + 1U];
     }
@@ -713,4 +1113,184 @@ int store_set_unsigned_allowed(int allowed) {
 
 int store_unsigned_allowed(void) {
     return unsigned_allowed;
+}
+
+int store_set_unsigned_restrict(int enforced) {
+    vfs_set_unsigned_restrict(enforced);
+    return 0;
+}
+
+int store_unsigned_restrict(void) {
+    return vfs_unsigned_restrict();
+}
+
+int store_set_signed_protect(int allowed) {
+    vfs_set_signed_protect(allowed);
+    return 0;
+}
+
+int store_signed_protect(void) {
+    return vfs_signed_protect();
+}
+
+static const char *next_word(const char *p, char *out, size_t cap) {
+    while (*p == ' ') {
+        p++;
+    }
+    size_t n = 0;
+    while (*p != '\0' && *p != ' ') {
+        if (n + 1U < cap) {
+            out[n++] = *p;
+        }
+        p++;
+    }
+    out[n] = '\0';
+    return p;
+}
+
+static void load_allow(const char *name, char *out, size_t cap) {
+    out[0] = '\0';
+    char path[40];
+    sidecar_path(name, ".acl", path, sizeof(path));
+    size_t len = 0;
+    if (vfs_read_file(path, out, cap - 1U, &len) != 0) {
+        out[0] = '\0';
+        return;
+    }
+    out[len] = '\0';
+}
+
+static int begin_app(const char *name) {
+    if (load_registry() != 0) {
+        return -1;
+    }
+    if (!name_ok(name)) {
+        set_error("Invalid package name.");
+        return -1;
+    }
+    int idx = find_installed(name);
+    if (idx < 0) {
+        set_error("Package not installed.");
+        return -1;
+    }
+    char allow[96];
+    load_allow(name, allow, sizeof(allow));
+    vfs_set_app_policy(installed_table[idx].signed_package, allow);
+    vfs_set_restricted(1);
+    return 0;
+}
+
+static void end_app(void) {
+    vfs_set_restricted(0);
+    vfs_set_app_policy(0, "");
+}
+
+static int deny_if_blocked(const char *path, int op) {
+    if (!vfs_path_allowed(path, op)) {
+        set_error("Protected path rejected.");
+        return -1;
+    }
+    return 0;
+}
+
+int store_app_command(const char *args, char *out, size_t cap, size_t *out_len) {
+    last_error[0] = '\0';
+    if (out_len != 0) {
+        *out_len = 0;
+    }
+    char app[STORE_NAME_MAX];
+    char op[16];
+    char first[VFS_PATH_MAX];
+    char second[VFS_PATH_MAX];
+    const char *rest = next_word(args == 0 ? "" : args, app, sizeof(app));
+    rest = next_word(rest, op, sizeof(op));
+    rest = next_word(rest, first, sizeof(first));
+    if (app[0] == '\0' || op[0] == '\0' || first[0] == '\0') {
+        set_error("Usage: store exec <app> <op> <path>");
+        return -1;
+    }
+    if (begin_app(app) != 0) {
+        return -1;
+    }
+    int rc = -1;
+    if (text_equal(op, "read")) {
+        if (deny_if_blocked(first, VFS_OP_READ) == 0) {
+            size_t len = 0;
+            if (out != 0 && cap > 0 && vfs_read_file(first, out, cap - 1U, &len) == 0) {
+                out[len] = '\0';
+                if (out_len != 0) {
+                    *out_len = len;
+                }
+                rc = 0;
+            } else {
+                set_error("App file operation failed.");
+            }
+        }
+    } else if (text_equal(op, "write") || text_equal(op, "append")) {
+        while (*rest == ' ') {
+            rest++;
+        }
+        if (deny_if_blocked(first, VFS_OP_WRITE) == 0) {
+            size_t len = text_len(rest);
+            int ok = text_equal(op, "write") ? vfs_write_file(first, rest, len) : vfs_append_file(first, rest, len);
+            if (ok == 0) {
+                rc = 0;
+            } else {
+                set_error("App file operation failed.");
+            }
+        }
+    } else if (text_equal(op, "truncate")) {
+        rest = next_word(rest, second, sizeof(second));
+        unsigned int size = 0;
+        if (parse_uint(second, &size) != 0) {
+            set_error("Invalid truncate size.");
+        } else if (deny_if_blocked(first, VFS_OP_WRITE) == 0) {
+            if (vfs_truncate_file(first, size) == 0) {
+                rc = 0;
+            } else {
+                set_error("App file operation failed.");
+            }
+        }
+    } else if (text_equal(op, "remove")) {
+        if (deny_if_blocked(first, VFS_OP_WRITE) == 0) {
+            if (vfs_delete_file(first) == 0) {
+                rc = 0;
+            } else {
+                set_error("App file operation failed.");
+            }
+        }
+    } else if (text_equal(op, "rename") || text_equal(op, "copy")) {
+        rest = next_word(rest, second, sizeof(second));
+        int src_op = text_equal(op, "copy") ? VFS_OP_READ : VFS_OP_WRITE;
+        if (second[0] == '\0') {
+            set_error("App file operation failed.");
+        } else if (deny_if_blocked(first, src_op) == 0 && deny_if_blocked(second, VFS_OP_WRITE) == 0) {
+            int ok = text_equal(op, "copy") ? vfs_copy_file(first, second) : vfs_rename_file(first, second);
+            if (ok == 0) {
+                rc = 0;
+            } else {
+                set_error("App file operation failed.");
+            }
+        }
+    } else if (text_equal(op, "mkdir")) {
+        if (deny_if_blocked(first, VFS_OP_WRITE) == 0) {
+            if (vfs_mkdir(first) == 0) {
+                rc = 0;
+            } else {
+                set_error("App file operation failed.");
+            }
+        }
+    } else if (text_equal(op, "rmdir")) {
+        if (deny_if_blocked(first, VFS_OP_WRITE) == 0) {
+            if (vfs_rmdir(first, 1) == 0) {
+                rc = 0;
+            } else {
+                set_error("App file operation failed.");
+            }
+        }
+    } else {
+        set_error("Unknown app file operation.");
+    }
+    end_app();
+    return rc;
 }

@@ -2581,7 +2581,7 @@ static int run_store(const char *arg) {
     const char *rest = next_token(arg, op, sizeof(op));
     (void)next_token(rest, name, sizeof(name));
     if (op[0] == '\0') {
-        shell_emit_flag_puts("Usage: store list|install|update|remove|unsigned\n");
+        shell_emit_flag_puts("Usage: store list|install|update|remove|unsigned|policy|acl|exec\n");
         return -1;
     }
     if (str_equals(op, "list")) {
@@ -2683,7 +2683,72 @@ static int run_store(const char *arg) {
         shell_emit_puts("\n");
         return 0;
     }
-    shell_emit_flag_puts("Usage: store list|install|update|remove|unsigned\n");
+    if (str_equals(op, "policy") || str_equals(op, "acl")) {
+        char action[24];
+        char value[16];
+        const char *tail = next_token(rest, action, sizeof(action));
+        (void)next_token(tail, value, sizeof(value));
+        if (str_equals(action, "unsigned")) {
+            if (str_equals(value, "on")) {
+                store_set_unsigned_allowed(1);
+            } else if (str_equals(value, "off")) {
+                store_set_unsigned_allowed(0);
+            }
+        } else if (str_equals(action, "restrict")) {
+            if (str_equals(value, "on")) {
+                store_set_unsigned_restrict(1);
+            } else if (str_equals(value, "off")) {
+                store_set_unsigned_restrict(0);
+            }
+        } else if (str_equals(action, "signed")) {
+            if (str_equals(value, "on")) {
+                store_set_signed_protect(1);
+            } else if (str_equals(value, "off")) {
+                store_set_signed_protect(0);
+            }
+        } else if (action[0] != '\0') {
+            shell_emit_flag_puts("Usage: store policy [unsigned|restrict|signed] [on|off]\n");
+            return -1;
+        }
+        shell_emit_flag_puts("Unsigned packages: ");
+        shell_emit_puts(store_unsigned_allowed() ? "allowed" : "blocked");
+        shell_emit_puts("\n");
+        shell_emit_flag_puts("Unsigned path restriction: ");
+        shell_emit_puts(store_unsigned_restrict() ? "enforced" : "relaxed");
+        shell_emit_puts("\n");
+        shell_emit_flag_puts("Signed protected access: ");
+        shell_emit_puts(store_signed_protect() ? "permitted" : "blocked");
+        shell_emit_puts("\n");
+        shell_emit_flag_puts("Protected paths: ");
+        shell_emit_put_dec(vfs_protected_count());
+        shell_emit_puts("\n");
+        for (size_t i = 0; i < vfs_protected_count(); i++) {
+            shell_emit_puts("  ");
+            shell_emit_puts(vfs_protected_name(i));
+            shell_emit_puts("\n");
+        }
+        return 0;
+    }
+    if (str_equals(op, "exec")) {
+        char out[STORE_PAYLOAD_MAX];
+        size_t out_len = 0;
+        if (store_app_command(rest, out, sizeof(out), &out_len) != 0) {
+            store_print_error();
+            return -1;
+        }
+        shell_emit_flag_puts("App result: ");
+        if (out_len > 0) {
+            shell_emit_puts(out);
+            if (out[out_len - 1U] != '\n') {
+                shell_emit_puts("\n");
+            }
+        } else {
+            shell_emit_puts("ok");
+            shell_emit_puts("\n");
+        }
+        return 0;
+    }
+    shell_emit_flag_puts("Usage: store list|install|update|remove|unsigned|policy|acl|exec\n");
     return -1;
 }
 

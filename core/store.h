@@ -22,6 +22,11 @@ int store_update(const char *name, unsigned int *out_version, int *out_changed);
 int store_remove(const char *name);
 int store_set_unsigned_allowed(int allowed);
 int store_unsigned_allowed(void);
+int store_set_unsigned_restrict(int enforced);
+int store_unsigned_restrict(void);
+int store_set_signed_protect(int allowed);
+int store_signed_protect(void);
+int store_app_command(const char *args, char *out, size_t cap, size_t *out_len);
 const char *store_last_error(void);
 
 #endif
