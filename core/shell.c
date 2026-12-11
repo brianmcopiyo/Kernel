@@ -169,7 +169,8 @@ static const char *const shell_command_names[] = {
     "mem",
     "gpu",
     "arch",
-    "width"
+    "width",
+    "bound64"
 };
 
 #define SHELL_COMMAND_COUNT (sizeof(shell_command_names) / sizeof(shell_command_names[0]))
@@ -366,6 +367,9 @@ static void shell_emit_variant_identity(void) {
     shell_emit_flag_puts("extent: ");
     shell_emit_put_dec((uint64_t)variant_extent_ok(variant_kernel_base(), variant_extent_span()));
     shell_emit_putc('\n');
+    shell_emit_raw_puts("self-ok: ");
+    shell_emit_raw_puts(variant_self_check_ok() ? "yes" : "no");
+    shell_emit_raw_putc('\n');
 }
 
 static int run_arch_command(void) {
@@ -384,6 +388,66 @@ static int run_width_command(void) {
     shell_emit_flag_puts("address: ");
     shell_emit_put_dec((uint64_t)variant_addr_bits());
     shell_emit_putc('\n');
+    return 0;
+}
+
+static void bound64_put_dec(uint64_t value) {
+    char digits[24];
+    int n = 0;
+    if (value == 0ULL) {
+        shell_emit_raw_putc('0');
+        return;
+    }
+    while (value > 0ULL && n < 23) {
+        digits[n++] = (char)('0' + (value % 10ULL));
+        value /= 10ULL;
+    }
+    while (n > 0) {
+        shell_emit_raw_putc(digits[--n]);
+    }
+}
+
+static void bound64_put_hex64(uint64_t value) {
+    static const char hex_digits[] = "0123456789abcdef";
+    unsigned int shift = 60U;
+    for (;;) {
+        shell_emit_raw_putc(hex_digits[(value >> shift) & 0xFULL]);
+        if (shift == 0U) {
+            break;
+        }
+        shift -= 4U;
+    }
+}
+
+static int run_bound64_command(void) {
+    const uint64_t kernel_base = 0xffffffff80000000ULL;
+    const uint64_t hhdm_base = 0xffff800000000000ULL;
+    const uint64_t page_size = 4096ULL;
+    shell_emit_raw_puts("canon-ok=");
+    bound64_put_dec((uint64_t)variant_canonical_addr_ok(kernel_base));
+    shell_emit_raw_puts(" canon-bad=");
+    bound64_put_dec((uint64_t)variant_canonical_addr_ok(0x0000800000000000ULL));
+    shell_emit_raw_puts(" hh-ok=");
+    bound64_put_dec((uint64_t)variant_higher_half_ok(kernel_base));
+    shell_emit_raw_puts(" base-ok=");
+    bound64_put_dec((uint64_t)variant_kernel_base_ok(kernel_base));
+    shell_emit_raw_puts(" hhdm-ok=");
+    bound64_put_dec((uint64_t)variant_hhdm_bound_ok(hhdm_base));
+    shell_emit_raw_puts(" hhdm-bad=");
+    bound64_put_dec((uint64_t)variant_hhdm_bound_ok(0x0000000000100000ULL));
+    shell_emit_raw_puts(" dma-ok=");
+    bound64_put_dec((uint64_t)variant_dma_bound_ok(0x1000ULL, page_size));
+    shell_emit_raw_puts(" dma-bad=");
+    bound64_put_dec((uint64_t)variant_dma_bound_ok(0xFF0000ULL, 0x20000ULL));
+    shell_emit_raw_puts(" page-ok=");
+    bound64_put_dec((uint64_t)variant_page_bound_ok(kernel_base, page_size));
+    shell_emit_raw_puts(" align=");
+    bound64_put_hex64(variant_page_align64(kernel_base | 0x80ULL));
+    shell_emit_raw_puts(" ext-ok=");
+    bound64_put_dec((uint64_t)variant_extent_ok(kernel_base, page_size));
+    shell_emit_raw_puts(" ext-bad=");
+    bound64_put_dec((uint64_t)variant_extent_ok(0x0000800000000000ULL, page_size));
+    shell_emit_raw_putc('\n');
     return 0;
 }
 
@@ -2801,6 +2865,10 @@ static int dispatch_single_command(const char *cmd) {
 
     if (str_equals(cmd, "width")) {
         return run_width_command();
+    }
+
+    if (str_equals(cmd, "bound64")) {
+        return run_bound64_command();
     }
 
     if (store_is_session_active()) {

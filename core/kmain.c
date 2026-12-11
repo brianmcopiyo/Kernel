@@ -195,6 +195,12 @@ void kmain(void) {
 
     for (;;) {
         ps2_keyboard_drain();
+        {
+            char c;
+            while (uart16550_try_getc(COM1_BASE_PORT, &c)) {
+                shell_handle_char(c);
+            }
+        }
         cpu_halt();
     }
 }
