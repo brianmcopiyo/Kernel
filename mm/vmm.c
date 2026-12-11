@@ -96,6 +96,9 @@ int vmm_map_page(uint64_t *pml4, uint64_t virt_addr, uint64_t phys_addr, uint64_
         return -1;
     }
 
+    if (virt_addr >= 0xffff800000000000ULL || pml4 == kernel_pml4) {
+        flags &= ~PTE_USER;
+    }
     pt[pt_idx] = (phys_addr & PTE_ADDR_MASK) | (flags & ~PTE_ADDR_MASK) | PTE_PRESENT;
     invlpg(virt_addr);
     return 0;

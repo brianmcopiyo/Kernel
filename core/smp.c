@@ -23,11 +23,11 @@ uint32_t smp_current_cpu(void) {
 }
 
 int smp_dispatch_active(void) {
-    return smp_dispatch_flag;
+    return __atomic_load_n(&smp_dispatch_flag, __ATOMIC_ACQUIRE) != 0;
 }
 
 uint32_t smp_executing_cpu(void) {
-    return smp_executing_cpu_id;
+    return __atomic_load_n(&smp_executing_cpu_id, __ATOMIC_ACQUIRE);
 }
 
 const cpu_core_t *smp_get_core(uint32_t idx) {

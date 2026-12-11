@@ -31,13 +31,49 @@ static volatile uint32_t task_cancel[SMP_MAX_CPUS];
 static volatile uint32_t task_generation[SMP_MAX_CPUS];
 static volatile uint32_t task_running_generation[SMP_MAX_CPUS];
 static volatile uint32_t task_busy[SMP_MAX_CPUS];
+static volatile uint32_t task_queued_generation[SMP_MAX_CPUS];
+static volatile uint32_t exec_stack[8];
+static volatile uint32_t exec_stack_depth = 0;
 static int smp_ready = 0;
 
 uint32_t smp_lock_current_owner(void) {
-    if (smp_dispatch_flag) {
-        return 0x10000U + smp_executing_cpu_id + 1U;
+    if (__atomic_load_n(&smp_dispatch_flag, __ATOMIC_ACQUIRE)) {
+        return 0x10000U + __atomic_load_n(&smp_executing_cpu_id, __ATOMIC_ACQUIRE) + 1U;
     }
     return smp_selected_cpu + 1U;
+}
+
+static void set_executing_cpu(uint32_t cpu_id) {
+    __atomic_store_n(&smp_executing_cpu_id, cpu_id, __ATOMIC_RELEASE);
+}
+
+static void set_dispatch_flag(int active) {
+    __atomic_store_n(&smp_dispatch_flag, active ? 1 : 0, __ATOMIC_RELEASE);
+}
+
+static void push_executing_cpu(uint32_t next_cpu) {
+    if (exec_stack_depth < 8U) {
+        exec_stack[exec_stack_depth++] = smp_executing_cpu_id;
+    }
+    set_executing_cpu(next_cpu);
+    set_dispatch_flag(1);
+    smp_dispatch_depth++;
+}
+
+static void pop_executing_cpu(void) {
+    if (smp_dispatch_depth > 0) {
+        smp_dispatch_depth--;
+    }
+    if (exec_stack_depth > 0U) {
+        set_executing_cpu(exec_stack[--exec_stack_depth]);
+    } else {
+        set_executing_cpu(smp_selected_cpu);
+    }
+    set_dispatch_flag(smp_dispatch_depth > 0 ? 1 : 0);
+    if (smp_dispatch_depth == 0) {
+        set_executing_cpu(smp_selected_cpu);
+        exec_stack_depth = 0;
+    }
 }
 
 void smp_text_copy(char *dst, size_t cap, const char *src) {
@@ -97,13 +133,44 @@ static void queue_pop_locked(int idx) {
     smp_core_table[idx].queue_depth = queue_depth[idx];
 }
 
+static void queue_drain_locked(int idx) {
+    if (idx < 0) {
+        return;
+    }
+    while (queue_depth[idx] > 0U) {
+        queue_pop_locked(idx);
+    }
+    queue_head[idx] = 0;
+    queue_tail[idx] = 0;
+    smp_core_table[idx].queue_depth = 0;
+}
+
+static void queue_finish_locked(int idx, uint32_t generation) {
+    if (idx < 0) {
+        return;
+    }
+    if (task_queued_generation[idx] != generation) {
+        return;
+    }
+    if (queue_depth[idx] > 0U) {
+        queue_pop_locked(idx);
+    }
+    if (queue_depth[idx] > 0U && task_busy[idx] == 0U) {
+        queue_drain_locked(idx);
+    }
+}
+
 static int find_core_by_lapic(uint32_t lapic_id) {
+    int found = -1;
+    spinlock_acquire(&smp_table_lock);
     for (uint32_t i = 0; i < smp_core_count; i++) {
         if (smp_core_table[i].lapic_id == lapic_id) {
-            return (int)i;
+            found = (int)i;
+            break;
         }
     }
-    return -1;
+    spinlock_release(&smp_table_lock);
+    return found;
 }
 
 void smp_ap_entry(struct limine_mp_info *info) {
@@ -139,36 +206,35 @@ void smp_ap_entry(struct limine_mp_info *info) {
             smp_core_table[idx].ticks++;
             task_busy[idx] = 1;
             smp_lock_release_ordered(&smp_cpu_locks[idx], &smp_table_lock);
-            smp_executing_cpu_id = smp_core_table[idx].cpu_id;
-            smp_dispatch_flag = 1;
-            smp_dispatch_depth++;
+            smp_lock_acquire_ordered(&smp_table_lock, &smp_cpu_locks[idx]);
+            push_executing_cpu(smp_core_table[idx].cpu_id);
+            smp_lock_release_ordered(&smp_cpu_locks[idx], &smp_table_lock);
             task_status[idx] = shell_execute_line(command_copy);
             smp_lock_acquire_ordered(&smp_table_lock, &smp_cpu_locks[idx]);
             cancelled = task_cancel[idx] != 0U && task_running_generation[idx] == generation;
-            if (task_running_generation[idx] == generation) {
+            if (task_running_generation[idx] == generation && task_generation[idx] == generation) {
                 smp_core_table[idx].last_status = cancelled ? -1 : task_status[idx];
                 smp_core_table[idx].exec_status = 0;
                 if (!cancelled) {
                     smp_core_table[idx].tasks_completed++;
                     smp_core_table[idx].ticks++;
                 }
-                queue_pop_locked(idx);
+                queue_finish_locked(idx, generation);
                 task_cancel[idx] = 0;
                 task_busy[idx] = 0;
-                if (smp_dispatch_depth > 0) {
-                    smp_dispatch_depth--;
-                }
-                smp_dispatch_flag = smp_dispatch_depth > 0 ? 1 : 0;
-                if (smp_dispatch_depth == 0) {
-                    smp_executing_cpu_id = smp_selected_cpu;
-                }
+                pop_executing_cpu();
                 if (!smp_core_table[idx].is_bsp && smp_core_table[idx].cpu_id != smp_selected_cpu) {
                     smp_core_table[idx].state = CPU_STATE_IDLE;
                     smp_core_table[idx].preemptions++;
                 }
+                task_pending[idx] = 0;
+            } else if (task_running_generation[idx] == generation) {
+                queue_finish_locked(idx, generation);
+                task_busy[idx] = 0;
+                task_pending[idx] = 0;
+                pop_executing_cpu();
             }
             smp_lock_release_ordered(&smp_cpu_locks[idx], &smp_table_lock);
-            task_pending[idx] = 0;
             __atomic_store_n(&task_done[idx], 1U, __ATOMIC_RELEASE);
         }
         __asm__ volatile ("pause");
@@ -218,6 +284,7 @@ static void register_core(uint32_t cpu_id, uint32_t lapic_id, int is_bsp, cpu_st
     task_generation[smp_core_count] = 0;
     task_running_generation[smp_core_count] = 0;
     task_busy[smp_core_count] = 0;
+    task_queued_generation[smp_core_count] = 0;
     queue_head[smp_core_count] = 0;
     queue_tail[smp_core_count] = 0;
     queue_depth[smp_core_count] = 0;
@@ -293,8 +360,9 @@ void smp_dispatch_init(void) {
             break;
         }
     }
-    smp_executing_cpu_id = smp_selected_cpu;
-    smp_dispatch_flag = 0;
+    set_executing_cpu(smp_selected_cpu);
+    set_dispatch_flag(0);
+    exec_stack_depth = 0;
     smp_ready = 1;
 }
 
@@ -327,6 +395,9 @@ int smp_select_cpu(uint32_t cpu_id) {
     }
     spinlock_acquire(&smp_cpu_locks[found]);
     smp_selected_cpu = cpu_id;
+    if (smp_dispatch_depth == 0) {
+        set_executing_cpu(cpu_id);
+    }
     smp_core_table[found].state = CPU_STATE_RUNNING;
     smp_core_table[found].ticks++;
     spinlock_release(&smp_cpu_locks[found]);
@@ -394,7 +465,7 @@ int smp_dispatch_task(uint32_t target_cpu, const char *cmd) {
     cpu_core_t *core;
     cpu_state_t prev;
     uint32_t spin;
-    uint32_t prev_exec;
+    uint32_t generation;
     int rc;
     spinlock_acquire(&smp_table_lock);
     idx = smp_find_core_index_locked(target_cpu);
@@ -421,10 +492,11 @@ int smp_dispatch_task(uint32_t target_cpu, const char *cmd) {
     if (task_generation[idx] == 0U) {
         task_generation[idx] = 1U;
     }
+    generation = task_generation[idx];
+    task_queued_generation[idx] = generation;
     task_cancel[idx] = 0;
     task_busy[idx] = core->is_bsp ? 0U : 1U;
     prev = core->state;
-    prev_exec = smp_executing_cpu_id;
     if (!core->is_bsp && core->cpu_id != smp_selected_cpu && prev == CPU_STATE_RUNNING) {
         core->preemptions++;
     }
@@ -435,26 +507,22 @@ int smp_dispatch_task(uint32_t target_cpu, const char *cmd) {
     smp_text_copy(core->last_cmd, sizeof(core->last_cmd), cmd);
     spinlock_release(&smp_cpu_locks[idx]);
     if (core->is_bsp) {
-        smp_executing_cpu_id = core->cpu_id;
-        smp_dispatch_flag = 1;
-        smp_dispatch_depth++;
+        push_executing_cpu(core->cpu_id);
         spinlock_release(&smp_table_lock);
         rc = shell_execute_line(cmd);
         spinlock_acquire(&smp_table_lock);
         spinlock_acquire(&smp_cpu_locks[idx]);
-        if (smp_dispatch_depth > 0) {
-            smp_dispatch_depth--;
+        if (task_generation[idx] == generation) {
+            core->last_status = rc;
+            core->exec_status = 0;
+            core->tasks_completed++;
+            core->ticks++;
+            core->state = CPU_STATE_RUNNING;
+            queue_finish_locked(idx, generation);
+            task_cancel[idx] = 0;
+            task_busy[idx] = 0;
         }
-        smp_dispatch_flag = smp_dispatch_depth > 0 ? 1 : 0;
-        smp_executing_cpu_id = smp_dispatch_depth > 0 ? prev_exec : smp_selected_cpu;
-        core->last_status = rc;
-        core->exec_status = 0;
-        core->tasks_completed++;
-        core->ticks++;
-        core->state = CPU_STATE_RUNNING;
-        queue_pop_locked(idx);
-        task_cancel[idx] = 0;
-        task_busy[idx] = 0;
+        pop_executing_cpu();
         spinlock_release(&smp_cpu_locks[idx]);
         spinlock_release(&smp_table_lock);
         return rc;
@@ -474,12 +542,19 @@ int smp_dispatch_task(uint32_t target_cpu, const char *cmd) {
                 core->state = (prev == CPU_STATE_HALTED) ? CPU_STATE_HALTED : CPU_STATE_IDLE;
             }
             core->exec_status = 0;
+            if (task_generation[idx] == generation && queue_depth[idx] > 0U) {
+                queue_finish_locked(idx, generation);
+            }
+            task_busy[idx] = 0;
             if (smp_dispatch_depth == 0) {
-                smp_dispatch_flag = 0;
-                smp_executing_cpu_id = smp_selected_cpu;
+                set_dispatch_flag(0);
+                set_executing_cpu(smp_selected_cpu);
             }
             spinlock_release(&smp_cpu_locks[idx]);
             spinlock_release(&smp_table_lock);
+            if (task_cancel[idx] != 0U) {
+                return -1;
+            }
             return rc;
         }
         __asm__ volatile ("pause");
@@ -501,15 +576,27 @@ int smp_dispatch_task(uint32_t target_cpu, const char *cmd) {
     spinlock_acquire(&smp_table_lock);
     spinlock_acquire(&smp_cpu_locks[idx]);
     if (__atomic_load_n(&task_done[idx], __ATOMIC_ACQUIRE) != 0U) {
+        if (task_generation[idx] == generation) {
+            queue_finish_locked(idx, generation);
+        }
         task_pending[idx] = 0;
         task_busy[idx] = 0;
         task_cancel[idx] = 0;
         core->state = CPU_STATE_IDLE;
-        if (smp_dispatch_depth > 0 && smp_dispatch_flag == 0) {
-            smp_dispatch_depth--;
+        if (smp_dispatch_depth == 0) {
+            set_dispatch_flag(0);
+            set_executing_cpu(smp_selected_cpu);
+            exec_stack_depth = 0;
         }
-        smp_dispatch_flag = smp_dispatch_depth > 0 ? 1 : 0;
-        smp_executing_cpu_id = smp_selected_cpu;
+    } else if (task_busy[idx] == 0U || started_flags[idx] == 0U) {
+        if (task_generation[idx] == generation) {
+            queue_drain_locked(idx);
+        }
+        task_pending[idx] = 0;
+        task_busy[idx] = 0;
+        task_cancel[idx] = 0;
+        core->state = CPU_STATE_IDLE;
+        core->exec_status = 0;
     } else {
         core->state = CPU_STATE_RUNNING;
         core->exec_status = 1;

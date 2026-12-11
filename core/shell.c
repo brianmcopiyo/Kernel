@@ -2769,6 +2769,19 @@ static int dispatch_single_command(const char *cmd) {
 
     if (str_equals(cmd, "cpu") || str_starts_with(cmd, "cpu ") ||
         str_equals(cmd, "smp stats") || str_starts_with(cmd, "smp ")) {
+        if (str_starts_with(cmd, "cpu dispatch ")) {
+            int released = 0;
+            int rc;
+            if (!smp_dispatch_active()) {
+                spinlock_release(&shell_lock);
+                released = 1;
+            }
+            rc = smp_execute_command(cmd);
+            if (released) {
+                spinlock_acquire(&shell_lock);
+            }
+            return rc;
+        }
         return smp_execute_command(cmd);
     }
 

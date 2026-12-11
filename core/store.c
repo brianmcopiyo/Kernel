@@ -1643,7 +1643,10 @@ int store_is_session_active(void) {
 }
 
 void store_set_session_active(int active) {
-    (void)store_stage_session_user();
+    const char *session_user = store_stage_session_user();
+    int session_uid = auth_current_uid();
+    (void)session_user;
+    (void)session_uid;
     spinlock_acquire(&store_lock);
     session_active = active ? 1 : 0;
     spinlock_release(&store_lock);

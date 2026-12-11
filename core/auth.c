@@ -93,6 +93,7 @@ int auth_database_path(const char *norm) {
            auth_text_equal(norm, "/packages.db") ||
            auth_text_equal(norm, "/store/system.next") ||
            auth_text_equal(norm, "/store/staging/kernel.elf") ||
+           auth_text_equal(norm, "/store/registry.db") ||
            auth_text_equal(norm, "/boot/kernel.elf");
 }
 
@@ -531,12 +532,12 @@ int auth_check_file_access(const char *actor, const char *path, int is_write) {
     int uidx = auth_find_user_index(lower);
     int is_adm = uidx >= 0 ? (user_table[uidx].is_admin ? 1 : 0) : 0;
     if (uidx < 0) {
-        auth_lower_copy(lower, sizeof(lower), auth_current_user());
-        uidx = auth_find_user_index(lower);
-        is_adm = uidx >= 0 ? (user_table[uidx].is_admin ? 1 : 0) : auth_is_admin();
-        if (uidx >= 0) {
-            auth_text_copy(lower, sizeof(lower), user_table[uidx].username);
-        }
+        spinlock_release(&auth_lock);
+        return 0;
+    }
+    if (!user_table[uidx].active) {
+        spinlock_release(&auth_lock);
+        return 0;
     }
 
     char actor_name[AUTH_MAX_NAME];
