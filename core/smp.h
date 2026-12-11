@@ -4,8 +4,15 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define SMP_MAX_CPUS 64
+#define SMP_MAX_CPUS 128
 #define SMP_TASK_CMD_CAP 128
+#define SMP_QUEUE_CAP 8
+
+typedef struct {
+    volatile uint32_t locked;
+    volatile uint32_t owner;
+    volatile uint32_t depth;
+} spinlock_t;
 
 typedef enum {
     CPU_STATE_OFFLINE = 0,
@@ -23,9 +30,14 @@ typedef struct {
     uint64_t tasks_dispatched;
     uint64_t tasks_completed;
     int last_status;
+    int exec_status;
+    uint32_t queue_depth;
     char last_cmd[SMP_TASK_CMD_CAP];
 } cpu_core_t;
 
+void spinlock_init(spinlock_t *lock);
+void spinlock_acquire(spinlock_t *lock);
+void spinlock_release(spinlock_t *lock);
 void smp_init(void);
 uint32_t smp_cpu_count(void);
 uint32_t smp_current_cpu(void);

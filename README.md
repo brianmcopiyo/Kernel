@@ -34,7 +34,7 @@ The kernel is a small educational operating-system core. It runs as a 64-bit ELF
 | Input | PS/2 keyboard with Shift, arrows, Backspace, and Tab |
 | Memory | Physical page allocator, virtual memory mapping, kernel heap, and page-backed DMA, normal, high, and device pools |
 | Hardware | PCI enumeration, AHCI SATA disks, Intel e1000-family NICs |
-| Processors | Multi-core bring-up, application-processor task dispatch, and load-balanced scheduling |
+| Processors | Multi-core bring-up, spinlock-protected dispatch queues, and load-balanced scheduling |
 | Storage | 512-byte sector block devices registered as `sd*` |
 | Filesystem | RFS1 volume with files, directories, copy, move, and compression |
 | Shell | Commands, history, aliases, scripts, pipes, redirection, and wildcards |
@@ -812,7 +812,7 @@ The ISO layout copies the kernel to `/boot/kernel.elf`, installs Limine BIOS and
 
 The idle loop enables interrupts and halts until the next event.
 
-Processor bring-up reads the Limine multiprocessor response, records the bootstrap processor and each application processor, and starts application processors on private stacks. Each core tracks offline, idle, running, and halted state plus tick and task counters. `cpu select <id>` keeps the active processor selection consistent for later `cpu info`, `cpu list`, and `smp stats` output. Load balancing chooses the online core with the fewest dispatched tasks. `cpu dispatch <cpu_id|auto> <cmd>` places the command on the named core or on the least-loaded application processor, executes it on that core, and records dispatched tasks, completed tasks, ticks, last command, and execution status. Application processors wait for mailbox work and run the dispatched command on their own stacks.
+Processor bring-up reads the Limine multiprocessor response, records the bootstrap processor and each application processor in an expanded core table, and starts application processors on private stacks. Spinlocks protect the shared processor table, and each core has a lock plus a bounded dispatch queue. Each core tracks offline, idle, running, and halted state, tick and task counters, queue depth, and execution status. `cpu select <id>` keeps the active processor selection consistent for later `cpu info`, `cpu list`, and `smp stats` output. Load balancing chooses the online core with the fewest dispatched tasks, then the shortest queue. `cpu dispatch <cpu_id|auto> <cmd>` places the command on the named core or on the least-loaded application processor, executes it on that core, and records dispatched tasks, completed tasks, ticks, last command, and execution status. Application processors wait for mailbox work and run the dispatched command on their own stacks without racing shared processor state.
 
 ### 11.3 Memory
 
@@ -908,7 +908,8 @@ GPU discovery records each Limine framebuffer and each PCI display device of cla
 | System pending state | `/store/system.next` |
 | System boot image | `/boot/kernel.elf` |
 | Limine boot path | `boot():/boot/kernel.elf` |
-| Processor records | 64 |
+| Processor records | 128 |
+| Processor dispatch queue | 8 |
 | Memory pools | 4 |
 | Memory regions | 64 |
 | Memory allocation records | 64 |
