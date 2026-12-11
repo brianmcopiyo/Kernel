@@ -19,6 +19,8 @@ SRCS := \
 	core/shell.c \
 	core/store.c \
 	core/auth.c \
+	core/auth/db.c \
+	core/auth/cmd.c \
 	core/smp.c \
 	core/smp/lock.c \
 	core/smp/dispatch.c \
