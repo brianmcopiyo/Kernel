@@ -249,6 +249,8 @@ def main():
         expect_contains(out, "cpu", "cpu list")
         expect_contains(out, "queue", "cpu list")
         expect_contains(out, "role", "cpu list")
+        expect_contains(out, "preempt", "cpu list")
+        expect_contains(out, "ticks", "cpu list")
 
         out = run_command(monitor, "cpu select 1")
         expect_contains(out, "cpu", "cpu select")
@@ -271,6 +273,7 @@ def main():
         expect_contains(out, "extents", "mem info")
         expect_contains(out, "fragments", "mem info")
         expect_contains(out, "free", "mem info")
+        expect_contains(out, "cached", "mem info")
 
         out = run_command(monitor, "mem pools")
         expect_contains(out, "pool", "mem pools")
@@ -363,6 +366,9 @@ def main():
         out = run_command(monitor, "store policy")
         expect_contains(out, "/apps/registry.db", "protected registry")
         expect_contains(out, "/etc/users.db", "protected users")
+        expect_contains(out, "/boot/kernel.elf", "protected boot image")
+        expect_contains(out, "/store/staging/kernel.elf", "protected staging image")
+        expect_contains(out, "/store/system.next", "protected pending state")
         out = run_command(monitor, "store exec clock write /apps/registry.db bad")
         expect_contains(out, "Protected path rejected.", "registry write protection")
         out = run_command(monitor, "store exec hello write /etc/users.db bad")
@@ -431,6 +437,70 @@ def main():
             raise Failure("staged system image is not an ELF payload")
         if PLACED.read_bytes() != KERNEL.read_bytes():
             raise Failure("boot medium kernel changed during verification")
+
+        qemu = start_qemu()
+        wait_for("Filesystem mounted.", timeout=25.0)
+        wait_for("PIT and interrupts enabled.", timeout=10.0)
+        wait_idle(minimum=0.8, idle=0.6, timeout=8.0)
+        monitor = monitor_connect()
+
+        reboot = read_serial()
+        expect_contains(reboot, "Filesystem mounted.", "reboot mount")
+        expect_contains(reboot, "SMP initialized.", "reboot smp")
+
+        out = run_command(monitor, "whoami")
+        expect_contains(out, "root", "reboot whoami")
+        out = run_command(monitor, "user list")
+        expect_contains(out, "root", "reboot user list")
+        expect_contains(out, "alice", "reboot user list")
+        out = run_command(monitor, "cat /etc/users.db")
+        expect_contains(out, "root:0:admin", "reboot users.db")
+        expect_contains(out, "alice", "reboot users.db")
+        out = run_command(monitor, "cat /etc/perms.db")
+        if "Store error" in out:
+            raise Failure("perms.db did not persist across reboot\n" + out[-400:])
+        out = run_command(monitor, "cat /packages.db")
+        expect_contains(out, "clock", "reboot packages.db")
+        expect_contains(out, "hello", "reboot packages.db")
+        out = run_command(monitor, "cat /apps/registry.db")
+        expect_contains(out, "clock|", "reboot apps registry")
+        expect_contains(out, "/apps/clock", "reboot apps registry path")
+        out = run_command(monitor, "cat /store/system.next")
+        expect_contains(out, "/store/staging/kernel.elf", "reboot pending staging")
+        expect_contains(out, "/boot/kernel.elf", "reboot pending boot")
+        expect_contains(out, "boot():/boot/kernel.elf", "reboot pending limine")
+        out = run_command(monitor, "stat /store/staging/kernel.elf")
+        expect_contains(out, "kernel.elf", "reboot staged image")
+        out = run_command(monitor, "stat /boot/kernel.elf")
+        expect_contains(out, "kernel.elf", "reboot boot image")
+        out = run_command(monitor, "cat cpuinfo.txt")
+        expect_contains(out, "cores", "reboot redirected file")
+        out = run_command(monitor, "cpu info")
+        expect_contains(out, "cores", "reboot cpu info")
+        expect_contains(out, "4", "reboot cpu info")
+        out = run_command(monitor, "store policy")
+        expect_contains(out, "/etc/users.db", "reboot protected users")
+        expect_contains(out, "/boot/kernel.elf", "reboot protected boot image")
+        out = run_command(monitor, "store apply")
+        expect_contains(out, "Prepared", "reboot store apply")
+        expect_contains(out, "boot():/boot/kernel.elf", "reboot apply limine path")
+
+        monitor_cmd(monitor, "quit")
+        qemu.wait(timeout=8)
+        qemu = None
+        monitor.close()
+        monitor = None
+
+        if read_rfs1_file("users.db").find(b"alice:") < 0:
+            raise Failure("users.db lost alice after reboot")
+        if b"clock" not in read_rfs1_file("packages.db"):
+            raise Failure("packages.db lost clock after reboot")
+        if b"/store/staging/kernel.elf" not in read_rfs1_file("system.next"):
+            raise Failure("system.next lost staging path after reboot")
+        if not read_rfs1_file("kernel.elf").startswith(b"\x7fELF"):
+            raise Failure("staged kernel.elf lost ELF header after reboot")
+        if PLACED.read_bytes() != KERNEL.read_bytes():
+            raise Failure("boot medium placement changed after reboot")
     except Failure as exc:
         failures.append(str(exc))
     finally:
@@ -451,7 +521,7 @@ def main():
             print(read_serial()[-2000:])
         return 1
     print("PASS")
-    print("SMP, memory, GPU, auth, permission, store, registry, RFS1, color, redirect, and staging checks succeeded")
+    print("SMP, memory, GPU, auth, permission, store, registry, RFS1, color, redirect, staging, and reboot checks succeeded")
     return 0
 
 
