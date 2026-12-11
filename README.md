@@ -57,6 +57,7 @@ The kernel is a small educational operating-system core. It runs as a 64-bit ELF
 | `arch/16bit/` | 16-bit word and segment traits, port and offset helpers, and bounded 16-bit addresses |
 | `arch/32bit/` | 32-bit address and register width traits, page and descriptor helpers, and variant entry hooks |
 | `arch/64bit/` | 64-bit x86_64 higher-half Limine entry, HHDM, DMA, and page bounds |
+| `arch/32_64/` | Hybrid 32-bit and 64-bit width traits and dual-width address and descriptor bridge helpers |
 | `mm/` | Physical memory, virtual memory, and heap |
 | `drivers/` | Serial, framebuffer, console, keyboard, PCI, AHCI, and e1000 |
 | `block/` | Generic block-device registry |
@@ -103,6 +104,7 @@ Linking uses `-nostdlib -z max-page-size=0x1000` and `linker.ld`, which places t
 | `make 16bit` | Builds `build/16bit/kernel.elf` for the 16-bit width variant |
 | `make 32bit` | Builds `build/32bit/kernel.elf` for the 32-bit width variant |
 | `make 64bit` | Builds `build/64bit/kernel.elf` for the 64-bit width variant |
+| `make 32_64` | Builds `build/32_64/kernel.elf` for the dual-width variant |
 | `make iso` | Creates `build/kernel.iso` and installs the Limine BIOS stages |
 | `make run` | Builds the ISO, starts QEMU on the q35 machine, and attaches COM1 to the terminal |
 | `make clean` | Removes the `build/` directory |
