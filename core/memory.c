@@ -192,13 +192,47 @@ static void refresh_pool_free(uint32_t idx) {
 
 static void account_usable(mem_pool_id_t pool, uint64_t base, uint64_t length) {
     uint32_t idx = (uint32_t)pool;
-    pool_table[idx].total_bytes += length;
-    if (pool_cursor[idx] == 0 && pool_limit[idx] == 0) {
-        pool_cursor[idx] = base;
-        pool_limit[idx] = base + length;
-    } else if (base + length > pool_limit[idx] && pool_cursor[idx] + pool_table[idx].used_bytes >= pool_limit[idx]) {
-        pool_limit[idx] = base + length;
+    uint64_t end;
+    if (length == 0 || base > (~0ULL - length)) {
+        return;
     }
+    end = base + length;
+    pool_table[idx].total_bytes += length;
+    if (pool_limit[idx] == 0 || base < pool_cursor[idx]) {
+        pool_cursor[idx] = base;
+    }
+    if (end > pool_limit[idx]) {
+        pool_limit[idx] = end;
+    }
+}
+
+static int extent_bounds_ok(mem_pool_id_t pool, uint64_t address, uint64_t pages) {
+    uint64_t bytes;
+    uint64_t end;
+    if ((uint32_t)pool >= MEM_MAX_POOLS || address == 0 || pages == 0) {
+        return 0;
+    }
+    if ((address & (PMM_PAGE_SIZE - 1ULL)) != 0) {
+        return 0;
+    }
+    if (pages > (~0ULL / PMM_PAGE_SIZE)) {
+        return 0;
+    }
+    bytes = pages * PMM_PAGE_SIZE;
+    if (address > (~0ULL - bytes)) {
+        return 0;
+    }
+    end = address + bytes;
+    if (end <= address) {
+        return 0;
+    }
+    if (pool == MEM_POOL_DMA && address >= MEM_HIGH_LIMIT) {
+        return 0;
+    }
+    if (pool == MEM_POOL_HIGH && end < MEM_HIGH_LIMIT && address < MEM_HIGH_LIMIT) {
+        return 1;
+    }
+    return 1;
 }
 
 void mem_init(void) {
@@ -255,9 +289,13 @@ void mem_init(void) {
                 account_usable(pool, entry->base, entry->length);
             } else if (pool == MEM_POOL_DEVICE) {
                 pool_table[MEM_POOL_DEVICE].total_bytes += entry->length;
-                if (pool_cursor[MEM_POOL_DEVICE] == 0 && pool_limit[MEM_POOL_DEVICE] == 0) {
-                    pool_cursor[MEM_POOL_DEVICE] = entry->base;
-                    pool_limit[MEM_POOL_DEVICE] = entry->base + entry->length;
+                if (entry->length != 0 && entry->base <= (~0ULL - entry->length)) {
+                    if (pool_limit[MEM_POOL_DEVICE] == 0 || entry->base < pool_cursor[MEM_POOL_DEVICE]) {
+                        pool_cursor[MEM_POOL_DEVICE] = entry->base;
+                    }
+                    if (entry->base + entry->length > pool_limit[MEM_POOL_DEVICE]) {
+                        pool_limit[MEM_POOL_DEVICE] = entry->base + entry->length;
+                    }
                 }
             }
         }
@@ -499,7 +537,7 @@ uint64_t mem_pool_alloc(mem_pool_id_t pool, uint64_t bytes) {
             return 0;
         }
     }
-    if ((phys & (PMM_PAGE_SIZE - 1ULL)) != 0) {
+    if (!extent_bounds_ok(pool, phys, pages)) {
         if (!reused) {
             pmm_free_pages((void *)(uintptr_t)phys, (size_t)pages);
         }
@@ -549,7 +587,9 @@ int mem_pool_free(mem_pool_id_t pool, uint64_t bytes) {
         return -1;
     }
     record = &alloc_table[found];
-    if (record->charged > pool_table[idx].used_bytes || check_guard(record) != 0) {
+    if (bytes > pool_table[idx].total_bytes || record->charged > pool_table[idx].used_bytes ||
+        !extent_bounds_ok(pool, record->address, record->pages) ||
+        record->charged != record->pages * PMM_PAGE_SIZE || check_guard(record) != 0) {
         spinlock_release(&mem_lock);
         return -1;
     }
@@ -594,6 +634,10 @@ static void print_pools(void) {
         emit_green_u64(fragments);
         emit_amber(" cached ");
         emit_green_u64(cached);
+        emit_amber(" base ");
+        emit_green_hex(pool_cursor[i]);
+        emit_amber(" limit ");
+        emit_green_hex(pool_limit[i]);
         emit_newline();
     }
 }
@@ -676,6 +720,7 @@ static void print_info(void) {
     uint64_t total = 0;
     uint64_t used = 0;
     uint64_t free_bytes = 0;
+    uint64_t cached = 0;
     uint32_t fragments = 0;
     uint32_t extents = 0;
     uint32_t regions;
@@ -687,6 +732,7 @@ static void print_info(void) {
         used += pool_table[i].used_bytes;
         free_bytes += pool_table[i].free_bytes;
         fragments += count_cached((mem_pool_id_t)i);
+        cached += cached_bytes((mem_pool_id_t)i);
     }
     for (i = 0; i < MEM_MAX_ALLOCS; i++) {
         if (alloc_table[i].active) {
@@ -708,6 +754,8 @@ static void print_info(void) {
     emit_green_u64(used);
     emit_amber(" free ");
     emit_green_u64(free_bytes);
+    emit_amber(" cached ");
+    emit_green_u64(cached);
     emit_newline();
 }
 
