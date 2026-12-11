@@ -102,6 +102,7 @@ static unsigned int script_depth = 0;
 static char capture_buffer[SHELL_CAT_BUF_MAX];
 static size_t capture_length = 0;
 static int capture_active = 0;
+static int plain_output = 0;
 
 static char pipe_input_buffer[SHELL_CAT_BUF_MAX];
 static size_t pipe_input_length = 0;
@@ -176,7 +177,7 @@ static const char *color_role_seq(enum shell_color_role role) {
 
 static void shell_set_color_role(enum shell_color_role role) {
     active_color_role = role;
-    if (!capture_active) {
+    if (!capture_active && !plain_output) {
         console_puts(color_role_seq(role));
     }
 }
@@ -222,7 +223,7 @@ void shell_emit_raw_put_dec(unsigned long long val) {
 }
 
 int shell_is_capturing(void) {
-    return capture_active;
+    return capture_active || plain_output;
 }
 
 static void shell_emit_putc(char c) {
@@ -233,7 +234,9 @@ static void shell_emit_putc(char c) {
         }
         return;
     }
-    console_puts(color_role_seq(active_color_role));
+    if (!plain_output) {
+        console_puts(color_role_seq(active_color_role));
+    }
     console_putc(c);
 }
 
@@ -248,13 +251,17 @@ static void shell_emit_puts(const char *s) {
         capture_buffer[capture_length] = '\0';
         return;
     }
-    console_puts(color_role_seq(active_color_role));
+    if (!plain_output) {
+        console_puts(color_role_seq(active_color_role));
+    }
     console_puts(s);
 }
 
 static void shell_emit_put_dec(uint64_t val) {
     if (!capture_active) {
-        console_puts(color_role_seq(active_color_role));
+        if (!plain_output) {
+            console_puts(color_role_seq(active_color_role));
+        }
         console_put_dec(val);
         return;
     }
@@ -275,7 +282,9 @@ static void shell_emit_put_dec(uint64_t val) {
 
 static void shell_emit_put_hex16(uint16_t val) {
     if (!capture_active) {
-        console_puts(color_role_seq(active_color_role));
+        if (!plain_output) {
+            console_puts(color_role_seq(active_color_role));
+        }
         console_put_hex16(val);
         return;
     }
@@ -2952,7 +2961,9 @@ static int execute_pipeline_stage(const char *stage_expr) {
                 pipe_input_buffer[0] = '\0';
             }
         } else {
+            plain_output = pipe_input_active ? 1 : 0;
             last_status = execute_single_command(pure_cmd);
+            plain_output = 0;
             pipe_input_active = 0;
             pipe_input_length = 0;
             pipe_input_buffer[0] = '\0';
@@ -3019,6 +3030,7 @@ void shell_init(void) {
     history_nav_index = -1;
     script_depth = 0;
     capture_active = 0;
+    plain_output = 0;
     capture_length = 0;
     capture_buffer[0] = '\0';
     active_color_role = COLOR_DEFAULT;

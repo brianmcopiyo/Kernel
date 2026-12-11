@@ -428,7 +428,7 @@ The store downloads packages from an HTTP catalog server. By default it contacts
 
 Launch the interactive store app with `store` or `app store`. The session uses the prompt `store> `. Inside that session, `list`, `check`, `install <app>`, `update [app]`, `uninstall <app>`, `apply`, `policy`, `acl`, `policy unsigned|restrict|signed on|off`, and `exec <app> <read|write|append|stat|rm> <path> [data]` run directly. `exit` or `quit` returns to the main `> ` prompt. From the main prompt, `store <subcommand>` still runs the same operations.
 
-Store status and policy labels are amber. Package names, versions, paths, and data are green. Captured pipeline and redirection output stays free of ANSI escape sequences.
+Store status and policy labels are amber. Package names, versions, paths, and data are green. Captured pipeline and redirection output stays free of ANSI escape sequences. Displayed pipeline results are also emitted without ANSI escape sequences.
 
 Installed packages are recorded in `/packages.db` and `/apps/registry.db`. Each package payload is written as `/pkg.<name>`, and each installed app also lives in its own `/apps/<name>/` directory with `manifest.cfg` and `app.bin`. The catalog holds up to 8 packages, names may be up to 19 characters, and payloads may be up to 2048 bytes.
 
