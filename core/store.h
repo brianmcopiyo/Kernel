@@ -45,7 +45,7 @@ unsigned int store_system_version(void);
 int store_install(const char *name, unsigned int *out_version, int *out_signed);
 int store_update(const char *name, unsigned int *out_version, int *out_changed);
 int store_apply(unsigned int *out_version);
-int store_remove(const char *name);
+int store_uninstall(const char *name);
 int store_set_unsigned_allowed(int allowed);
 int store_unsigned_allowed(void);
 int store_set_unsigned_restrict(int enforced);

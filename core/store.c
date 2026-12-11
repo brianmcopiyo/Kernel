@@ -1462,7 +1462,7 @@ int store_update(const char *name, unsigned int *out_version, int *out_changed) 
     return 0;
 }
 
-int store_remove(const char *name) {
+int store_uninstall(const char *name) {
     last_error[0] = '\0';
     if (load_registry() != 0) {
         return -1;
@@ -1472,7 +1472,7 @@ int store_remove(const char *name) {
         return -1;
     }
     if (text_equal(name, "system")) {
-        set_error("The system package cannot be removed.");
+        set_error("The system package cannot be uninstalled.");
         return -1;
     }
     int idx = find_installed(name);
@@ -1838,7 +1838,7 @@ int store_execute_command(const char *args) {
     const char *rest = next_store_token(arg, op, sizeof(op));
     (void)next_store_token(rest, name, sizeof(name));
     if (op[0] == '\0') {
-        store_emit_label("Usage: list|check|install|update|apply|remove|unsigned|policy|acl|exec\n");
+        store_emit_label("Usage: list|check|install|update|apply|uninstall|unsigned|policy|acl|exec\n");
         return -1;
     }
     if (text_equal(op, "list")) {
@@ -2068,16 +2068,16 @@ int store_execute_command(const char *args) {
         store_emit_data("\n");
         return 0;
     }
-    if (text_equal(op, "remove")) {
+    if (text_equal(op, "uninstall")) {
         if (name[0] == '\0') {
-            store_emit_label("Usage: remove <app>\n");
+            store_emit_label("Usage: uninstall <app>\n");
             return -1;
         }
-        if (store_remove(name) != 0) {
+        if (store_uninstall(name) != 0) {
             store_print_error();
             return -1;
         }
-        store_emit_label("Removed ");
+        store_emit_label("Uninstalled ");
         store_emit_data(name);
         store_emit_data("\n");
         return 0;
@@ -2158,6 +2158,6 @@ int store_execute_command(const char *args) {
         }
         return 0;
     }
-    store_emit_label("Usage: list|check|install|update|apply|remove|unsigned|policy|acl|exec\n");
+    store_emit_label("Usage: list|check|install|update|apply|uninstall|unsigned|policy|acl|exec\n");
     return -1;
 }
