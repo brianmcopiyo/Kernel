@@ -4,6 +4,12 @@
 #include "../drivers/pci/pci.h"
 #include "../drivers/gpu/framebuffer.h"
 #include "../drivers/console/console.h"
+#include "../mm/pmm.h"
+#include "../mm/vmm.h"
+
+#define GPU_SOFT_WIDTH 320U
+#define GPU_SOFT_HEIGHT 200U
+#define GPU_SOFT_PITCH (GPU_SOFT_WIDTH * 4U)
 
 static gpu_device_t gpu_table[GPU_MAX_DEVICES];
 static uint32_t gpu_devices = 0;
@@ -156,6 +162,8 @@ static gpu_device_t *alloc_gpu(void) {
     dev->red_shift = 16;
     dev->green_shift = 8;
     dev->blue_shift = 0;
+    dev->frames_rendered = 0;
+    dev->software_framebuffer = 0;
     gpu_devices++;
     return dev;
 }
@@ -208,8 +216,43 @@ static void route_console(const gpu_device_t *gpu) {
                          gpu->red_shift,
                          gpu->green_shift,
                          gpu->blue_shift) == 0) {
-        console_refresh_display();
+        console_route_display();
     }
+}
+
+static void attach_software_framebuffer(gpu_device_t *gpu) {
+    uint64_t bytes;
+    uint64_t pages;
+    void *phys;
+    uint32_t *virt;
+    uint64_t i;
+    if (gpu == 0 || gpu->has_framebuffer) {
+        return;
+    }
+    bytes = (uint64_t)GPU_SOFT_PITCH * (uint64_t)GPU_SOFT_HEIGHT;
+    pages = (bytes + 4095ULL) / 4096ULL;
+    phys = pmm_alloc_pages((size_t)pages);
+    if (phys == 0) {
+        return;
+    }
+    virt = (uint32_t *)vmm_phys_to_virt((uint64_t)(uintptr_t)phys);
+    if (virt == 0) {
+        pmm_free_pages(phys, (size_t)pages);
+        return;
+    }
+    for (i = 0; i < bytes / 4ULL; i++) {
+        virt[i] = 0;
+    }
+    gpu->width = GPU_SOFT_WIDTH;
+    gpu->height = GPU_SOFT_HEIGHT;
+    gpu->pitch = GPU_SOFT_PITCH;
+    gpu->bpp = 32;
+    gpu->fb_addr = (uint64_t)(uintptr_t)virt;
+    gpu->has_framebuffer = 1;
+    gpu->software_framebuffer = 1;
+    gpu->red_shift = 16;
+    gpu->green_shift = 8;
+    gpu->blue_shift = 0;
 }
 
 void gpu_init(void) {
@@ -270,6 +313,7 @@ void gpu_init(void) {
         gpu->pitch = 0;
         gpu->bpp = 0;
         attach_pci(gpu, pci);
+        attach_software_framebuffer(gpu);
     }
     if (gpu_devices == 0) {
         gpu_device_t *gpu = alloc_gpu();
@@ -310,6 +354,54 @@ int gpu_select(uint32_t idx) {
     if (gpu_table[idx].has_framebuffer) {
         route_console(&gpu_table[idx]);
     }
+    console_refresh_display();
+    return 0;
+}
+
+int gpu_render_test_pattern(uint32_t idx) {
+    struct framebuffer_info saved;
+    gpu_device_t *gpu;
+    if (idx >= gpu_devices) {
+        return -1;
+    }
+    gpu = &gpu_table[idx];
+    if (!gpu->has_framebuffer) {
+        attach_software_framebuffer(gpu);
+    }
+    if (!gpu->has_framebuffer || gpu->fb_addr == 0) {
+        return -1;
+    }
+    saved = framebuffer_get_info();
+    if (framebuffer_bind((uint32_t *)(uintptr_t)gpu->fb_addr,
+                         gpu->width,
+                         gpu->height,
+                         gpu->pitch,
+                         gpu->bpp,
+                         gpu->red_shift,
+                         gpu->green_shift,
+                         gpu->blue_shift) != 0) {
+        return -1;
+    }
+    if (framebuffer_draw_test_pattern() != 0) {
+        if (saved.ready) {
+            framebuffer_bind(saved.address, saved.width, saved.height, saved.pitch, saved.bpp,
+                             saved.red_shift, saved.green_shift, saved.blue_shift);
+        }
+        return -1;
+    }
+    gpu->frames_rendered++;
+    if (idx == active_gpu) {
+        route_console(gpu);
+        console_refresh_display();
+        return 0;
+    }
+    if (saved.ready) {
+        framebuffer_bind(saved.address, saved.width, saved.height, saved.pitch, saved.bpp,
+                         saved.red_shift, saved.green_shift, saved.blue_shift);
+        console_refresh_display();
+    } else if (gpu_table[active_gpu].has_framebuffer) {
+        route_console(&gpu_table[active_gpu]);
+    }
     return 0;
 }
 
@@ -345,6 +437,8 @@ static void print_gpu(const gpu_device_t *gpu) {
     emit_green_u64(gpu->pitch);
     emit_amber(" bpp ");
     emit_green_u64(gpu->bpp);
+    emit_amber(" frames ");
+    emit_green_u64(gpu->frames_rendered);
     emit_amber(" active ");
     emit_green(gpu->active ? "yes" : "no");
     emit_newline();
@@ -384,6 +478,8 @@ int gpu_execute_command(const char *line) {
             emit_green_u64(gpu->height);
             emit_amber(" route ");
             emit_green_u64(active_gpu);
+            emit_amber(" frames ");
+            emit_green_u64(gpu->frames_rendered);
         }
         emit_newline();
         return 0;
@@ -403,6 +499,30 @@ int gpu_execute_command(const char *line) {
         emit_green(gpu != 0 ? gpu->name : "");
         emit_amber(" route ");
         emit_green_u64(active_gpu);
+        if (gpu != 0) {
+            emit_amber(" res ");
+            emit_green_u64(gpu->width);
+            emit_amber("x");
+            emit_green_u64(gpu->height);
+        }
+        emit_newline();
+        return 0;
+    }
+    if (text_starts(line, "gpu test ")) {
+        uint32_t idx = parse_u32(line + 9);
+        if (gpu_render_test_pattern(idx) != 0) {
+            emit_amber("error ");
+            emit_green("invalid gpu index");
+            emit_newline();
+            return -1;
+        }
+        gpu = gpu_get_device(idx);
+        emit_amber("rendered gpu ");
+        emit_green_u64(idx);
+        emit_amber(" device ");
+        emit_green(gpu != 0 ? gpu->name : "");
+        emit_amber(" frames ");
+        emit_green_u64(gpu != 0 ? gpu->frames_rendered : 0);
         emit_newline();
         return 0;
     }

@@ -182,6 +182,10 @@ void console_init(uint32_t fg_rgb, uint32_t bg_rgb) {
     cursor_row = 0;
 }
 
+void console_route_display(void) {
+    console_refresh_display();
+}
+
 void console_refresh_display(void) {
     struct framebuffer_info fb = framebuffer_get_info();
     if (fb.ready && fb.width > (CONSOLE_MARGIN_X * 2) && fb.height > (CONSOLE_MARGIN_Y * 2)) {

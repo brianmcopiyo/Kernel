@@ -27,6 +27,8 @@ typedef struct {
     uint8_t red_shift;
     uint8_t green_shift;
     uint8_t blue_shift;
+    uint64_t frames_rendered;
+    int software_framebuffer;
 } gpu_device_t;
 
 void gpu_init(void);
@@ -34,6 +36,7 @@ uint32_t gpu_count(void);
 uint32_t gpu_active_index(void);
 const gpu_device_t *gpu_get_device(uint32_t idx);
 int gpu_select(uint32_t idx);
+int gpu_render_test_pattern(uint32_t idx);
 int gpu_execute_command(const char *line);
 
 #endif

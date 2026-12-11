@@ -82,3 +82,32 @@ void framebuffer_fill_rect(uint64_t x, uint64_t y, uint64_t width, uint64_t heig
 void framebuffer_clear(uint32_t color) {
     framebuffer_fill_rect(0, 0, active_fb.width, active_fb.height, color);
 }
+
+int framebuffer_draw_test_pattern(void) {
+    uint64_t band;
+    uint64_t x;
+    uint64_t y;
+    if (!active_fb.ready || active_fb.width == 0 || active_fb.height == 0) {
+        return -1;
+    }
+    framebuffer_clear(framebuffer_pack_rgb(16, 16, 24));
+    band = active_fb.width / 4;
+    if (band == 0) {
+        band = 1;
+    }
+    framebuffer_fill_rect(0, 0, band, active_fb.height, framebuffer_pack_rgb(210, 153, 34));
+    framebuffer_fill_rect(band, 0, band, active_fb.height, framebuffer_pack_rgb(126, 231, 135));
+    framebuffer_fill_rect(band * 2, 0, band, active_fb.height, framebuffer_pack_rgb(121, 192, 255));
+    if (band * 3 < active_fb.width) {
+        framebuffer_fill_rect(band * 3, 0, active_fb.width - (band * 3), active_fb.height, framebuffer_pack_rgb(230, 237, 243));
+    }
+    for (x = 0; x < active_fb.width; x++) {
+        framebuffer_put_pixel(x, 0, framebuffer_pack_rgb(255, 255, 255));
+        framebuffer_put_pixel(x, active_fb.height - 1, framebuffer_pack_rgb(255, 255, 255));
+    }
+    for (y = 0; y < active_fb.height; y++) {
+        framebuffer_put_pixel(0, y, framebuffer_pack_rgb(255, 255, 255));
+        framebuffer_put_pixel(active_fb.width - 1, y, framebuffer_pack_rgb(255, 255, 255));
+    }
+    return 0;
+}

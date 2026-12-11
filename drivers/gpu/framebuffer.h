@@ -24,5 +24,6 @@ uint32_t framebuffer_pack_rgb(uint8_t red, uint8_t green, uint8_t blue);
 void framebuffer_put_pixel(uint64_t x, uint64_t y, uint32_t color);
 void framebuffer_fill_rect(uint64_t x, uint64_t y, uint64_t width, uint64_t height, uint32_t color);
 void framebuffer_clear(uint32_t color);
+int framebuffer_draw_test_pattern(void);
 
 #endif

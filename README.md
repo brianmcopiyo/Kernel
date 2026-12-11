@@ -30,11 +30,11 @@ The kernel is a small educational operating-system core. It runs as a 64-bit ELF
 | Area | Capability |
 | --- | --- |
 | Boot | Limine BIOS and UEFI boot of `build/kernel.elf` |
-| Consoles | UART serial output plus a graphical framebuffer console routed to the selected GPU |
+| Consoles | UART serial output plus a graphical framebuffer console routed across active and secondary display adapters |
 | Input | PS/2 keyboard with Shift, arrows, Backspace, and Tab |
-| Memory | Physical page allocator, virtual memory mapping, kernel heap, and DMA, normal, high, and device pools |
+| Memory | Physical page allocator, virtual memory mapping, kernel heap, and page-backed DMA, normal, high, and device pools |
 | Hardware | PCI enumeration, AHCI SATA disks, Intel e1000-family NICs |
-| Processors | Multi-core bring-up, per-CPU state, and load-balanced target selection |
+| Processors | Multi-core bring-up, application-processor task dispatch, and load-balanced scheduling |
 | Storage | 512-byte sector block devices registered as `sd*` |
 | Filesystem | RFS1 volume with files, directories, copy, move, and compression |
 | Shell | Commands, history, aliases, scripts, pipes, redirection, and wildcards |
@@ -127,7 +127,7 @@ Useful Make variables:
 
 This starts QEMU with `-M q35`, boots the ISO, and connects COM1 to the terminal. Serial output is also mirrored on the framebuffer console. `make iso` places the newly built kernel at `boot():/boot/kernel.elf` on the Limine boot medium. A staged system update is kept on the RFS1 volume at `/store/staging/kernel.elf`, copied to `/boot/kernel.elf`, and recorded in `/store/system.next`. Those RFS1 images match the staged payload, and the staged image is placed at `boot():/boot/kernel.elf` before the next boot.
 
-QEMU verification boots that Limine image with `-smp 4`, an AHCI `disk.img` RFS1 volume, a second display adapter, and `tools/app_server.py` on port 8080. The session checks `cpu info`, `cpu list`, `cpu select <id>`, `smp stats`, `mem info`, `mem pools`, `mem regions`, `mem alloc <pool> <bytes>`, `mem free <pool> <bytes>`, `gpu list`, `gpu info`, and `gpu select <idx>`, then confirms existing authentication and store commands still run. Piped and redirected output is captured without ANSI escape sequences.
+QEMU verification boots that Limine image with `-smp 4`, an AHCI `disk.img` RFS1 volume, a second display adapter, and `tools/app_server.py` on port 8080. The session checks `cpu info`, `cpu list`, `cpu select <id>`, `cpu dispatch <cpu_id|auto> <cmd>`, `smp stats`, `mem info`, `mem pools`, `mem regions`, `mem alloc <pool> <bytes>`, `mem free <pool> <bytes>`, `gpu list`, `gpu info`, `gpu select <idx>`, and `gpu test <idx>`, then confirms existing authentication and store commands still run. Piped and redirected output is captured without ANSI escape sequences.
 
 ### 3.2 Disk attachment
 
@@ -551,9 +551,10 @@ Commands are grouped by purpose. The `help` command prints the full command list
 | `smp stats` | Print per-CPU state, task counters, completion counts, and the current selection |
 | `cpu dispatch <cpu_id\|auto> <cmd>` | Run a command on the named processor or on the least-loaded application processor |
 | `pci` | List enumerated PCI devices |
-| `gpu list` | List display adapters with index, identity, framebuffer, resolution, pitch, and active state |
-| `gpu info` | Print adapter count, the selected GPU, and the console display route |
-| `gpu select <idx>` | Switch the active GPU and route console output to that adapter when it owns a framebuffer |
+| `gpu list` | List display adapters with index, identity, framebuffer, resolution, pitch, frame count, and active state |
+| `gpu info` | Print adapter count, the selected GPU, the console display route, and rendered frames |
+| `gpu select <idx>` | Switch the active GPU, route console output to that adapter, and refresh console dimensions |
+| `gpu test <idx>` | Draw a test pattern on the named display adapter and increment its frame count |
 | `disks` | List AHCI ports and block devices |
 | `readtest` | Read sector 0 and print the first 16 bytes |
 | `clear` | Clear the console |
@@ -859,7 +860,7 @@ Frames larger than the 1518-byte maximum are rejected by the sender. ARP request
 
 The console uses a bitmap font on the Limine framebuffer, with a 16-pixel margin. ANSI CSI sequences can set 256-color and truecolor foreground values. Serial output receives the same character stream.
 
-GPU discovery records each Limine framebuffer and each PCI display device of class `0x03`. Adapters keep an index, PCI bus, slot, and function or a virtual identifier, framebuffer address, width, height, pitch, bits per pixel, and primary output state. `gpu select <idx>` changes the active adapter and routes console drawing to that adapter framebuffer when one is available.
+GPU discovery records each Limine framebuffer and each PCI display device of class `0x03`. Adapters keep an index, PCI bus, slot, and function or a virtual identifier, framebuffer address, width, height, pitch, bits per pixel, frame count, and primary output state. Secondary adapters without a Limine framebuffer receive a page-backed software surface so test patterns and console output can still be drawn. `gpu select <idx>` changes the active adapter, routes framebuffer draws and console output to that adapter when it is bound, and refreshes console dimensions on every switch. `gpu test <idx>` draws a multi-band test pattern on the named adapter and increments its rendered frame count.
 
 ### 11.11 Shell internals
 
@@ -910,6 +911,7 @@ GPU discovery records each Limine framebuffer and each PCI display device of cla
 | Processor records | 64 |
 | Memory pools | 4 |
 | Memory regions | 64 |
+| Memory allocation records | 64 |
 | GPU adapters | 8 |
 | Store package name | 19 characters |
 | Store payload | 2048 bytes |
