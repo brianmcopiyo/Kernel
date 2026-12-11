@@ -12,11 +12,21 @@
 #define VFS_TYPE_FILE 1U
 #define VFS_TYPE_DIR  2U
 
+#define VFS_FLAG_COMPRESSED 0x01U
+
 struct vfs_file_info {
     char name[VFS_NAME_MAX];
     uint32_t size;
     uint32_t start_sector;
     uint8_t type;
+    uint8_t flags;
+};
+
+struct vfs_usage_info {
+    uint32_t used_entries;
+    uint32_t max_entries;
+    uint32_t allocated_sectors;
+    uint32_t total_file_bytes;
 };
 
 int vfs_mount_block(size_t block_index);
@@ -30,10 +40,14 @@ int vfs_write_file(const char *name, const void *buf, size_t len);
 int vfs_append_file(const char *name, const void *buf, size_t len);
 int vfs_truncate_file(const char *name, size_t new_size);
 int vfs_delete_file(const char *name);
+int vfs_copy_file(const char *src_path, const char *dst_path);
 int vfs_rename_file(const char *old_path, const char *new_path);
+int vfs_compress_file(const char *src_path, const char *dst_path, size_t *out_compressed_size);
+int vfs_decompress_file(const char *src_path, const char *dst_path, size_t *out_decompressed_size);
 int vfs_mkdir(const char *name);
-int vfs_rmdir(const char *name);
+int vfs_rmdir(const char *name, int recursive);
 int vfs_chdir(const char *path);
 const char *vfs_getcwd(void);
+int vfs_get_usage(struct vfs_usage_info *out_usage);
 
 #endif

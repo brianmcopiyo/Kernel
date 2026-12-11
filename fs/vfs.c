@@ -4,6 +4,8 @@
 #define VFS_SUPERBLOCK_LBA 1ULL
 #define VFS_DATA_START_LBA 8U
 #define VFS_MAX_FILE_BYTES 4096U
+#define VFS_RLE_MARKER     0xE5U
+#define VFS_RLE_MAX_RUN    255U
 
 struct __attribute__((packed)) vfs_disk_entry {
     char name[VFS_NAME_MAX];
@@ -11,7 +13,8 @@ struct __attribute__((packed)) vfs_disk_entry {
     uint32_t size_bytes;
     uint8_t entry_type;
     uint8_t parent_index;
-    uint8_t reserved[2];
+    uint8_t entry_flags;
+    uint8_t reserved;
 };
 
 struct __attribute__((packed)) vfs_superblock {
@@ -27,6 +30,9 @@ static size_t mounted_block_index = 0;
 static struct vfs_superblock active_sb;
 static uint8_t current_dir_index = 0xFFU;
 static char current_dir_path[VFS_PATH_MAX] = "/";
+static uint8_t transfer_buffer[VFS_MAX_FILE_BYTES];
+static uint8_t compress_buffer[VFS_MAX_FILE_BYTES * 2U];
+static uint8_t decompress_buffer[VFS_MAX_FILE_BYTES];
 
 static int str_eq(const char *a, const char *b) {
     while (*a != '\0' && *b != '\0') {
@@ -65,8 +71,8 @@ static void copy_disk_entry(struct vfs_disk_entry *dst, const struct vfs_disk_en
     dst->size_bytes = src->size_bytes;
     dst->entry_type = src->entry_type;
     dst->parent_index = src->parent_index;
-    dst->reserved[0] = src->reserved[0];
-    dst->reserved[1] = src->reserved[1];
+    dst->entry_flags = src->entry_flags;
+    dst->reserved = src->reserved;
 }
 
 static uint8_t entry_type_of(const struct vfs_disk_entry *e) {
@@ -324,6 +330,112 @@ static void fill_file_info(size_t idx, struct vfs_file_info *out_info) {
     out_info->size = active_sb.entries[idx].size_bytes;
     out_info->start_sector = active_sb.entries[idx].start_sector;
     out_info->type = entry_type_of(&active_sb.entries[idx]);
+    out_info->flags = active_sb.entries[idx].entry_flags;
+}
+
+static int read_entry_bytes(size_t idx, uint8_t *buf, size_t max_len, size_t *out_read) {
+    if (idx >= active_sb.entry_count || buf == 0) {
+        return -1;
+    }
+    if (entry_type_of(&active_sb.entries[idx]) != VFS_TYPE_FILE) {
+        return -1;
+    }
+
+    size_t to_copy = active_sb.entries[idx].size_bytes;
+    if (to_copy > max_len) {
+        to_copy = max_len;
+    }
+
+    uint8_t sector_buf[BLOCK_SECTOR_SIZE];
+    size_t copied = 0;
+    uint32_t cur_sector = active_sb.entries[idx].start_sector;
+
+    while (copied < to_copy) {
+        if (block_read_sectors(mounted_block_index, cur_sector, 1U, sector_buf) != 0) {
+            return -1;
+        }
+        size_t chunk = to_copy - copied;
+        if (chunk > (size_t)BLOCK_SECTOR_SIZE) {
+            chunk = (size_t)BLOCK_SECTOR_SIZE;
+        }
+        for (size_t i = 0; i < chunk; i++) {
+            buf[copied + i] = sector_buf[i];
+        }
+        copied += chunk;
+        cur_sector++;
+    }
+
+    if (out_read != 0) {
+        *out_read = copied;
+    }
+    return 0;
+}
+
+static int write_file_bytes(const char *name, const void *buf, size_t len, uint8_t flags) {
+    if (!mounted || name == 0 || *name == '\0' || (buf == 0 && len > 0) || len > VFS_MAX_FILE_BYTES) {
+        return -1;
+    }
+
+    uint8_t parent_dir = 0xFFU;
+    char leaf[VFS_NAME_MAX];
+    if (resolve_parent_and_leaf(name, &parent_dir, leaf) != 0) {
+        return -1;
+    }
+
+    size_t target_idx = VFS_MAX_ENTRIES;
+    size_t existing_idx = 0;
+    if (find_entry_in_dir(parent_dir, leaf, 0, &existing_idx) == 0) {
+        if (entry_type_of(&active_sb.entries[existing_idx]) == VFS_TYPE_DIR) {
+            return -1;
+        }
+        target_idx = existing_idx;
+    } else {
+        if (active_sb.entry_count >= VFS_MAX_ENTRIES) {
+            return -1;
+        }
+        target_idx = active_sb.entry_count;
+    }
+
+    uint32_t start_sector = allocate_sectors_for_file(target_idx, len);
+    const uint8_t *src = (const uint8_t *)buf;
+    size_t written = 0;
+    uint32_t cur_sector = start_sector;
+
+    do {
+        uint8_t sector_buf[BLOCK_SECTOR_SIZE];
+        for (size_t i = 0; i < BLOCK_SECTOR_SIZE; i++) {
+            sector_buf[i] = 0;
+        }
+        size_t chunk = 0;
+        if (len > written) {
+            chunk = len - written;
+            if (chunk > (size_t)BLOCK_SECTOR_SIZE) {
+                chunk = (size_t)BLOCK_SECTOR_SIZE;
+            }
+            for (size_t i = 0; i < chunk; i++) {
+                sector_buf[i] = src[written + i];
+            }
+        }
+        if (block_write_sectors(mounted_block_index, cur_sector, 1U, sector_buf) != 0) {
+            return -1;
+        }
+        written += chunk;
+        cur_sector++;
+    } while (written < len);
+
+    copy_name_safe(active_sb.entries[target_idx].name, leaf);
+    active_sb.entries[target_idx].start_sector = start_sector;
+    active_sb.entries[target_idx].size_bytes = (uint32_t)len;
+    active_sb.entries[target_idx].entry_type = VFS_TYPE_FILE;
+    active_sb.entries[target_idx].parent_index = parent_dir;
+    active_sb.entries[target_idx].entry_flags = flags;
+    active_sb.entries[target_idx].reserved = 0;
+
+    if (target_idx == active_sb.entry_count) {
+        active_sb.entry_count++;
+    }
+
+    return persist_superblock();
 }
 
 static int remove_entry_at(size_t found_idx) {
@@ -361,11 +473,185 @@ static int remove_entry_at(size_t found_idx) {
     active_sb.entries[active_sb.entry_count].size_bytes = 0;
     active_sb.entries[active_sb.entry_count].entry_type = 0;
     active_sb.entries[active_sb.entry_count].parent_index = 0;
-    active_sb.entries[active_sb.entry_count].reserved[0] = 0;
-    active_sb.entries[active_sb.entry_count].reserved[1] = 0;
+    active_sb.entries[active_sb.entry_count].entry_flags = 0;
+    active_sb.entries[active_sb.entry_count].reserved = 0;
 
     rebuild_cwd_path();
     return persist_superblock();
+}
+
+static int directory_is_within(uint8_t dir_idx, size_t ancestor_idx) {
+    uint8_t cur = dir_idx;
+    size_t guard = 0;
+    while (cur != 0xFFU && cur < active_sb.entry_count && guard < VFS_MAX_ENTRIES) {
+        if ((size_t)cur == ancestor_idx) {
+            return 1;
+        }
+        cur = active_sb.entries[cur].parent_index;
+        guard++;
+    }
+    return 0;
+}
+
+static int entry_is_descendant(size_t idx, size_t ancestor_idx) {
+    if (idx >= active_sb.entry_count) {
+        return 0;
+    }
+    uint8_t cur = active_sb.entries[idx].parent_index;
+    size_t guard = 0;
+    while (cur != 0xFFU && cur < active_sb.entry_count && guard < VFS_MAX_ENTRIES) {
+        if ((size_t)cur == ancestor_idx) {
+            return 1;
+        }
+        cur = active_sb.entries[cur].parent_index;
+        guard++;
+    }
+    return 0;
+}
+
+static int directory_has_children(size_t idx) {
+    for (size_t i = 0; i < active_sb.entry_count; i++) {
+        if (active_sb.entries[i].parent_index == (uint8_t)idx) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int current_dir_is_inside(size_t dir_idx) {
+    if (current_dir_index == 0xFFU) {
+        return 0;
+    }
+    if ((size_t)current_dir_index == dir_idx) {
+        return 1;
+    }
+    return entry_is_descendant((size_t)current_dir_index, dir_idx);
+}
+
+static void refresh_subtree_parents(size_t dir_idx) {
+    for (size_t i = 0; i < active_sb.entry_count; i++) {
+        if (active_sb.entries[i].parent_index == (uint8_t)dir_idx) {
+            active_sb.entries[i].parent_index = (uint8_t)dir_idx;
+        }
+    }
+}
+
+static int resolve_destination_path(const char *src_path, const char *dst_path, char *out_path, size_t out_size) {
+    if (src_path == 0 || dst_path == 0 || out_path == 0 || out_size == 0) {
+        return -1;
+    }
+
+    size_t dst_idx = 0;
+    if (resolve_path_entry(dst_path, VFS_TYPE_DIR, &dst_idx) == 0 &&
+        (dst_idx == 0xFFU ||
+         (dst_idx < active_sb.entry_count &&
+          entry_type_of(&active_sb.entries[dst_idx]) == VFS_TYPE_DIR))) {
+        uint8_t parent_dir = 0xFFU;
+        char leaf[VFS_NAME_MAX];
+        if (resolve_parent_and_leaf(src_path, &parent_dir, leaf) != 0) {
+            return -1;
+        }
+
+        size_t pos = 0;
+        for (size_t i = 0; dst_path[i] != '\0' && pos + 1U < out_size; i++) {
+            out_path[pos++] = dst_path[i];
+        }
+        if (pos > 0 && out_path[pos - 1U] != '/' && pos + 1U < out_size) {
+            out_path[pos++] = '/';
+        }
+        for (size_t i = 0; leaf[i] != '\0' && pos + 1U < out_size; i++) {
+            out_path[pos++] = leaf[i];
+        }
+        out_path[pos] = '\0';
+        return 0;
+    }
+
+    size_t n = 0;
+    while (dst_path[n] != '\0' && n + 1U < out_size) {
+        out_path[n] = dst_path[n];
+        n++;
+    }
+    out_path[n] = '\0';
+    return 0;
+}
+
+static int rle_compress(const uint8_t *src, size_t len, uint8_t *dst, size_t dst_max, size_t *out_len) {
+    size_t in = 0;
+    size_t out = 0;
+
+    while (in < len) {
+        uint8_t value = src[in];
+        size_t run = 1;
+        while (in + run < len && src[in + run] == value && run < VFS_RLE_MAX_RUN) {
+            run++;
+        }
+
+        if (run >= 3U || value == VFS_RLE_MARKER) {
+            if (out + 3U > dst_max) {
+                return -1;
+            }
+            dst[out++] = (uint8_t)VFS_RLE_MARKER;
+            dst[out++] = (uint8_t)run;
+            dst[out++] = value;
+            in += run;
+        } else {
+            for (size_t i = 0; i < run; i++) {
+                if (out + 1U > dst_max) {
+                    return -1;
+                }
+                dst[out++] = value;
+            }
+            in += run;
+        }
+    }
+
+    if (out_len != 0) {
+        *out_len = out;
+    }
+    return 0;
+}
+
+static int rle_decompress(const uint8_t *src, size_t len, uint8_t *dst, size_t dst_max, size_t *out_len) {
+    size_t in = 0;
+    size_t out = 0;
+
+    while (in < len) {
+        uint8_t value = src[in++];
+        if (value != (uint8_t)VFS_RLE_MARKER) {
+            if (out + 1U > dst_max) {
+                return -1;
+            }
+            dst[out++] = value;
+            continue;
+        }
+
+        if (in >= len) {
+            return -1;
+        }
+        uint8_t count = src[in++];
+        if (count == 0) {
+            if (out + 1U > dst_max) {
+                return -1;
+            }
+            dst[out++] = (uint8_t)VFS_RLE_MARKER;
+            continue;
+        }
+        if (in >= len) {
+            return -1;
+        }
+        uint8_t repeated = src[in++];
+        if (out + (size_t)count > dst_max) {
+            return -1;
+        }
+        for (uint8_t i = 0; i < count; i++) {
+            dst[out++] = repeated;
+        }
+    }
+
+    if (out_len != 0) {
+        *out_len = out;
+    }
+    return 0;
 }
 
 int vfs_mount_block(size_t block_index) {
@@ -467,105 +753,11 @@ int vfs_read_file(const char *name, void *buf, size_t max_len, size_t *out_read)
         return -1;
     }
 
-    struct vfs_file_info info;
-    fill_file_info(idx, &info);
-
-    size_t to_copy = info.size;
-    if (to_copy > max_len) {
-        to_copy = max_len;
-    }
-
-    uint8_t sector_buf[BLOCK_SECTOR_SIZE];
-    uint8_t *dst = (uint8_t *)buf;
-    size_t copied = 0;
-    uint32_t cur_sector = info.start_sector;
-
-    while (copied < to_copy) {
-        if (block_read_sectors(mounted_block_index, cur_sector, 1U, sector_buf) != 0) {
-            return -1;
-        }
-        size_t chunk = to_copy - copied;
-        if (chunk > (size_t)BLOCK_SECTOR_SIZE) {
-            chunk = (size_t)BLOCK_SECTOR_SIZE;
-        }
-        for (size_t i = 0; i < chunk; i++) {
-            dst[copied + i] = sector_buf[i];
-        }
-        copied += chunk;
-        cur_sector++;
-    }
-
-    if (out_read != 0) {
-        *out_read = copied;
-    }
-    return 0;
+    return read_entry_bytes(idx, (uint8_t *)buf, max_len, out_read);
 }
 
 int vfs_write_file(const char *name, const void *buf, size_t len) {
-    if (!mounted || name == 0 || *name == '\0' || (buf == 0 && len > 0) || len > VFS_MAX_FILE_BYTES) {
-        return -1;
-    }
-
-    uint8_t parent_dir = 0xFFU;
-    char leaf[VFS_NAME_MAX];
-    if (resolve_parent_and_leaf(name, &parent_dir, leaf) != 0) {
-        return -1;
-    }
-
-    size_t target_idx = VFS_MAX_ENTRIES;
-    size_t existing_idx = 0;
-    if (find_entry_in_dir(parent_dir, leaf, 0, &existing_idx) == 0) {
-        if (entry_type_of(&active_sb.entries[existing_idx]) == VFS_TYPE_DIR) {
-            return -1;
-        }
-        target_idx = existing_idx;
-    } else {
-        if (active_sb.entry_count >= VFS_MAX_ENTRIES) {
-            return -1;
-        }
-        target_idx = active_sb.entry_count;
-    }
-
-    uint32_t start_sector = allocate_sectors_for_file(target_idx, len);
-    const uint8_t *src = (const uint8_t *)buf;
-    size_t written = 0;
-    uint32_t cur_sector = start_sector;
-
-    do {
-        uint8_t sector_buf[BLOCK_SECTOR_SIZE];
-        for (size_t i = 0; i < BLOCK_SECTOR_SIZE; i++) {
-            sector_buf[i] = 0;
-        }
-        size_t chunk = 0;
-        if (len > written) {
-            chunk = len - written;
-            if (chunk > (size_t)BLOCK_SECTOR_SIZE) {
-                chunk = (size_t)BLOCK_SECTOR_SIZE;
-            }
-            for (size_t i = 0; i < chunk; i++) {
-                sector_buf[i] = src[written + i];
-            }
-        }
-        if (block_write_sectors(mounted_block_index, cur_sector, 1U, sector_buf) != 0) {
-            return -1;
-        }
-        written += chunk;
-        cur_sector++;
-    } while (written < len);
-
-    copy_name_safe(active_sb.entries[target_idx].name, leaf);
-    active_sb.entries[target_idx].start_sector = start_sector;
-    active_sb.entries[target_idx].size_bytes = (uint32_t)len;
-    active_sb.entries[target_idx].entry_type = VFS_TYPE_FILE;
-    active_sb.entries[target_idx].parent_index = parent_dir;
-    active_sb.entries[target_idx].reserved[0] = 0;
-    active_sb.entries[target_idx].reserved[1] = 0;
-
-    if (target_idx == active_sb.entry_count) {
-        active_sb.entry_count++;
-    }
-
-    return persist_superblock();
+    return write_file_bytes(name, buf, len, 0);
 }
 
 int vfs_append_file(const char *name, const void *buf, size_t len) {
@@ -643,17 +835,35 @@ int vfs_delete_file(const char *name) {
     return remove_entry_at(found_idx);
 }
 
-static int directory_is_within(uint8_t dir_idx, size_t ancestor_idx) {
-    uint8_t cur = dir_idx;
-    size_t guard = 0;
-    while (cur != 0xFFU && cur < active_sb.entry_count && guard < VFS_MAX_ENTRIES) {
-        if ((size_t)cur == ancestor_idx) {
-            return 1;
-        }
-        cur = active_sb.entries[cur].parent_index;
-        guard++;
+int vfs_copy_file(const char *src_path, const char *dst_path) {
+    if (!mounted || src_path == 0 || dst_path == 0 || *src_path == '\0' || *dst_path == '\0') {
+        return -1;
     }
-    return 0;
+
+    size_t src_idx = 0;
+    if (resolve_path_entry(src_path, VFS_TYPE_FILE, &src_idx) != 0 || src_idx >= active_sb.entry_count) {
+        return -1;
+    }
+
+    char target_path[VFS_PATH_MAX];
+    if (resolve_destination_path(src_path, dst_path, target_path, VFS_PATH_MAX) != 0) {
+        return -1;
+    }
+
+    size_t dst_idx = 0;
+    if (resolve_path_entry(target_path, VFS_TYPE_FILE, &dst_idx) == 0 && dst_idx == src_idx) {
+        return 0;
+    }
+
+    size_t read_bytes = 0;
+    uint8_t flags = active_sb.entries[src_idx].entry_flags;
+    if (active_sb.entries[src_idx].size_bytes > 0) {
+        if (read_entry_bytes(src_idx, transfer_buffer, VFS_MAX_FILE_BYTES, &read_bytes) != 0) {
+            return -1;
+        }
+    }
+
+    return write_file_bytes(target_path, transfer_buffer, read_bytes, flags);
 }
 
 int vfs_rename_file(const char *old_path, const char *new_path) {
@@ -695,8 +905,94 @@ int vfs_rename_file(const char *old_path, const char *new_path) {
 
     copy_name_safe(active_sb.entries[src_idx].name, dest_leaf);
     active_sb.entries[src_idx].parent_index = dest_parent;
+    if (entry_type_of(&active_sb.entries[src_idx]) == VFS_TYPE_DIR) {
+        refresh_subtree_parents(src_idx);
+    }
     rebuild_cwd_path();
     return persist_superblock();
+}
+
+int vfs_compress_file(const char *src_path, const char *dst_path, size_t *out_compressed_size) {
+    if (!mounted || src_path == 0 || dst_path == 0 || *src_path == '\0' || *dst_path == '\0') {
+        return -1;
+    }
+
+    size_t src_idx = 0;
+    if (resolve_path_entry(src_path, VFS_TYPE_FILE, &src_idx) != 0 || src_idx >= active_sb.entry_count) {
+        return -1;
+    }
+    if ((active_sb.entries[src_idx].entry_flags & VFS_FLAG_COMPRESSED) != 0) {
+        return -1;
+    }
+
+    size_t read_bytes = 0;
+    if (active_sb.entries[src_idx].size_bytes > 0) {
+        if (read_entry_bytes(src_idx, transfer_buffer, VFS_MAX_FILE_BYTES, &read_bytes) != 0) {
+            return -1;
+        }
+    }
+
+    size_t compressed_len = 0;
+    if (rle_compress(transfer_buffer, read_bytes, compress_buffer, sizeof(compress_buffer), &compressed_len) != 0) {
+        return -1;
+    }
+    if (compressed_len > VFS_MAX_FILE_BYTES) {
+        return -1;
+    }
+
+    char target_path[VFS_PATH_MAX];
+    if (resolve_destination_path(src_path, dst_path, target_path, VFS_PATH_MAX) != 0) {
+        return -1;
+    }
+
+    if (write_file_bytes(target_path, compress_buffer, compressed_len, VFS_FLAG_COMPRESSED) != 0) {
+        return -1;
+    }
+
+    if (out_compressed_size != 0) {
+        *out_compressed_size = compressed_len;
+    }
+    return 0;
+}
+
+int vfs_decompress_file(const char *src_path, const char *dst_path, size_t *out_decompressed_size) {
+    if (!mounted || src_path == 0 || dst_path == 0 || *src_path == '\0' || *dst_path == '\0') {
+        return -1;
+    }
+
+    size_t src_idx = 0;
+    if (resolve_path_entry(src_path, VFS_TYPE_FILE, &src_idx) != 0 || src_idx >= active_sb.entry_count) {
+        return -1;
+    }
+    if ((active_sb.entries[src_idx].entry_flags & VFS_FLAG_COMPRESSED) == 0) {
+        return -1;
+    }
+
+    size_t read_bytes = 0;
+    if (active_sb.entries[src_idx].size_bytes > 0) {
+        if (read_entry_bytes(src_idx, transfer_buffer, VFS_MAX_FILE_BYTES, &read_bytes) != 0) {
+            return -1;
+        }
+    }
+
+    size_t decompressed_len = 0;
+    if (rle_decompress(transfer_buffer, read_bytes, decompress_buffer, VFS_MAX_FILE_BYTES, &decompressed_len) != 0) {
+        return -1;
+    }
+
+    char target_path[VFS_PATH_MAX];
+    if (resolve_destination_path(src_path, dst_path, target_path, VFS_PATH_MAX) != 0) {
+        return -1;
+    }
+
+    if (write_file_bytes(target_path, decompress_buffer, decompressed_len, 0) != 0) {
+        return -1;
+    }
+
+    if (out_decompressed_size != 0) {
+        *out_decompressed_size = decompressed_len;
+    }
+    return 0;
 }
 
 int vfs_mkdir(const char *name) {
@@ -724,14 +1020,14 @@ int vfs_mkdir(const char *name) {
     active_sb.entries[target_idx].size_bytes = 0;
     active_sb.entries[target_idx].entry_type = VFS_TYPE_DIR;
     active_sb.entries[target_idx].parent_index = parent_dir;
-    active_sb.entries[target_idx].reserved[0] = 0;
-    active_sb.entries[target_idx].reserved[1] = 0;
+    active_sb.entries[target_idx].entry_flags = 0;
+    active_sb.entries[target_idx].reserved = 0;
     active_sb.entry_count++;
 
     return persist_superblock();
 }
 
-int vfs_rmdir(const char *name) {
+int vfs_rmdir(const char *name, int recursive) {
     if (!mounted || name == 0 || *name == '\0') {
         return -1;
     }
@@ -744,16 +1040,40 @@ int vfs_rmdir(const char *name) {
     if (entry_type_of(&active_sb.entries[idx]) != VFS_TYPE_DIR) {
         return -1;
     }
-    if (current_dir_index == (uint8_t)idx) {
+    if (current_dir_is_inside(idx)) {
         return -1;
     }
 
-    for (size_t i = 0; i < active_sb.entry_count; i++) {
-        if (active_sb.entries[i].parent_index == (uint8_t)idx) {
+    if (!recursive) {
+        if (directory_has_children(idx)) {
+            return -1;
+        }
+        return remove_entry_at(idx);
+    }
+
+    for (;;) {
+        if (resolve_path_entry(name, VFS_TYPE_DIR, &idx) != 0 || idx >= active_sb.entry_count) {
+            return -1;
+        }
+
+        size_t victim = VFS_MAX_ENTRIES;
+        for (size_t i = 0; i < active_sb.entry_count; i++) {
+            if (entry_is_descendant(i, idx) && !directory_has_children(i)) {
+                victim = i;
+                break;
+            }
+        }
+        if (victim == VFS_MAX_ENTRIES) {
+            break;
+        }
+        if (remove_entry_at(victim) != 0) {
             return -1;
         }
     }
 
+    if (resolve_path_entry(name, VFS_TYPE_DIR, &idx) != 0 || idx >= active_sb.entry_count) {
+        return -1;
+    }
     return remove_entry_at(idx);
 }
 
@@ -782,4 +1102,31 @@ int vfs_chdir(const char *path) {
 
 const char *vfs_getcwd(void) {
     return current_dir_path;
+}
+
+int vfs_get_usage(struct vfs_usage_info *out_usage) {
+    if (!mounted || out_usage == 0) {
+        return -1;
+    }
+
+    uint32_t allocated_sectors = 0;
+    uint32_t total_file_bytes = 0;
+    for (size_t i = 0; i < active_sb.entry_count; i++) {
+        if (entry_type_of(&active_sb.entries[i]) == VFS_TYPE_DIR) {
+            continue;
+        }
+        uint32_t entry_sectors = (active_sb.entries[i].size_bytes + (uint32_t)BLOCK_SECTOR_SIZE - 1U) /
+                                 (uint32_t)BLOCK_SECTOR_SIZE;
+        if (entry_sectors == 0) {
+            entry_sectors = 1U;
+        }
+        allocated_sectors += entry_sectors;
+        total_file_bytes += active_sb.entries[i].size_bytes;
+    }
+
+    out_usage->used_entries = active_sb.entry_count;
+    out_usage->max_entries = VFS_MAX_ENTRIES;
+    out_usage->allocated_sectors = allocated_sectors;
+    out_usage->total_file_bytes = total_file_bytes;
+    return 0;
 }

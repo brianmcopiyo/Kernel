@@ -437,7 +437,7 @@ static void run_rmdir(const char *arg) {
         return;
     }
 
-    if (vfs_rmdir(arg) != 0) {
+    if (vfs_rmdir(arg, 0) != 0) {
         console_puts("Remove directory failed: ");
         console_puts(arg);
         console_puts("\n");
