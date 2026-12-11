@@ -125,6 +125,10 @@ static const char *const shell_command_names[] = {
     "cd",
     "pwd",
     "df",
+    "grep",
+    "head",
+    "tail",
+    "wc",
     "clear"
 };
 
@@ -301,6 +305,68 @@ static int has_wildcard(const char *s) {
     return 0;
 }
 
+static int char_is_syntax(const char *s, size_t index) {
+    int quote = 0;
+    size_t i = 0;
+    while (s[i] != '\0' && i <= index) {
+        char c = s[i];
+        if (c == '\\' && quote != '\'') {
+            if (i + 1U == index) {
+                return 0;
+            }
+            i += (s[i + 1U] != '\0') ? 2U : 1U;
+            continue;
+        }
+        if (i == index) {
+            return quote == 0;
+        }
+        if (quote == 0 && (c == '\'' || c == '"')) {
+            quote = c;
+        } else if (quote != 0 && c == (char)quote) {
+            quote = 0;
+        }
+        i++;
+    }
+    return quote == 0;
+}
+
+static void unquote_text(const char *src, char *dst, size_t cap) {
+    if (cap == 0) {
+        return;
+    }
+    size_t len = 0;
+    int quote = 0;
+    size_t i = 0;
+    while (src[i] != '\0') {
+        if (quote == 0 && (src[i] == '\'' || src[i] == '"')) {
+            quote = src[i++];
+            continue;
+        }
+        if (quote != 0 && src[i] == (char)quote) {
+            quote = 0;
+            i++;
+            continue;
+        }
+        if (src[i] == '\\' && quote != '\'' && src[i + 1U] != '\0') {
+            i++;
+        }
+        if (len + 1U < cap) {
+            dst[len++] = src[i];
+        }
+        i++;
+    }
+    dst[len] = '\0';
+}
+
+static int token_has_quoting(const char *tok) {
+    for (size_t i = 0; tok[i] != '\0'; i++) {
+        if (tok[i] == '\'' || tok[i] == '"' || tok[i] == '\\') {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static void expand_globs_in_line(const char *src, char *dst, size_t dst_cap) {
     if (dst_cap == 0) {
         return;
@@ -320,7 +386,22 @@ static void expand_globs_in_line(const char *src, char *dst, size_t dst_cap) {
 
         char tok[SHELL_LINE_MAX];
         size_t tlen = 0;
-        while (src[i] != '\0' && src[i] != ' ') {
+        int quote = 0;
+        while (src[i] != '\0') {
+            if (quote == 0 && src[i] == ' ') {
+                break;
+            }
+            if (quote == 0 && (src[i] == '\'' || src[i] == '"')) {
+                quote = src[i];
+            } else if (quote != 0 && src[i] == (char)quote) {
+                quote = 0;
+            }
+            if (src[i] == '\\' && quote != '\'' && src[i + 1U] != '\0') {
+                if (tlen + 1U < sizeof(tok)) {
+                    tok[tlen++] = src[i];
+                }
+                i++;
+            }
             if (tlen + 1U < sizeof(tok)) {
                 tok[tlen++] = src[i];
             }
@@ -328,7 +409,7 @@ static void expand_globs_in_line(const char *src, char *dst, size_t dst_cap) {
         }
         tok[tlen] = '\0';
 
-        if (!has_wildcard(tok)) {
+        if (!has_wildcard(tok) || token_has_quoting(tok)) {
             for (size_t k = 0; tok[k] != '\0' && out_pos + 1U < dst_cap; k++) {
                 dst[out_pos++] = tok[k];
             }
@@ -511,8 +592,27 @@ static void expand_vars(const char *src, char *dst, size_t dst_cap) {
     }
     size_t out_pos = 0;
     size_t i = 0;
+    int quote = 0;
     while (src[i] != '\0' && out_pos + 1U < dst_cap) {
-        if (src[i] == '$' && is_var_char(src[i + 1U])) {
+        char c = src[i];
+        if (quote == 0 && (c == '\'' || c == '"')) {
+            quote = c;
+            dst[out_pos++] = src[i++];
+            continue;
+        }
+        if (quote != 0 && c == (char)quote) {
+            quote = 0;
+            dst[out_pos++] = src[i++];
+            continue;
+        }
+        if (c == '\\' && quote != '\'' && src[i + 1U] != '\0') {
+            dst[out_pos++] = src[i++];
+            if (out_pos + 1U < dst_cap) {
+                dst[out_pos++] = src[i++];
+            }
+            continue;
+        }
+        if (quote != '\'' && src[i] == '$' && is_var_char(src[i + 1U])) {
             char var_name[SHELL_ENV_NAME_MAX];
             size_t vlen = 0;
             i++;
@@ -559,7 +659,24 @@ static const char *next_token(const char *p, char *out_tok, size_t out_cap) {
         p++;
     }
     size_t len = 0;
-    while (*p != '\0' && *p != ' ') {
+    int quote = 0;
+    while (*p != '\0') {
+        if (quote == 0 && *p == ' ') {
+            break;
+        }
+        if (quote == 0 && (*p == '\'' || *p == '"')) {
+            quote = *p;
+            p++;
+            continue;
+        }
+        if (quote != 0 && *p == (char)quote) {
+            quote = 0;
+            p++;
+            continue;
+        }
+        if (*p == '\\' && quote != '\'' && p[1] != '\0') {
+            p++;
+        }
         if (len + 1U < out_cap) {
             out_tok[len++] = *p;
         }
@@ -584,14 +701,16 @@ static const char *next_chain_stage(const char *cursor, char *out_stage, size_t 
 
     size_t pos = 0;
     enum chain_op op = CHAIN_END;
+    const char *stage_start = cursor;
 
     while (*cursor != '\0') {
-        if (*cursor == ';') {
+        size_t index = (size_t)(cursor - stage_start);
+        if (*cursor == ';' && char_is_syntax(stage_start, index)) {
             op = CHAIN_SEQ;
             cursor++;
             break;
         }
-        if (cursor[0] == '&' && cursor[1] == '&') {
+        if (cursor[0] == '&' && cursor[1] == '&' && char_is_syntax(stage_start, index)) {
             op = CHAIN_AND;
             cursor += 2;
             break;
@@ -618,7 +737,7 @@ static void split_redirection(const char *stage, char *out_cmd, size_t cmd_cap, 
     enum redirect_mode mode = REDIRECT_NONE;
 
     for (size_t i = 0; i < len; i++) {
-        if (stage[i] == '>') {
+        if (stage[i] == '>' && char_is_syntax(stage, i)) {
             if (i + 1U < len && stage[i + 1U] == '>') {
                 mode = REDIRECT_APPEND;
             } else {
@@ -1153,11 +1272,13 @@ static int run_history(const char *arg) {
 static int run_set(const char *arg) {
     char name[SHELL_ENV_NAME_MAX];
     const char *val = next_token(arg, name, sizeof(name));
-    if (name[0] == '\0' || *val == '\0') {
+    char value_buf[SHELL_ENV_VAL_MAX];
+    unquote_text(val, value_buf, sizeof(value_buf));
+    if (name[0] == '\0' || value_buf[0] == '\0') {
         shell_emit_puts("Usage: set <NAME> <VALUE>\n");
         return -1;
     }
-    if (shell_set_var(name, val) != 0) {
+    if (shell_set_var(name, value_buf) != 0) {
         shell_emit_puts("Set failed: ");
         shell_emit_puts(name);
         shell_emit_puts("\n");
@@ -1165,7 +1286,7 @@ static int run_set(const char *arg) {
     }
     shell_emit_puts(name);
     shell_emit_puts("=");
-    shell_emit_puts(val);
+    shell_emit_puts(value_buf);
     shell_emit_puts("\n");
     return 0;
 }
@@ -1226,7 +1347,14 @@ static int run_alias(const char *arg) {
         return -1;
     }
 
-    if (shell_set_alias(name, expansion) != 0) {
+    char expansion_buf[SHELL_ALIAS_VAL_MAX];
+    unquote_text(expansion, expansion_buf, sizeof(expansion_buf));
+    if (expansion_buf[0] == '\0') {
+        shell_emit_puts("Usage: alias <name>=<command> or alias <name> <command>\n");
+        return -1;
+    }
+
+    if (shell_set_alias(name, expansion_buf) != 0) {
         shell_emit_puts("Alias failed: ");
         shell_emit_puts(name);
         shell_emit_puts("\n");
@@ -1237,7 +1365,7 @@ static int run_alias(const char *arg) {
     shell_emit_puts("alias ");
     shell_emit_puts(name);
     shell_emit_puts("=");
-    shell_emit_puts(expansion);
+    shell_emit_puts(expansion_buf);
     shell_emit_puts("\n");
     return 0;
 }
@@ -1407,8 +1535,10 @@ static int run_write(const char *arg) {
         return -1;
     }
 
-    const char *payload = rest;
-    size_t content_len = str_len(rest);
+    char payload_buf[SHELL_LINE_MAX];
+    unquote_text(rest, payload_buf, sizeof(payload_buf));
+    const char *payload = payload_buf;
+    size_t content_len = str_len(payload_buf);
     if (content_len == 0 && pipe_input_active) {
         payload = pipe_input_buffer;
         content_len = pipe_input_length;
@@ -1440,8 +1570,10 @@ static int run_append(const char *arg) {
         return -1;
     }
 
-    const char *payload = rest;
-    size_t content_len = str_len(rest);
+    char payload_buf[SHELL_LINE_MAX];
+    unquote_text(rest, payload_buf, sizeof(payload_buf));
+    const char *payload = payload_buf;
+    size_t content_len = str_len(payload_buf);
     if (content_len == 0 && pipe_input_active) {
         payload = pipe_input_buffer;
         content_len = pipe_input_length;
@@ -1784,6 +1916,262 @@ static int run_df(void) {
     return 0;
 }
 
+static int load_text_input(const char *path, char *buf, size_t cap, size_t *out_len) {
+    if (path == 0 || path[0] == '\0') {
+        if (!pipe_input_active) {
+            return -1;
+        }
+        size_t n = pipe_input_length;
+        if (n + 1U > cap) {
+            n = cap - 1U;
+        }
+        for (size_t i = 0; i < n; i++) {
+            buf[i] = pipe_input_buffer[i];
+        }
+        buf[n] = '\0';
+        *out_len = n;
+        return 0;
+    }
+    if (!vfs_is_mounted()) {
+        shell_emit_puts("Filesystem not mounted.\n");
+        return -1;
+    }
+    size_t read_bytes = 0;
+    if (vfs_read_file(path, buf, cap - 1U, &read_bytes) != 0) {
+        shell_emit_puts("File not found: ");
+        shell_emit_puts(path);
+        shell_emit_puts("\n");
+        return -1;
+    }
+    buf[read_bytes] = '\0';
+    *out_len = read_bytes;
+    return 0;
+}
+
+static void emit_text_line(const char *start, size_t len) {
+    for (size_t i = 0; i < len; i++) {
+        shell_emit_putc(start[i]);
+    }
+    if (len == 0 || start[len - 1U] != '\n') {
+        shell_emit_putc('\n');
+    }
+}
+
+static int run_grep(const char *arg) {
+    char pattern[SHELL_LINE_MAX];
+    char path[VFS_PATH_MAX];
+    const char *rest = next_token(arg, pattern, sizeof(pattern));
+    (void)next_token(rest, path, sizeof(path));
+    if (pattern[0] == '\0') {
+        shell_emit_puts("Usage: grep <pattern> [filename]\n");
+        return -1;
+    }
+    if (path[0] == '\0' && !pipe_input_active) {
+        shell_emit_puts("Usage: grep <pattern> [filename]\n");
+        return -1;
+    }
+
+    char buf[SHELL_CAT_BUF_MAX];
+    size_t len = 0;
+    if (load_text_input(path, buf, sizeof(buf), &len) != 0) {
+        return -1;
+    }
+
+    size_t start = 0;
+    for (size_t i = 0; i <= len; i++) {
+        if (i == len || buf[i] == '\n') {
+            if (i == len && start == len) {
+                break;
+            }
+            char line[SHELL_CAT_BUF_MAX];
+            size_t llen = i - start;
+            if (llen + 1U > sizeof(line)) {
+                llen = sizeof(line) - 1U;
+            }
+            for (size_t k = 0; k < llen; k++) {
+                line[k] = buf[start + k];
+            }
+            line[llen] = '\0';
+            if (str_contains(line, pattern)) {
+                emit_text_line(buf + start, (i < len) ? (llen + 1U) : llen);
+            }
+            start = i + 1U;
+            if (i == len) {
+                break;
+            }
+        }
+    }
+    return 0;
+}
+
+static int parse_line_count_args(const char *arg, size_t *out_count, char *out_path, size_t path_cap, const char *usage) {
+    *out_count = 10U;
+    out_path[0] = '\0';
+    char tok[SHELL_LINE_MAX];
+    const char *cur = arg;
+    while (*cur != '\0') {
+        cur = next_token(cur, tok, sizeof(tok));
+        if (tok[0] == '\0') {
+            break;
+        }
+        if (str_equals(tok, "-n")) {
+            char count_tok[32];
+            cur = next_token(cur, count_tok, sizeof(count_tok));
+            if (parse_size_dec(count_tok, out_count) != 0) {
+                shell_emit_puts(usage);
+                return -1;
+            }
+        } else if (str_starts_with(tok, "-n") && tok[2] != '\0') {
+            if (parse_size_dec(tok + 2, out_count) != 0) {
+                shell_emit_puts(usage);
+                return -1;
+            }
+        } else if (out_path[0] == '\0') {
+            copy_str(out_path, tok, path_cap);
+        } else {
+            shell_emit_puts(usage);
+            return -1;
+        }
+    }
+    return 0;
+}
+
+static int run_head(const char *arg) {
+    size_t count = 10U;
+    char path[VFS_PATH_MAX];
+    if (parse_line_count_args(arg, &count, path, sizeof(path), "Usage: head [-n <count>] [filename]\n") != 0) {
+        return -1;
+    }
+    if (path[0] == '\0' && !pipe_input_active) {
+        shell_emit_puts("Usage: head [-n <count>] [filename]\n");
+        return -1;
+    }
+
+    char buf[SHELL_CAT_BUF_MAX];
+    size_t len = 0;
+    if (load_text_input(path, buf, sizeof(buf), &len) != 0) {
+        return -1;
+    }
+
+    size_t printed = 0;
+    size_t start = 0;
+    for (size_t i = 0; i <= len && printed < count; i++) {
+        if (i == len || buf[i] == '\n') {
+            if (i == len && start == len) {
+                break;
+            }
+            size_t llen = i - start;
+            emit_text_line(buf + start, (i < len) ? (llen + 1U) : llen);
+            printed++;
+            start = i + 1U;
+            if (i == len) {
+                break;
+            }
+        }
+    }
+    return 0;
+}
+
+static int run_tail(const char *arg) {
+    size_t count = 10U;
+    char path[VFS_PATH_MAX];
+    if (parse_line_count_args(arg, &count, path, sizeof(path), "Usage: tail [-n <count>] [filename]\n") != 0) {
+        return -1;
+    }
+    if (path[0] == '\0' && !pipe_input_active) {
+        shell_emit_puts("Usage: tail [-n <count>] [filename]\n");
+        return -1;
+    }
+
+    char buf[SHELL_CAT_BUF_MAX];
+    size_t len = 0;
+    if (load_text_input(path, buf, sizeof(buf), &len) != 0) {
+        return -1;
+    }
+
+    size_t line_count = 0;
+    size_t start = 0;
+    for (size_t i = 0; i <= len; i++) {
+        if (i == len || buf[i] == '\n') {
+            if (i == len && start == len) {
+                break;
+            }
+            line_count++;
+            start = i + 1U;
+            if (i == len) {
+                break;
+            }
+        }
+    }
+
+    size_t skip = (line_count > count) ? (line_count - count) : 0;
+    size_t seen = 0;
+    start = 0;
+    for (size_t i = 0; i <= len; i++) {
+        if (i == len || buf[i] == '\n') {
+            if (i == len && start == len) {
+                break;
+            }
+            if (seen >= skip) {
+                size_t llen = i - start;
+                emit_text_line(buf + start, (i < len) ? (llen + 1U) : llen);
+            }
+            seen++;
+            start = i + 1U;
+            if (i == len) {
+                break;
+            }
+        }
+    }
+    return 0;
+}
+
+static int run_wc(const char *arg) {
+    char path[VFS_PATH_MAX];
+    (void)next_token(arg, path, sizeof(path));
+    if (path[0] == '\0' && !pipe_input_active) {
+        shell_emit_puts("Usage: wc [filename]\n");
+        return -1;
+    }
+
+    char buf[SHELL_CAT_BUF_MAX];
+    size_t len = 0;
+    if (load_text_input(path, buf, sizeof(buf), &len) != 0) {
+        return -1;
+    }
+
+    size_t lines = 0;
+    size_t words = 0;
+    int in_word = 0;
+    for (size_t i = 0; i < len; i++) {
+        if (buf[i] == '\n') {
+            lines++;
+        }
+        if (buf[i] == ' ' || buf[i] == '\t' || buf[i] == '\n' || buf[i] == '\r') {
+            in_word = 0;
+        } else if (!in_word) {
+            in_word = 1;
+            words++;
+        }
+    }
+    if (len > 0 && buf[len - 1U] != '\n') {
+        lines++;
+    }
+
+    shell_emit_puts("lines=");
+    shell_emit_put_dec(lines);
+    shell_emit_puts(" words=");
+    shell_emit_put_dec(words);
+    shell_emit_puts(" bytes=");
+    shell_emit_put_dec(len);
+    if (path[0] != '\0') {
+        shell_emit_puts(" ");
+        shell_emit_puts(path);
+    }
+    shell_emit_puts("\n");
+    return 0;
+}
+
 static void resolve_alias_stage(const char *stage, char *out_cmd, size_t cap) {
     while (*stage == ' ') {
         stage++;
@@ -1840,7 +2228,7 @@ static int execute_single_command(const char *cmd) {
     }
 
     if (str_equals(cmd, "help")) {
-        shell_emit_puts("Commands: help, uptime, ticks, meminfo, pci, disks, readtest, ls, find, repeat, history, set, env, alias, unalias, source, stat, cat, write, append, truncate, rm, cp, mv, compress, decompress, mkdir, rmdir, cd, pwd, df, clear\n");
+        shell_emit_puts("Commands: help, uptime, ticks, meminfo, pci, disks, readtest, ls, find, repeat, history, set, env, alias, unalias, source, stat, cat, write, append, truncate, rm, cp, mv, compress, decompress, mkdir, rmdir, cd, pwd, df, grep, head, tail, wc, clear\n");
         return 0;
     }
     if (str_equals(cmd, "uptime")) {
@@ -1946,6 +2334,18 @@ static int execute_single_command(const char *cmd) {
     if (str_equals(cmd, "df")) {
         return run_df();
     }
+    if (str_equals(cmd, "grep") || str_starts_with(cmd, "grep ")) {
+        return run_grep(cmd + 4);
+    }
+    if (str_equals(cmd, "head") || str_starts_with(cmd, "head ")) {
+        return run_head(str_equals(cmd, "head") ? "" : (cmd + 4));
+    }
+    if (str_equals(cmd, "tail") || str_starts_with(cmd, "tail ")) {
+        return run_tail(str_equals(cmd, "tail") ? "" : (cmd + 4));
+    }
+    if (str_equals(cmd, "wc") || str_starts_with(cmd, "wc ")) {
+        return run_wc(str_equals(cmd, "wc") ? "" : (cmd + 2));
+    }
     if (str_equals(cmd, "clear")) {
         console_init(0xE6EDF3U, 0x141820U);
         return 0;
@@ -1992,7 +2392,8 @@ static int execute_pipeline_stage(const char *stage_expr) {
             p++;
         }
         size_t slen = 0;
-        while (*p != '\0' && *p != '|') {
+        const char *seg_start = p;
+        while (*p != '\0' && !(*p == '|' && char_is_syntax(seg_start, (size_t)(p - seg_start)))) {
             if (slen + 1U < SHELL_STAGE_MAX) {
                 segs[seg_count][slen++] = *p;
             }
