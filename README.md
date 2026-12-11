@@ -38,7 +38,7 @@ The kernel is a small educational operating-system core. It runs as a 64-bit ELF
 | Filesystem | RFS1 volume with files, directories, copy, move, and compression |
 | Shell | Commands, history, aliases, scripts, pipes, redirection, and wildcards |
 | Network | Static IPv4 address, ARP, ICMP ping, UDP send, and HTTP GET |
-| Store | Catalog listing, install, update, and removal of packages over HTTP |
+| Store | Catalog listing, install, update, removal, and path protection for packages |
 
 ### 1.2 Source layout
 
@@ -455,8 +455,39 @@ Signed packages carry an FNV-style signature over the name, version, and payload
 | `store unsigned` | Reports whether unsigned packages are allowed |
 | `store unsigned on` | Allows unsigned packages |
 | `store unsigned off` | Blocks unsigned packages |
+| `store policy` | Shows unsigned policy, signed protected-path policy, and the protected path list |
+| `store acl` | Shows the same policy and protected path list as `store policy` |
+| `store policy unsigned on\|off` | Allows or blocks unsigned package installs |
+| `store policy restrict on\|off` | Enforces or relaxes unsigned protected-path reads |
+| `store policy signed on\|off` | Permits or blocks signed packages from protected paths named in `allow=` |
+| `store exec <app> <op> <path>` | Runs a file operation as an installed app under the path policy |
 
 Package names may contain letters, digits, `_`, and `-`.
+
+### 8.1 Protected paths
+
+The store normalizes package and app paths before access checks. Normalization resolves `.` and `..`, collapses duplicate slashes, treats backslashes as separators, and compares names without regard to letter case. A path is protected when it matches one of these entries or lies under a protected prefix:
+
+| Path | Scope |
+| --- | --- |
+| `/sys` | The directory and every path under it |
+| `/boot` | The directory and every path under it |
+| `/etc` | The directory and every path under it |
+| `/kernel` | The directory and every path under it |
+| `/aliases.cfg` | The shell alias file |
+| `/packages.db` | The installed-package registry |
+| `/store` | The directory and every path under it |
+| `/store/registry.db` | The store registry path |
+
+Unsigned packages cannot write, overwrite, rename, truncate, copy onto, or delete protected paths. Unsigned reads of protected paths are denied while the unsigned path restriction is enforced, which is the default. `store policy restrict off` allows unsigned apps to read protected paths, and protected writes remain blocked.
+
+Signed packages can access a protected path only when `store policy signed on` is set and the package manifest lists that path, or a parent of it, in `allow=`. Signed access stays blocked by default.
+
+Install and update inspect the manifest `path=`, `files=`, archive entries, and path tokens in the payload before writing files. A package that targets a protected path without permission is rejected with `Package targets a protected path.` and leaves the previous install state unchanged. App file operations through `store exec` run in the restricted caller context and report `Protected path rejected.` when a check fails.
+
+`store exec` operations are `read`, `write`, `append`, `truncate`, `remove`, `rename`, `copy`, `mkdir`, and `rmdir`.
+
+Shell commands typed by the console operator can still manage protected files.
 
 ---
 
@@ -541,6 +572,9 @@ Commands are grouped by purpose. The `help` command prints the full command list
 | `store update [app]` | Update one package, or every installed package when no name is given |
 | `store remove <app>` | Remove an installed package |
 | `store unsigned [on\|off]` | Show or change whether unsigned packages may be installed |
+| `store policy [unsigned\|restrict\|signed] [on\|off]` | Show or change unsigned install policy, unsigned path restriction, and signed protected-path access |
+| `store acl` | Show the store path policy and protected paths |
+| `store exec <app> <op> <path>` | Run a restricted app file operation |
 
 ### 9.6 Editing keys
 
@@ -673,6 +707,8 @@ store install clock
 store install hello
 store update hello
 store unsigned off
+store policy
+store exec clock read /pkg.clock
 store remove hello
 ```
 
