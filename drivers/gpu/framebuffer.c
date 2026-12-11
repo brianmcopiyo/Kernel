@@ -32,6 +32,12 @@ int framebuffer_surface_valid(uint32_t *address, uint64_t width, uint64_t height
     if (width > 8192ULL || height > 8192ULL) {
         return 0;
     }
+    if ((pitch & 3ULL) != 0) {
+        return 0;
+    }
+    if (height > (~0ULL / pitch)) {
+        return 0;
+    }
     return 1;
 }
 

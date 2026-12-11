@@ -209,11 +209,23 @@ static void attach_pci(gpu_device_t *gpu, const struct pci_device *pci) {
     gpu->virtual_id = ((uint32_t)pci->bus << 16) | ((uint32_t)pci->slot << 8) | pci->func;
 }
 
-static void route_console(const gpu_device_t *gpu) {
+static int surface_ready(const gpu_device_t *gpu) {
     if (gpu == 0 || !gpu->has_framebuffer || gpu->fb_addr == 0) {
-        return;
+        return 0;
     }
     if (!framebuffer_surface_valid((uint32_t *)(uintptr_t)gpu->fb_addr, gpu->width, gpu->height, gpu->pitch, gpu->bpp)) {
+        return 0;
+    }
+    if (gpu->software_framebuffer) {
+        if (gpu->width != GPU_SOFT_WIDTH || gpu->height != GPU_SOFT_HEIGHT || gpu->pitch < GPU_SOFT_PITCH) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static void route_console(const gpu_device_t *gpu) {
+    if (!surface_ready(gpu)) {
         return;
     }
     if (framebuffer_bind((uint32_t *)(uintptr_t)gpu->fb_addr,
@@ -371,12 +383,10 @@ int gpu_select(uint32_t idx) {
         spinlock_release(&gpu_lock);
         return -1;
     }
-    if (gpu_table[idx].has_framebuffer &&
-        !framebuffer_surface_valid((uint32_t *)(uintptr_t)gpu_table[idx].fb_addr,
-                                   gpu_table[idx].width,
-                                   gpu_table[idx].height,
-                                   gpu_table[idx].pitch,
-                                   gpu_table[idx].bpp)) {
+    if (!gpu_table[idx].has_framebuffer) {
+        attach_software_framebuffer(&gpu_table[idx]);
+    }
+    if (!surface_ready(&gpu_table[idx])) {
         spinlock_release(&gpu_lock);
         return -1;
     }
@@ -390,16 +400,20 @@ int gpu_select(uint32_t idx) {
         gpu_table[i].active = (i == idx) ? 1 : 0;
     }
     active_gpu = idx;
-    if (gpu_table[idx].has_framebuffer) {
-        route_console(&gpu_table[idx]);
-    }
+    route_console(&gpu_table[idx]);
     console_refresh_display();
     if (gpu_table[idx].cursor_saved) {
         console_restore_cursor(gpu_table[idx].saved_col, gpu_table[idx].saved_row);
     } else {
-        console_restore_cursor(col, row);
+        console_restore_cursor(0, 0);
+        gpu_table[idx].saved_col = 0;
+        gpu_table[idx].saved_row = 0;
+        gpu_table[idx].cursor_saved = 1;
     }
     console_refresh_display();
+    if (gpu_table[idx].cursor_saved) {
+        console_restore_cursor(gpu_table[idx].saved_col, gpu_table[idx].saved_row);
+    }
     spinlock_release(&gpu_lock);
     return 0;
 }
@@ -418,12 +432,16 @@ int gpu_render_test_pattern(uint32_t idx) {
     if (!gpu->has_framebuffer) {
         attach_software_framebuffer(gpu);
     }
-    if (!gpu->has_framebuffer || gpu->fb_addr == 0 ||
-        !framebuffer_surface_valid((uint32_t *)(uintptr_t)gpu->fb_addr, gpu->width, gpu->height, gpu->pitch, gpu->bpp)) {
+    if (!surface_ready(gpu)) {
         spinlock_release(&gpu_lock);
         return -1;
     }
     console_save_cursor(&col, &row);
+    if (active_gpu < gpu_devices) {
+        gpu_table[active_gpu].saved_col = col;
+        gpu_table[active_gpu].saved_row = row;
+        gpu_table[active_gpu].cursor_saved = 1;
+    }
     saved = framebuffer_get_info();
     if (framebuffer_bind((uint32_t *)(uintptr_t)gpu->fb_addr,
                          gpu->width,
@@ -437,32 +455,26 @@ int gpu_render_test_pattern(uint32_t idx) {
         return -1;
     }
     if (framebuffer_draw_test_pattern() != 0) {
-        if (saved.ready) {
+        if (active_gpu < gpu_devices && surface_ready(&gpu_table[active_gpu])) {
+            route_console(&gpu_table[active_gpu]);
+        } else if (saved.ready) {
             framebuffer_bind(saved.address, saved.width, saved.height, saved.pitch, saved.bpp,
                              saved.red_shift, saved.green_shift, saved.blue_shift);
         }
-        console_restore_cursor(col, row);
         console_refresh_display();
+        console_restore_cursor(col, row);
         spinlock_release(&gpu_lock);
         return -1;
     }
     gpu->frames_rendered++;
-    if (idx == active_gpu) {
-        route_console(gpu);
-        console_refresh_display();
-        console_restore_cursor(col, row);
-        spinlock_release(&gpu_lock);
-        return 0;
-    }
-    if (saved.ready) {
+    if (active_gpu < gpu_devices && surface_ready(&gpu_table[active_gpu])) {
+        route_console(&gpu_table[active_gpu]);
+    } else if (saved.ready) {
         framebuffer_bind(saved.address, saved.width, saved.height, saved.pitch, saved.bpp,
                          saved.red_shift, saved.green_shift, saved.blue_shift);
-        console_refresh_display();
-    } else if (gpu_table[active_gpu].has_framebuffer) {
-        route_console(&gpu_table[active_gpu]);
     }
-    console_restore_cursor(col, row);
     console_refresh_display();
+    console_restore_cursor(col, row);
     spinlock_release(&gpu_lock);
     return 0;
 }
