@@ -481,7 +481,7 @@ static int run_pf_command(void) {
     const struct exception_record *rec;
     uint8_t probe_value = 0;
     uint8_t mapped_value = 0;
-    const uint64_t unmapped = 0xffff900000000000ULL;
+    const uint64_t unmapped = 0xffffffff00000000ULL;
     const uint64_t mapped = (uint64_t)(uintptr_t)&probe_value;
     int probe_bad;
     int probe_ok;

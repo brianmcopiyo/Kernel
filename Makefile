@@ -5,7 +5,7 @@ XORRISO ?= xorriso
 LIMINE ?= limine
 LIMINE_DIR ?= /usr/local/share/limine
 
-CFLAGS := -std=gnu11 -ffreestanding -fno-stack-protector -fno-pic -mno-red-zone -mcmodel=kernel -mgeneral-regs-only -Wall -Wextra -Werror -I.
+CFLAGS := -std=gnu11 -ffreestanding -fno-stack-protector -fno-pic -mno-red-zone -mcmodel=kernel -mgeneral-regs-only -Wall -Wextra -Werror -Wno-excessive-regsave -I.
 LDFLAGS := -nostdlib -z max-page-size=0x1000 -T arch/64bit/linker.ld
 
 WIDTH_NEUTRAL_SRCS := \

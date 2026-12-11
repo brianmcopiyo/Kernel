@@ -51,7 +51,50 @@ IDT_STUB_ERR(10)
 IDT_STUB_ERR(11)
 IDT_STUB_ERR(12)
 IDT_STUB_ERR(13)
-IDT_STUB_ERR(14)
+void pf_fatal(struct interrupt_frame *frame, uint64_t error_code) {
+    exception_dispatch((uint8_t)14, frame, error_code);
+}
+
+__attribute__((naked)) static void idt_stub_14(void) {
+    __asm__ volatile(
+        "cmpq $0, exception_probe_active(%%rip)\n\t"
+        "jne 2f\n\t"
+        "pushq %%rax\n\t"
+        "pushq %%rbx\n\t"
+        "pushq %%rcx\n\t"
+        "pushq %%rdx\n\t"
+        "pushq %%rsi\n\t"
+        "pushq %%rdi\n\t"
+        "pushq %%rbp\n\t"
+        "pushq %%r8\n\t"
+        "pushq %%r9\n\t"
+        "pushq %%r10\n\t"
+        "pushq %%r11\n\t"
+        "pushq %%r12\n\t"
+        "pushq %%r13\n\t"
+        "pushq %%r14\n\t"
+        "pushq %%r15\n\t"
+        "cld\n\t"
+        "leaq 128(%%rsp), %%rdi\n\t"
+        "movq 120(%%rsp), %%rsi\n\t"
+        "call pf_fatal\n\t"
+        "1:\n\t"
+        "hlt\n\t"
+        "jmp 1b\n\t"
+        "2:\n\t"
+        "pushq %%rax\n\t"
+        "movq exception_probe_resume_rip(%%rip), %%rax\n\t"
+        "movq %%rax, 16(%%rsp)\n\t"
+        "movl $1, exception_probe_failed(%%rip)\n\t"
+        "movq %%cr2, %%rax\n\t"
+        "movq %%rax, exception_probe_address(%%rip)\n\t"
+        "popq %%rax\n\t"
+        "addq $8, %%rsp\n\t"
+        "iretq\n\t"
+        :
+        :
+        : "memory");
+}
 IDT_STUB_NOERR(15)
 IDT_STUB_NOERR(16)
 IDT_STUB_ERR(17)

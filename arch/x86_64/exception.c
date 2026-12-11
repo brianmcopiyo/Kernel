@@ -4,11 +4,12 @@
 
 static struct exception_record last_exception;
 static struct exception_record last_page_fault;
-static volatile int probe_active = 0;
-static volatile int probe_failed = 0;
-static volatile uint64_t probe_resume_rip = 0;
+volatile int exception_probe_active = 0;
+volatile int exception_probe_failed = 0;
+volatile uint64_t exception_probe_resume_rip = 0;
+volatile uint64_t exception_probe_address = 0;
 
-int __attribute__((no_caller_saved_registers)) exception_has_error_code(uint8_t vector) {
+int exception_has_error_code(uint8_t vector) {
     switch (vector) {
     case EXC_DF:
     case EXC_TS:
@@ -24,7 +25,7 @@ int __attribute__((no_caller_saved_registers)) exception_has_error_code(uint8_t 
     }
 }
 
-const char *__attribute__((no_caller_saved_registers)) exception_vector_name(uint8_t vector) {
+const char *exception_vector_name(uint8_t vector) {
     switch (vector) {
     case EXC_DE:
         return "#DE";
@@ -79,7 +80,7 @@ const struct exception_record *exception_last_page_fault(void) {
     return &last_page_fault;
 }
 
-static void __attribute__((no_caller_saved_registers)) exception_store(uint8_t vector, struct interrupt_frame *frame, uint64_t error_code) {
+static void exception_store(uint8_t vector, struct interrupt_frame *frame, uint64_t error_code) {
     last_exception.vector = vector;
     last_exception.has_error = (uint8_t)exception_has_error_code(vector);
     last_exception.error_code = error_code;
@@ -99,7 +100,7 @@ static void __attribute__((no_caller_saved_registers)) exception_store(uint8_t v
     last_exception.count += 1U;
 }
 
-static void __attribute__((no_caller_saved_registers)) exception_store_page_fault(struct interrupt_frame *frame, uint64_t error_code, uint64_t cr2) {
+static void exception_store_page_fault(struct interrupt_frame *frame, uint64_t error_code, uint64_t cr2) {
     exception_store(EXC_PF, frame, error_code);
     last_exception.cr2 = cr2;
     last_exception.pf_present = (error_code & PF_PRESENT) ? 1U : 0U;
@@ -111,55 +112,80 @@ static void __attribute__((no_caller_saved_registers)) exception_store_page_faul
     last_page_fault = last_exception;
 }
 
-static void __attribute__((no_caller_saved_registers)) exception_report(uint8_t vector, uint64_t error_code, uint64_t cr2) {
+static void exception_put_dec(uint64_t value) {
+    char digits[20];
+    int n = 0;
+    if (value == 0ULL) {
+        uart16550_putc(COM1_BASE_PORT, '0');
+        return;
+    }
+    while (value > 0ULL && n < 19) {
+        digits[n++] = (char)('0' + (value % 10ULL));
+        value /= 10ULL;
+    }
+    while (n > 0) {
+        uart16550_putc(COM1_BASE_PORT, digits[--n]);
+    }
+}
+
+static void exception_put_hex64(uint64_t value) {
+    static const char hex[] = "0123456789abcdef";
+    unsigned int shift = 60U;
+    for (;;) {
+        uart16550_putc(COM1_BASE_PORT, hex[(value >> shift) & 0xFULL]);
+        if (shift == 0U) {
+            break;
+        }
+        shift -= 4U;
+    }
+}
+
+static void exception_report(uint8_t vector, uint64_t error_code, uint64_t cr2) {
     uart16550_puts(COM1_BASE_PORT, "Exception ");
     uart16550_puts(COM1_BASE_PORT, exception_vector_name(vector));
+    uart16550_puts(COM1_BASE_PORT, " vec=");
+    exception_put_dec((uint64_t)vector);
     uart16550_puts(COM1_BASE_PORT, " err=");
-    {
-        char digits[20];
-        int n = 0;
-        uint64_t value = error_code;
-        if (value == 0ULL) {
-            uart16550_putc(COM1_BASE_PORT, '0');
-        } else {
-            while (value > 0ULL && n < 19) {
-                digits[n++] = (char)('0' + (value % 10ULL));
-                value /= 10ULL;
-            }
-            while (n > 0) {
-                uart16550_putc(COM1_BASE_PORT, digits[--n]);
-            }
-        }
-    }
+    exception_put_dec(error_code);
+    uart16550_puts(COM1_BASE_PORT, " rip=");
+    exception_put_hex64(last_exception.rip);
     if (vector == EXC_PF) {
         uart16550_puts(COM1_BASE_PORT, " cr2=");
-        {
-            static const char hex[] = "0123456789abcdef";
-            unsigned int shift = 60U;
-            for (;;) {
-                uart16550_putc(COM1_BASE_PORT, hex[(cr2 >> shift) & 0xFULL]);
-                if (shift == 0U) {
-                    break;
-                }
-                shift -= 4U;
-            }
-        }
+        exception_put_hex64(cr2);
     }
     uart16550_puts(COM1_BASE_PORT, "\n");
 }
 
-void __attribute__((no_caller_saved_registers)) exception_dispatch(uint8_t vector, struct interrupt_frame *frame, uint64_t error_code) {
+int exception_try_probe_recover(struct interrupt_frame *frame, uint64_t error_code) {
+    uint64_t cr2;
+    uint64_t resume;
+    if (exception_probe_active == 0 || frame == 0) {
+        return 0;
+    }
+    resume = exception_probe_resume_rip;
+    if (resume == 0ULL) {
+        return 0;
+    }
+    cr2 = cpu_read_cr2();
+    if (cr2 == 0ULL) {
+        cr2 = exception_probe_address;
+    }
+    exception_store_page_fault(frame, error_code, cr2);
+    exception_probe_failed = 1;
+    last_exception.recovered = 1U;
+    last_page_fault.recovered = 1U;
+    frame->rip = resume;
+    return 1;
+}
+
+void exception_dispatch(uint8_t vector, struct interrupt_frame *frame, uint64_t error_code) {
     uint64_t cr2 = 0;
     if (vector == EXC_PF) {
-        cr2 = cpu_read_cr2();
-        exception_store_page_fault(frame, error_code, cr2);
-        if (probe_active) {
-            probe_failed = 1;
-            last_exception.recovered = 1U;
-            last_page_fault.recovered = 1U;
-            frame->rip = probe_resume_rip;
+        if (exception_try_probe_recover(frame, error_code)) {
             return;
         }
+        cr2 = cpu_read_cr2();
+        exception_store_page_fault(frame, error_code, cr2);
         exception_report(vector, error_code, cr2);
         cpu_halt_forever();
         return;
@@ -175,19 +201,46 @@ void __attribute__((no_caller_saved_registers)) exception_dispatch(uint8_t vecto
 
 int exception_probe_read8(uint64_t address, uint8_t *out) {
     uint8_t value = 0;
-    probe_failed = 0;
-    probe_active = 1;
+    uint64_t resume_tmp;
+    uint64_t fault_cr2;
+    exception_probe_failed = 0;
+    exception_probe_address = address;
+    exception_probe_active = 1;
     __asm__ volatile(
-        "leaq 1f(%%rip), %%rax\n\t"
-        "movq %%rax, %1\n\t"
-        "movb (%2), %%al\n\t"
-        "1:\n\t"
-        "movb %%al, %0\n\t"
-        : "=m"(value), "=m"(probe_resume_rip)
-        : "r"(address)
+        "leaq 2f(%%rip), %[res]\n\t"
+        "movq %[res], %[resume]\n\t"
+        "movb (%[addr]), %%al\n\t"
+        "movb %%al, %[value]\n\t"
+        "jmp 3f\n\t"
+        "2:\n\t"
+        "xorl %%eax, %%eax\n\t"
+        "movb %%al, %[value]\n\t"
+        "3:\n\t"
+        : [res] "=&r"(resume_tmp), [resume] "=m"(exception_probe_resume_rip), [value] "=m"(value)
+        : [addr] "r"(address)
         : "rax", "memory");
-    probe_active = 0;
-    if (probe_failed) {
+    exception_probe_active = 0;
+    (void)resume_tmp;
+    if (exception_probe_failed) {
+        fault_cr2 = exception_probe_address;
+        last_exception.vector = EXC_PF;
+        last_exception.has_error = 1;
+        last_exception.error_code = 0;
+        last_exception.rip = exception_probe_resume_rip;
+        last_exception.cs = 0;
+        last_exception.rflags = 0;
+        last_exception.rsp = 0;
+        last_exception.ss = 0;
+        last_exception.cr2 = fault_cr2;
+        last_exception.pf_present = 0;
+        last_exception.pf_write = 0;
+        last_exception.pf_user = 0;
+        last_exception.pf_reserved = 0;
+        last_exception.pf_instruction = 0;
+        last_exception.pf_protection_key = 0;
+        last_exception.recovered = 1U;
+        last_exception.count += 1U;
+        last_page_fault = last_exception;
         return -1;
     }
     if (out) {

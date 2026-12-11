@@ -36,7 +36,7 @@ static inline void cpu_disable_interrupts(void) {
     __asm__ volatile ("cli");
 }
 
-static inline uint64_t __attribute__((no_caller_saved_registers)) cpu_read_cr2(void) {
+static inline uint64_t cpu_read_cr2(void) {
     uint64_t val;
     __asm__ volatile ("mov %%cr2, %0" : "=r"(val));
     return val;
