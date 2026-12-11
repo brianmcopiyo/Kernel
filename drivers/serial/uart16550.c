@@ -13,6 +13,7 @@
 #define FCR_ENABLE_CLEAR_FIFO 0xC7
 #define MCR_DTR_RTS_OUT2      0x0B
 #define LSR_TX_EMPTY          0x20
+#define LSR_DATA_READY        0x01
 
 void uart16550_init(uint16_t base_port) {
     port_outb(REG_IER(base_port), 0x00);
@@ -47,4 +48,20 @@ void __attribute__((no_caller_saved_registers)) uart16550_puts(uint16_t base_por
     while (*str != '\0') {
         uart16550_putc(base_port, *str++);
     }
+}
+
+int uart16550_rx_ready(uint16_t base_port) {
+    return (port_inb(REG_LSR(base_port)) & LSR_DATA_READY) != 0;
+}
+
+int uart16550_try_getc(uint16_t base_port, char *out) {
+    if (!uart16550_rx_ready(base_port)) {
+        return 0;
+    }
+    if (out) {
+        *out = (char)port_inb(REG_DATA(base_port));
+    } else {
+        (void)port_inb(REG_DATA(base_port));
+    }
+    return 1;
 }

@@ -239,6 +239,9 @@ void kmain(void) {
     console_init(0xE6EDF3U, 0x141820U);
     shell_init();
     for (;;) {
-        __asm__ volatile("hlt");
+        char c;
+        if (uart16550_try_getc(COM1_BASE_PORT, &c)) {
+            shell_handle_char(c);
+        }
     }
 }
