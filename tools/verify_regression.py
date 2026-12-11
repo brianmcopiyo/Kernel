@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parent.parent
 WORK = Path("/tmp/kernel-verify")
 SERIAL = WORK / "serial.log"
 MONITOR = WORK / "qemu.monitor"
+MONITOR_PORT = 45555
 DISK = WORK / "disk.img"
 ISO = ROOT / "build" / "kernel.iso"
 KERNEL = ROOT / "build" / "kernel.elf"
@@ -85,11 +86,25 @@ def wait_idle(minimum=0.4, idle=0.5, timeout=12.0):
 
 def monitor_connect():
     deadline = time.time() + 10.0
+    use_unix = hasattr(socket, "AF_UNIX")
     while time.time() < deadline:
-        if MONITOR.exists():
-            sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        if use_unix:
+            if MONITOR.exists():
+                sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                try:
+                    sock.connect(str(MONITOR))
+                    sock.settimeout(2.0)
+                    try:
+                        sock.recv(4096)
+                    except socket.timeout:
+                        pass
+                    return sock
+                except OSError:
+                    sock.close()
+        else:
+            sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             try:
-                sock.connect(str(MONITOR))
+                sock.connect(("127.0.0.1", MONITOR_PORT))
                 sock.settimeout(2.0)
                 try:
                     sock.recv(4096)
@@ -172,23 +187,31 @@ def start_server():
     return proc
 
 
+def qemu_path(path):
+    return str(path).replace("\\", "/")
+
+
 def start_qemu():
     if MONITOR.exists():
         MONITOR.unlink()
     if SERIAL.exists():
         SERIAL.unlink()
+    if hasattr(socket, "AF_UNIX"):
+        monitor_arg = "unix:" + qemu_path(MONITOR) + ",server,nowait"
+    else:
+        monitor_arg = "tcp:127.0.0.1:" + str(MONITOR_PORT) + ",server,nowait"
     cmd = [
         "qemu-system-x86_64",
         "-M", "q35",
         "-smp", "4",
-        "-cdrom", str(ISO),
-        "-drive", "file=" + str(DISK) + ",if=none,id=hd0,format=raw",
+        "-cdrom", qemu_path(ISO),
+        "-drive", "file=" + qemu_path(DISK) + ",if=none,id=hd0,format=raw",
         "-device", "ide-hd,drive=hd0",
         "-device", "virtio-gpu-pci",
         "-netdev", "user,id=net0",
         "-device", "e1000,netdev=net0",
-        "-serial", "file:" + str(SERIAL),
-        "-monitor", "unix:" + str(MONITOR) + ",server,nowait",
+        "-serial", "file:" + qemu_path(SERIAL),
+        "-monitor", monitor_arg,
         "-display", "none",
         "-no-reboot",
     ]

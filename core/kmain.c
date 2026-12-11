@@ -114,6 +114,7 @@ static void console_print_variant(void) {
 }
 
 void kmain(void) {
+    cpu_enable_simd();
     uart16550_init(COM1_BASE_PORT);
     uart16550_puts(COM1_BASE_PORT, "Kernel initialized.\n");
     variant_boot_init();

@@ -106,16 +106,17 @@ static void __attribute__((no_caller_saved_registers)) console_apply_sgr(const c
         if (params[i] == 0U || params[i] == 39U) {
             fg_color = default_fg_color;
         } else if (params[i] == 38U && i + 1U < count && params[i + 1U] == 2U && i + 4U < count) {
-            fg_color = framebuffer_pack_rgb((uint8_t)params[i + 2U],
-                                            (uint8_t)params[i + 3U],
-                                            (uint8_t)params[i + 4U]);
+            framebuffer_store_packed_rgb((uint8_t)params[i + 2U],
+                                         (uint8_t)params[i + 3U],
+                                         (uint8_t)params[i + 4U],
+                                         &fg_color);
             i += 4U;
         } else if (params[i] == 38U && i + 1U < count && params[i + 1U] == 5U && i + 2U < count) {
             uint8_t red = 0;
             uint8_t green = 0;
             uint8_t blue = 0;
             console_color_from_256(params[i + 2U], &red, &green, &blue);
-            fg_color = framebuffer_pack_rgb(red, green, blue);
+            framebuffer_store_packed_rgb(red, green, blue, &fg_color);
             i += 2U;
         }
     }

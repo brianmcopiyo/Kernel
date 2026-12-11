@@ -61,10 +61,18 @@ struct framebuffer_info __attribute__((no_caller_saved_registers)) framebuffer_g
     return active_fb;
 }
 
-uint32_t __attribute__((no_caller_saved_registers)) framebuffer_pack_rgb(uint8_t red, uint8_t green, uint8_t blue) {
-    return ((uint32_t)red << active_fb.red_shift) |
-           ((uint32_t)green << active_fb.green_shift) |
-           ((uint32_t)blue << active_fb.blue_shift);
+void __attribute__((no_caller_saved_registers)) framebuffer_store_packed_rgb(uint8_t red, uint8_t green, uint8_t blue, uint32_t *color) {
+    if (color != 0) {
+        *color = ((uint32_t)red << active_fb.red_shift) |
+                 ((uint32_t)green << active_fb.green_shift) |
+                 ((uint32_t)blue << active_fb.blue_shift);
+    }
+}
+
+uint32_t framebuffer_pack_rgb(uint8_t red, uint8_t green, uint8_t blue) {
+    uint32_t color = 0;
+    framebuffer_store_packed_rgb(red, green, blue, &color);
+    return color;
 }
 
 void __attribute__((no_caller_saved_registers)) framebuffer_put_pixel(uint64_t x, uint64_t y, uint32_t color) {

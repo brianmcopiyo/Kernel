@@ -46,7 +46,8 @@ SHARED_SRCS := \
 	fs/vfs.c \
 	mm/pmm.c \
 	mm/vmm.c \
-	mm/heap.c
+	mm/heap.c \
+	mm/runtime.c
 
 SRCS := $(SHARED_SRCS) arch/64bit/boot.c arch/64bit/longmode.c
 

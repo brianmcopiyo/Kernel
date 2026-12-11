@@ -14,7 +14,7 @@ static char key_queue[64];
 static volatile uint32_t key_head = 0;
 static volatile uint32_t key_tail = 0;
 
-static char __attribute__((no_caller_saved_registers)) apply_shift(char c) {
+static char __attribute__((always_inline, no_caller_saved_registers)) apply_shift(char c) {
     if (c >= 'a' && c <= 'z') {
         return (char)(c - 'a' + 'A');
     }
