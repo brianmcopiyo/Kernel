@@ -17,6 +17,7 @@ static uint64_t pool_limit[MEM_MAX_POOLS];
 static mem_alloc_record_t alloc_table[MEM_MAX_ALLOCS];
 static uint32_t alloc_sequence = 0;
 static int memory_ready = 0;
+static uint64_t held_runs[2048];
 
 static int find_free_record(void);
 
@@ -283,14 +284,13 @@ static int pool_range_ok(mem_pool_id_t pool, uint64_t address, uint64_t pages) {
 }
 
 static int allocate_pool_pages(mem_pool_id_t pool, uint64_t pages, uint64_t *out_phys) {
-    uint64_t held[64];
     uint32_t held_count = 0;
     uint32_t attempt;
     int found = 0;
     if (out_phys == 0 || pages == 0) {
         return -1;
     }
-    for (attempt = 0; attempt < 64U; attempt++) {
+    for (attempt = 0; attempt < 2048U; attempt++) {
         void *phys_ptr = pages == 1 ? pmm_alloc_page() : pmm_alloc_pages((size_t)pages);
         uint64_t phys;
         if (phys_ptr == 0) {
@@ -302,10 +302,14 @@ static int allocate_pool_pages(mem_pool_id_t pool, uint64_t pages, uint64_t *out
             found = 1;
             break;
         }
-        held[held_count++] = phys;
+        if (held_count >= 2048U) {
+            pmm_free_pages((void *)(uintptr_t)phys, (size_t)pages);
+            break;
+        }
+        held_runs[held_count++] = phys;
     }
     for (attempt = 0; attempt < held_count; attempt++) {
-        pmm_free_pages((void *)(uintptr_t)held[attempt], (size_t)pages);
+        pmm_free_pages((void *)(uintptr_t)held_runs[attempt], (size_t)pages);
     }
     return found ? 0 : -1;
 }
