@@ -55,7 +55,7 @@ The kernel is a small educational operating-system core. It runs as a 64-bit ELF
 | `fs/vfs.c` | Shared RFS1 virtual filesystem used by every width variant |
 | `drivers/gpu/framebuffer.c` | Shared framebuffer driver used by every width variant |
 | `drivers/console/console.c` | Shared console driver used by every width variant |
-| `arch/variant.h` | Shared variant identity and extent interface implemented by each width folder |
+| `arch/variant.h` | Shared variant identity, profile, link width, and extent interface implemented by each width folder |
 | `boot/` | Limine requests and boot protocol headers |
 | `arch/x86_64/` | GDT, IDT, PIC, PIT, and port I/O |
 | `arch/8bit/` | 8-bit data and word width traits, register and port helpers, and bounded narrow extents |
@@ -185,7 +185,7 @@ On entry, `kmain` initializes subsystems in this order:
 11. PIC, PIT at 100 Hz, PS/2 keyboard, and interrupts
 12. Interactive shell, including variant identity output and restore of `/aliases.cfg` when the volume is mounted
 
-The default bootable image links the 64-bit variant. Each dedicated image links the boot module from its own width folder, so serial, console, and shell output report that variant name, label, data width, word width, address width, and kernel base. The `arch` command prints the same identity, and the `width` command prints the width, word, and address sizes. Identity labels are amber and identity values are green on the console. Piped and redirected identity output stays plain text without ANSI escape sequences.
+The default bootable image links the 64-bit variant. Each dedicated image links the boot module from its own width folder, so serial, console, and shell output report that variant name, label, profile, data width, word width, address width, linked width, and kernel base. Variant boot initialization records local profile state and does not change device, console, processor, memory, or display state. Shared sources compile without a variant include path, so width headers stay inside the variant folders and do not change 64-bit pointer or address handling in the portable kernel. The `arch` command prints the same identity and checks an extent length that belongs to the linked variant, and the `width` command prints the width, word, and address sizes. Identity labels are amber and identity values are green on the console. Piped and redirected identity output stays plain text without ANSI escape sequences.
 
 ---
 
@@ -579,7 +579,7 @@ Commands are grouped by purpose. The `help` command prints the full command list
 | `gpu info` | Print adapter count, the selected GPU, the console display route, and rendered frames |
 | `gpu select <idx>` | Switch the active GPU, route console output to that adapter, refresh console dimensions, and restore that adapter cursor |
 | `gpu test <idx>` | Draw a test pattern on the named display adapter and increment its frame count |
-| `arch` | Print the linked variant name, label, width, word size, address size, kernel base, and extent check |
+| `arch` | Print the linked variant name, label, profile, width, word size, address size, linked width, kernel base, and variant extent check |
 | `width` | Print the linked variant width, word size, and address size |
 | `disks` | List AHCI ports and block devices |
 | `readtest` | Read sector 0 and print the first 16 bytes |

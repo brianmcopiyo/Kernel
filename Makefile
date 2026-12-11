@@ -74,6 +74,10 @@ variants: 8bit 16bit 32bit 64bit
 
 build/64bit/%.o: %.c
 	mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -DARCH_VARIANT_64BIT -c $< -o $@
+
+build/64bit/arch/64bit/%.o: arch/64bit/%.c arch/64bit/width.h arch/variant.h
+	mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -DARCH_VARIANT_64BIT -Iarch/64bit -c $< -o $@
 
 build/64bit/kernel.elf: $(VARIANT_64BIT_OBJS) arch/64bit/linker.ld
@@ -81,6 +85,10 @@ build/64bit/kernel.elf: $(VARIANT_64BIT_OBJS) arch/64bit/linker.ld
 	$(LD) -nostdlib -z max-page-size=0x1000 -T arch/64bit/linker.ld $(VARIANT_64BIT_OBJS) -o $@
 
 build/32bit/%.o: %.c
+	mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -DARCH_VARIANT_32BIT -c $< -o $@
+
+build/32bit/arch/32bit/%.o: arch/32bit/%.c arch/32bit/width.h arch/variant.h
 	mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -DARCH_VARIANT_32BIT -Iarch/32bit -c $< -o $@
 
@@ -90,6 +98,10 @@ build/32bit/kernel.elf: $(VARIANT_32BIT_OBJS) arch/32bit/linker.ld
 
 build/16bit/%.o: %.c
 	mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -DARCH_VARIANT_16BIT -c $< -o $@
+
+build/16bit/arch/16bit/%.o: arch/16bit/%.c arch/16bit/width.h arch/variant.h
+	mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -DARCH_VARIANT_16BIT -Iarch/16bit -c $< -o $@
 
 build/16bit/kernel.elf: $(VARIANT_16BIT_OBJS) arch/16bit/linker.ld
@@ -97,6 +109,10 @@ build/16bit/kernel.elf: $(VARIANT_16BIT_OBJS) arch/16bit/linker.ld
 	$(LD) -nostdlib -z max-page-size=0x1000 -T arch/16bit/linker.ld $(VARIANT_16BIT_OBJS) -o $@
 
 build/8bit/%.o: %.c
+	mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -DARCH_VARIANT_8BIT -c $< -o $@
+
+build/8bit/arch/8bit/%.o: arch/8bit/%.c arch/8bit/width.h arch/variant.h
 	mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -DARCH_VARIANT_8BIT -Iarch/8bit -c $< -o $@
 

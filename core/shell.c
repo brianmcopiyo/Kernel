@@ -343,6 +343,9 @@ static void shell_emit_variant_identity(void) {
     shell_emit_flag_puts("label: ");
     shell_emit_puts(variant_label());
     shell_emit_putc('\n');
+    shell_emit_flag_puts("profile: ");
+    shell_emit_puts(variant_profile());
+    shell_emit_putc('\n');
     shell_emit_flag_puts("width: ");
     shell_emit_put_dec((uint64_t)variant_width_bits());
     shell_emit_putc('\n');
@@ -352,11 +355,14 @@ static void shell_emit_variant_identity(void) {
     shell_emit_flag_puts("address: ");
     shell_emit_put_dec((uint64_t)variant_addr_bits());
     shell_emit_putc('\n');
+    shell_emit_flag_puts("link: ");
+    shell_emit_put_dec(variant_link_width());
+    shell_emit_putc('\n');
     shell_emit_flag_puts("base: ");
     shell_emit_put_hex64(variant_kernel_base());
     shell_emit_putc('\n');
     shell_emit_flag_puts("extent: ");
-    shell_emit_put_dec((uint64_t)variant_extent_ok(variant_kernel_base(), 4096ULL));
+    shell_emit_put_dec((uint64_t)variant_extent_ok(variant_kernel_base(), variant_extent_span()));
     shell_emit_putc('\n');
 }
 

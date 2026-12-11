@@ -1,6 +1,8 @@
 #include "width.h"
 #include "../variant.h"
 
+extern char variant_profile_width;
+
 static volatile uint32_t variant_probe;
 static volatile uint32_t variant_descriptor_sample;
 
@@ -44,6 +46,18 @@ void variant_boot_init(void) {
     variant_descriptor_sample = variant_descriptor_pack(0xC0000000U, 0x000FFFFFU, 0x9AU);
     (void)variant_extent_ok(ARCH_KERNEL_BASE, (uint64_t)ARCH_PAGE_SIZE);
     (void)variant_descriptor_sample;
+}
+
+const char *variant_profile(void) {
+    return "protected";
+}
+
+uint64_t variant_extent_span(void) {
+    return (uint64_t)ARCH_PAGE_SIZE;
+}
+
+uint64_t variant_link_width(void) {
+    return (uint64_t)(uintptr_t)&variant_profile_width;
 }
 
 const char *variant_name(void) {

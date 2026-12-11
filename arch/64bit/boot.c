@@ -1,6 +1,8 @@
 #include "width.h"
 #include "../variant.h"
 
+extern char variant_profile_width;
+
 static volatile uint64_t variant_probe;
 static volatile uint64_t variant_descriptor_sample;
 
@@ -77,6 +79,18 @@ void variant_boot_init(void) {
     (void)variant_bridge_narrow(ARCH_KERNEL_BASE);
     (void)variant_descriptor_sample;
     (void)variant_probe;
+}
+
+const char *variant_profile(void) {
+    return "long-mode";
+}
+
+uint64_t variant_extent_span(void) {
+    return ARCH_PAGE_SIZE;
+}
+
+uint64_t variant_link_width(void) {
+    return (uint64_t)(uintptr_t)&variant_profile_width;
 }
 
 const char *variant_name(void) {

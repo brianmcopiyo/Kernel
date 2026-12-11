@@ -2,8 +2,9 @@
 #include "../variant.h"
 #include "../x86_64/io.h"
 
+extern char variant_profile_width;
+
 static volatile uint8_t variant_probe;
-static volatile uint8_t variant_port_sample;
 
 uint8_t variant_mask8(uint16_t value) {
     return (uint8_t)(value & ARCH_PORT_MASK);
@@ -28,6 +29,9 @@ int variant_extent_ok(uint64_t base, uint64_t length) {
     if (base > ARCH_ADDR_LIMIT) {
         return 0;
     }
+    if (base + length < base) {
+        return 0;
+    }
     if (base + length - 1ULL > ARCH_ADDR_LIMIT) {
         return 0;
     }
@@ -36,8 +40,20 @@ int variant_extent_ok(uint64_t base, uint64_t length) {
 
 void variant_boot_init(void) {
     variant_probe = variant_word_narrow(0x1A5U);
-    variant_port_sample = variant_reg_read8(0x3FDU);
     (void)variant_extent_ok((uint64_t)variant_probe, 16ULL);
+    (void)variant_mask8(variant_probe);
+}
+
+const char *variant_profile(void) {
+    return "byte-banked";
+}
+
+uint64_t variant_extent_span(void) {
+    return 16ULL;
+}
+
+uint64_t variant_link_width(void) {
+    return (uint64_t)(uintptr_t)&variant_profile_width;
 }
 
 const char *variant_name(void) {

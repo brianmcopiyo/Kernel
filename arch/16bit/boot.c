@@ -2,8 +2,9 @@
 #include "../variant.h"
 #include "../x86_64/io.h"
 
+extern char variant_profile_width;
+
 static volatile uint16_t variant_probe;
-static volatile uint16_t variant_port_sample;
 
 uint16_t variant_mask16(uint32_t value) {
     return (uint16_t)(value & ARCH_PORT_MASK);
@@ -37,6 +38,9 @@ int variant_extent_ok(uint64_t base, uint64_t length) {
     if (base > ARCH_ADDR_LIMIT) {
         return 0;
     }
+    if (base + length < base) {
+        return 0;
+    }
     if (base + length - 1ULL > ARCH_ADDR_LIMIT) {
         return 0;
     }
@@ -45,9 +49,20 @@ int variant_extent_ok(uint64_t base, uint64_t length) {
 
 void variant_boot_init(void) {
     variant_probe = variant_segment_address(0x0000U, variant_offset16(0x12345U));
-    variant_port_sample = variant_port_read16(0x3FDU);
     (void)variant_extent_ok((uint64_t)variant_probe, 32ULL);
-    (void)variant_port_sample;
+    (void)variant_mask16(variant_probe);
+}
+
+const char *variant_profile(void) {
+    return "segmented";
+}
+
+uint64_t variant_extent_span(void) {
+    return 32ULL;
+}
+
+uint64_t variant_link_width(void) {
+    return (uint64_t)(uintptr_t)&variant_profile_width;
 }
 
 const char *variant_name(void) {

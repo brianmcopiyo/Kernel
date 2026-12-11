@@ -55,12 +55,19 @@ static void uart_put_hex64(uint64_t value) {
     }
 }
 
+static const char *variant_text(const char *text) {
+    return text != 0 ? text : "unknown";
+}
+
 static void uart_print_variant(void) {
     uart16550_puts(COM1_BASE_PORT, "Architecture ");
-    uart16550_puts(COM1_BASE_PORT, variant_name());
+    uart16550_puts(COM1_BASE_PORT, variant_text(variant_name()));
     uart16550_puts(COM1_BASE_PORT, "\n");
     uart16550_puts(COM1_BASE_PORT, "Label ");
-    uart16550_puts(COM1_BASE_PORT, variant_label());
+    uart16550_puts(COM1_BASE_PORT, variant_text(variant_label()));
+    uart16550_puts(COM1_BASE_PORT, "\n");
+    uart16550_puts(COM1_BASE_PORT, "Profile ");
+    uart16550_puts(COM1_BASE_PORT, variant_text(variant_profile()));
     uart16550_puts(COM1_BASE_PORT, "\n");
     uart16550_puts(COM1_BASE_PORT, "Width ");
     uart_put_dec(variant_width_bits());
@@ -71,6 +78,9 @@ static void uart_print_variant(void) {
     uart16550_puts(COM1_BASE_PORT, "Address ");
     uart_put_dec(variant_addr_bits());
     uart16550_puts(COM1_BASE_PORT, "\n");
+    uart16550_puts(COM1_BASE_PORT, "Link ");
+    uart_put_dec(variant_link_width());
+    uart16550_puts(COM1_BASE_PORT, "\n");
     uart16550_puts(COM1_BASE_PORT, "Base ");
     uart_put_hex64(variant_kernel_base());
     uart16550_puts(COM1_BASE_PORT, "\n");
@@ -78,10 +88,13 @@ static void uart_print_variant(void) {
 
 static void console_print_variant(void) {
     console_puts("Architecture: ");
-    console_puts(variant_name());
+    console_puts(variant_text(variant_name()));
     console_puts("\n");
     console_puts("Label: ");
-    console_puts(variant_label());
+    console_puts(variant_text(variant_label()));
+    console_puts("\n");
+    console_puts("Profile: ");
+    console_puts(variant_text(variant_profile()));
     console_puts("\n");
     console_puts("Width: ");
     console_put_dec(variant_width_bits());
@@ -91,6 +104,12 @@ static void console_print_variant(void) {
     console_puts("\n");
     console_puts("Address: ");
     console_put_dec(variant_addr_bits());
+    console_puts("\n");
+    console_puts("Link: ");
+    console_put_dec(variant_link_width());
+    console_puts("\n");
+    console_puts("Base: ");
+    console_put_hex64(variant_kernel_base());
     console_puts("\n");
 }
 

@@ -1,5 +1,7 @@
 ENTRY(kmain)
 
+variant_profile_width = 64;
+
 PHDRS
 {
     limine_requests PT_LOAD;
