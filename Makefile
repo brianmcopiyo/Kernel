@@ -73,7 +73,7 @@ VARIANT_16BIT_OBJS := $(patsubst %.c,build/16bit/%.o,$(ARCH_16BIT_SRCS))
 VARIANT_32BIT_OBJS := $(patsubst %.c,build/32bit/%.o,$(ARCH_32BIT_SRCS))
 VARIANT_64BIT_OBJS := $(patsubst %.c,build/64bit/%.o,$(ARCH_64BIT_SRCS))
 
-.PHONY: all iso run clean 8bit 16bit 32bit 64bit variants
+.PHONY: all iso run clean 8bit 16bit 32bit 64bit variants smoke
 
 all: $(TARGET) build/8bit/kernel.elf build/16bit/kernel.elf build/32bit/kernel.elf build/64bit/kernel.elf
 
@@ -86,6 +86,9 @@ variants: 8bit 16bit 32bit 64bit
 32bit: build/32bit/kernel.elf
 
 64bit: build/64bit/kernel.elf
+
+smoke: build/8bit/kernel.elf build/16bit/kernel.elf build/32bit/kernel.elf
+	python3 tools/verify_capability_smoke.py
 
 build/64bit/%.o: %.c
 	mkdir -p $(dir $@)

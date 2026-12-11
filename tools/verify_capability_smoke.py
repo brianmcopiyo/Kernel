@@ -1,0 +1,432 @@
+#!/usr/bin/env python3
+import os
+import shutil
+import socket
+import struct
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+WORK = Path("/tmp/kernel-verify-smoke")
+SERIAL_PORT = 45556
+LIMINE_DIR = Path(os.environ.get(
+    "LIMINE_DIR",
+    "/usr/local/share/limine",
+))
+
+COMMON_FORBIDDEN = [
+    "smp_init",
+    "mem_init",
+    "gpu_init",
+    "arch_x86_64_simd_enable",
+]
+
+FORBIDDEN_8BIT = COMMON_FORBIDDEN + [
+    "variant_cs_ip",
+    "variant_ds_si",
+    "variant_segment_address",
+    "variant_offset16_add",
+    "variant_para_align16",
+    "variant_page_dir_index",
+    "variant_page_table_index",
+    "variant_page_offset32",
+    "variant_page_align",
+    "variant_descriptor_pack",
+    "variant_gate_pack",
+    "variant_canonical_addr_ok",
+    "variant_higher_half_ok",
+    "variant_hhdm_bound_ok",
+    "variant_kernel_base_ok",
+]
+
+FORBIDDEN_16BIT = COMMON_FORBIDDEN + [
+    "variant_is_zero_page",
+    "variant_zero_page_offset",
+    "variant_bank_select",
+    "variant_bank_offset",
+    "variant_bank_compose",
+    "variant_add8_wrap",
+    "variant_add8_sat",
+    "variant_bus_read8",
+    "variant_bus_write8",
+    "variant_page_dir_index",
+    "variant_page_table_index",
+    "variant_page_offset32",
+    "variant_page_align",
+    "variant_descriptor_pack",
+    "variant_gate_pack",
+    "variant_canonical_addr_ok",
+    "variant_higher_half_ok",
+    "variant_hhdm_bound_ok",
+    "variant_kernel_base_ok",
+]
+
+FORBIDDEN_32BIT = COMMON_FORBIDDEN + [
+    "variant_is_zero_page",
+    "variant_zero_page_offset",
+    "variant_bank_select",
+    "variant_bank_offset",
+    "variant_bank_compose",
+    "variant_add8_wrap",
+    "variant_add8_sat",
+    "variant_bus_read8",
+    "variant_bus_write8",
+    "variant_cs_ip",
+    "variant_ds_si",
+    "variant_segment_address",
+    "variant_offset16_add",
+    "variant_para_align16",
+    "variant_canonical_addr_ok",
+    "variant_higher_half_ok",
+    "variant_hhdm_bound_ok",
+    "variant_kernel_base_ok",
+]
+
+REQUIRED_8BIT = [
+    "variant_self_test",
+    "variant_self_check_ok",
+    "variant_mask8",
+    "variant_word_narrow",
+    "variant_reg_read8",
+    "variant_reg_write8",
+    "variant_bus_read8",
+    "variant_bus_write8",
+    "variant_is_zero_page",
+    "variant_zero_page_offset",
+    "variant_bank_select",
+    "variant_bank_offset",
+    "variant_bank_compose",
+    "variant_add8_wrap",
+    "variant_add8_sat",
+    "kmain",
+    "shell_execute_line",
+]
+
+REQUIRED_16BIT = [
+    "variant_self_test",
+    "variant_self_check_ok",
+    "variant_mask16",
+    "variant_offset16",
+    "variant_offset16_add",
+    "variant_align16_up",
+    "variant_para_align16",
+    "variant_segment_address",
+    "variant_cs_ip",
+    "variant_ds_si",
+    "kmain",
+    "shell_execute_line",
+]
+
+REQUIRED_32BIT = [
+    "variant_self_test",
+    "variant_self_check_ok",
+    "variant_mask32",
+    "variant_page_index",
+    "variant_page_dir_index",
+    "variant_page_table_index",
+    "variant_page_offset32",
+    "variant_page_align",
+    "variant_descriptor_pack",
+    "variant_gate_pack",
+    "kmain",
+    "shell_execute_line",
+]
+
+
+class Failure(Exception):
+    pass
+
+
+def qemu_path(path):
+    return str(path).replace("\\", "/")
+
+
+def which(name):
+    found = shutil.which(name)
+    if not found:
+        raise Failure("missing tool " + name)
+    return found
+
+
+def elf_symbol_names(path):
+    data = path.read_bytes()
+    if data[:4] != b"\x7fELF":
+        raise Failure(str(path) + " is not ELF")
+    if data[4] != 2:
+        raise Failure(str(path) + " is not ELF64")
+    e_shoff = struct.unpack_from("<Q", data, 40)[0]
+    e_shentsize = struct.unpack_from("<H", data, 58)[0]
+    e_shnum = struct.unpack_from("<H", data, 60)[0]
+    e_shstrndx = struct.unpack_from("<H", data, 62)[0]
+    shstr = e_shoff + e_shstrndx * e_shentsize
+    shstr_off = struct.unpack_from("<Q", data, shstr + 24)[0]
+    shstr_size = struct.unpack_from("<Q", data, shstr + 32)[0]
+    shstrtab = data[shstr_off:shstr_off + shstr_size]
+    symtab_off = None
+    symtab_size = None
+    strtab_off = None
+    strtab_size = None
+    for i in range(e_shnum):
+        sh = e_shoff + i * e_shentsize
+        name_off = struct.unpack_from("<I", data, sh)[0]
+        sh_type = struct.unpack_from("<I", data, sh + 4)[0]
+        name = shstrtab[name_off:].split(b"\x00", 1)[0].decode("ascii", errors="replace")
+        offset = struct.unpack_from("<Q", data, sh + 24)[0]
+        size = struct.unpack_from("<Q", data, sh + 32)[0]
+        if name == ".symtab" and sh_type == 2:
+            symtab_off = offset
+            symtab_size = size
+        if name == ".strtab" and sh_type == 3:
+            strtab_off = offset
+            strtab_size = size
+    if symtab_off is None or strtab_off is None:
+        raise Failure(str(path) + " missing symbol table")
+    strtab = data[strtab_off:strtab_off + strtab_size]
+    names = set()
+    entry = 24
+    for off in range(0, symtab_size, entry):
+        st_name = struct.unpack_from("<I", data, symtab_off + off)[0]
+        if st_name == 0:
+            continue
+        name = strtab[st_name:].split(b"\x00", 1)[0].decode("ascii", errors="replace")
+        if name:
+            names.add(name)
+    return names
+
+
+def check_symbols(label, path, required, forbidden):
+    names = elf_symbol_names(path)
+    missing = [n for n in required if n not in names]
+    leaked = [n for n in forbidden if n in names]
+    if missing:
+        raise Failure(label + " missing symbols: " + ", ".join(missing))
+    if leaked:
+        raise Failure(label + " leaked symbols: " + ", ".join(leaked))
+    print(label + ": symbols ok (" + str(len(required)) + " required, " +
+          str(len(forbidden)) + " forbidden)")
+
+
+def build_smoke_iso(kernel_elf, iso_path):
+    root = WORK / ("iso_" + iso_path.stem)
+    if root.exists():
+        shutil.rmtree(root)
+    boot = root / "boot"
+    efi = root / "EFI" / "BOOT"
+    boot.mkdir(parents=True)
+    efi.mkdir(parents=True)
+    shutil.copy2(kernel_elf, boot / "kernel.elf")
+    shutil.copy2(ROOT / "limine.conf", root / "limine.conf")
+    for name in ("limine-bios.sys", "limine-bios-cd.bin", "limine-uefi-cd.bin"):
+        src = LIMINE_DIR / name
+        if not src.exists():
+            raise Failure("missing Limine file " + str(src))
+        shutil.copy2(src, boot / name)
+    efi_src = LIMINE_DIR / "BOOTX64.EFI"
+    if not efi_src.exists():
+        raise Failure("missing Limine file " + str(efi_src))
+    shutil.copy2(efi_src, efi / "BOOTX64.EFI")
+    if iso_path.exists():
+        iso_path.unlink()
+    xorriso = which("xorriso")
+    limine = which("limine")
+    subprocess.check_call([
+        xorriso, "-as", "mkisofs",
+        "-b", "boot/limine-bios-cd.bin",
+        "-no-emul-boot",
+        "-boot-load-size", "4",
+        "-boot-info-table",
+        "--efi-boot", "boot/limine-uefi-cd.bin",
+        "-efi-boot-part",
+        "--efi-boot-image",
+        "--protective-msdos-label",
+        qemu_path(root),
+        "-o", qemu_path(iso_path),
+    ], cwd=str(ROOT), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    subprocess.check_call([limine, "bios-install", qemu_path(iso_path)],
+                          cwd=str(ROOT), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def serial_connect(timeout=12.0):
+    deadline = time.time() + timeout
+    last_err = None
+    while time.time() < deadline:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            sock.connect(("127.0.0.1", SERIAL_PORT))
+            sock.settimeout(1.0)
+            return sock
+        except OSError as exc:
+            last_err = exc
+            sock.close()
+            time.sleep(0.1)
+    raise Failure("serial TCP connect failed: " + str(last_err))
+
+
+def serial_read_all(sock, buf):
+    try:
+        chunk = sock.recv(4096)
+        if chunk:
+            buf.append(chunk.decode("latin1", errors="replace"))
+    except socket.timeout:
+        pass
+    return "".join(buf)
+
+
+def wait_serial(sock, buf, text, timeout=20.0):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        data = serial_read_all(sock, buf)
+        if text in data:
+            return data
+        time.sleep(0.05)
+    raise Failure("timed out waiting for " + repr(text) + "\n" + "".join(buf)[-800:])
+
+
+def send_line(sock, line):
+    sock.sendall((line + "\n").encode("ascii"))
+
+
+def run_command(sock, buf, line, expect, pause=0.35):
+    before = len("".join(buf))
+    send_line(sock, line)
+    deadline = time.time() + 8.0
+    while time.time() < deadline:
+        data = serial_read_all(sock, buf)
+        out = data[before:]
+        if expect in out and ("> " in out or "store> " in out):
+            time.sleep(pause)
+            return serial_read_all(sock, buf)[before:]
+        time.sleep(0.05)
+    out = "".join(buf)[before:]
+    if expect not in out:
+        raise Failure("command " + repr(line) + " missing " + repr(expect) + "\n" + out[-800:])
+    return out
+
+
+def start_qemu(iso_path):
+    cmd = [
+        which("qemu-system-x86_64"),
+        "-M", "q35",
+        "-smp", "1",
+        "-m", "128",
+        "-cdrom", qemu_path(iso_path),
+        "-device", "virtio-gpu-pci",
+        "-serial", "tcp:127.0.0.1:" + str(SERIAL_PORT) + ",server,nowait",
+        "-display", "none",
+        "-no-reboot",
+    ]
+    return subprocess.Popen(cmd, cwd=str(ROOT), stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+
+
+def stop_proc(proc):
+    if proc is None:
+        return
+    if proc.poll() is None:
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait(timeout=5)
+
+
+def smoke_variant(name, kernel, required, forbidden, boot_marker, checks):
+    print("--- " + name + " ---")
+    if not kernel.exists():
+        raise Failure("missing " + str(kernel))
+    check_symbols(name, kernel, required, forbidden)
+    iso_path = WORK / (name + ".iso")
+    build_smoke_iso(kernel, iso_path)
+    qemu = None
+    sock = None
+    try:
+        qemu = start_qemu(iso_path)
+        sock = serial_connect()
+        buf = []
+        boot = wait_serial(sock, buf, boot_marker, timeout=25.0)
+        if "self-ok yes" not in boot:
+            wait_serial(sock, buf, "self-ok yes", timeout=10.0)
+        wait_serial(sock, buf, "> ", timeout=10.0)
+        print(name + ": self-check ok")
+        for line, expect in checks:
+            out = run_command(sock, buf, line, expect)
+            print(name + ": " + line + " ok")
+            if expect not in out:
+                raise Failure(name + " " + line + " failed")
+    finally:
+        if sock is not None:
+            try:
+                sock.close()
+            except OSError:
+                pass
+        stop_proc(qemu)
+    print(name + ": PASS")
+
+
+def main():
+    WORK.mkdir(parents=True, exist_ok=True)
+    if not LIMINE_DIR.exists():
+        raise Failure("LIMINE_DIR missing: " + str(LIMINE_DIR))
+    if (ROOT / "arch" / "32_64").exists() or (ROOT / "build" / "32_64").exists():
+        raise Failure("arch/32_64 or build/32_64 must stay absent")
+
+    smoke_variant(
+        "8bit",
+        ROOT / "build" / "8bit" / "kernel.elf",
+        REQUIRED_8BIT,
+        FORBIDDEN_8BIT,
+        "boot8: 8bit",
+        [
+            ("regs8", "a="),
+            ("load8 A", "> "),
+            ("regs8", "a=65"),
+            ("add8 A", "> "),
+            ("regs8", "a="),
+            ("bank8 B", "> "),
+            ("regs8", "bank=66"),
+            ("arch", "self-ok yes"),
+        ],
+    )
+    smoke_variant(
+        "16bit",
+        ROOT / "build" / "16bit" / "kernel.elf",
+        REQUIRED_16BIT,
+        FORBIDDEN_16BIT,
+        "boot16: 16bit",
+        [
+            ("segs16", "cs:ip="),
+            ("step16 A", "> "),
+            ("segs16", "ds:si="),
+            ("arch", "self-ok yes"),
+        ],
+    )
+    smoke_variant(
+        "32bit",
+        ROOT / "build" / "32bit" / "kernel.elf",
+        REQUIRED_32BIT,
+        FORBIDDEN_32BIT,
+        "boot32: 32bit",
+        [
+            ("page32", "pdi="),
+            ("page32", "pti="),
+            ("map32 A", "> "),
+            ("page32", "cr3="),
+            ("arch", "self-ok yes"),
+        ],
+    )
+    print("PASS")
+    print("8bit, 16bit, and 32bit capability smoke checks succeeded")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except Failure as exc:
+        print("FAIL: " + str(exc), file=sys.stderr)
+        sys.exit(1)
+    except subprocess.CalledProcessError as exc:
+        print("FAIL: command failed " + str(exc), file=sys.stderr)
+        sys.exit(1)
