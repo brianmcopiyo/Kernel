@@ -33,7 +33,7 @@ make CC=gcc LD=ld clean all
 make run
 ```
 
-This starts QEMU with `-M q35`, boots the ISO, and connects COM1 to the terminal. The framebuffer console mirrors serial output and accepts PS/2 keyboard input.
+This starts QEMU with `-M q35`, boots the ISO, and connects COM1 to the terminal. The framebuffer console mirrors serial output and accepts PS/2 keyboard input. Shift produces uppercase letters and symbols, including `&` for conditional command chains.
 
 To expose a SATA disk to the AHCI controller, attach a raw image as an IDE/SATA drive, for example:
 
