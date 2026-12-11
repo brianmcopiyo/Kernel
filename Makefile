@@ -28,6 +28,8 @@ SRCS := \
 	core/memory/map.c \
 	core/memory/cmd.c \
 	core/gpu.c \
+	core/gpu/surface.c \
+	core/gpu/cmd.c \
 	drivers/net/e1000.c \
 	net/net.c \
 	drivers/serial/uart16550.c \
