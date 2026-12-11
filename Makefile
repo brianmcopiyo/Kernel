@@ -18,6 +18,8 @@ WIDTH_NEUTRAL_SRCS := \
 
 ARCH_X86_64_SRCS := \
 	arch/x86_64/gdt.c \
+	arch/x86_64/tss.c \
+	arch/x86_64/exception.c \
 	arch/x86_64/idt.c \
 	arch/x86_64/pic.c \
 	arch/x86_64/pit.c
