@@ -264,6 +264,16 @@ def main():
         expect_contains(out, "dispatch cpu", "cpu dispatch auto")
         expect_contains(out, "uid", "cpu dispatch auto")
 
+        for step in range(8):
+            target = "1" if step % 2 == 0 else "auto"
+            out = run_command(monitor, "cpu dispatch " + target + " whoami", pause=1.6)
+            expect_contains(out, "dispatch cpu", "cpu dispatch stress")
+            expect_contains(out, "completed cpu", "cpu dispatch stress")
+            expect_contains(out, "root", "cpu dispatch stress")
+        out = run_command(monitor, "smp stats")
+        expect_contains(out, "done", "smp stats after stress")
+        expect_contains(out, "queue", "smp stats after stress")
+
         out = run_command(monitor, "smp stats")
         expect_contains(out, "cpu", "smp stats")
         expect_contains(out, "done", "smp stats")
@@ -294,6 +304,24 @@ def main():
         expect_contains(out, "freed", "mem free")
         out = run_command(monitor, "mem free dma 32")
         expect_contains(out, "freed", "mem free dma")
+        for step in range(6):
+            size = str(16 + step * 8)
+            out = run_command(monitor, "mem alloc normal " + size)
+            expect_contains(out, "allocated", "mem alloc churn")
+            expect_contains(out, "addr", "mem alloc churn")
+        out = run_command(monitor, "mem info")
+        expect_contains(out, "extents", "mem info after churn")
+        for step in range(6):
+            size = str(16 + step * 8)
+            out = run_command(monitor, "mem free normal " + size)
+            expect_contains(out, "freed", "mem free churn")
+        out = run_command(monitor, "mem alloc normal 16")
+        expect_contains(out, "allocated", "mem alloc after coalesce")
+        out = run_command(monitor, "mem free normal 16")
+        expect_contains(out, "freed", "mem free after coalesce")
+        out = run_command(monitor, "mem pools")
+        expect_contains(out, "cached", "mem pools after coalesce")
+        expect_contains(out, "fragments", "mem pools after coalesce")
         out = run_command(monitor, "mem free high 16")
         expect_contains(out, "error", "mem free unmatched")
         out = run_command(monitor, "mem alloc high 16")
@@ -320,6 +348,15 @@ def main():
         out = run_command(monitor, "gpu select 0")
         expect_contains(out, "gpu", "gpu select 0")
         expect_contains(out, "rows", "gpu select 0")
+        for step in range(4):
+            out = run_command(monitor, "gpu test 1")
+            expect_contains(out, "rendered gpu", "gpu test stress")
+            out = run_command(monitor, "gpu select 1")
+            expect_contains(out, "cols", "gpu select stress")
+            out = run_command(monitor, "gpu select 0")
+            expect_contains(out, "rows", "gpu select restore")
+            out = run_command(monitor, "gpu info")
+            expect_contains(out, "active", "gpu info stress")
 
         out = run_command(monitor, "whoami")
         expect_contains(out, "root", "whoami")
@@ -338,6 +375,48 @@ def main():
         expect_contains(out, "denied", "user add privilege")
         out = run_command(monitor, "su root")
         expect_contains(out, "root", "su root")
+        out = run_command(monitor, "store")
+        out = run_command(monitor, "su alice")
+        expect_contains(out, "alice", "store session su")
+        out = run_command(monitor, "whoami")
+        expect_contains(out, "alice", "store session whoami")
+        out = run_command(monitor, "exit")
+        out = run_command(monitor, "whoami")
+        expect_contains(out, "alice", "user preserved after store exit")
+        out = run_command(monitor, "id")
+        expect_contains(out, "alice", "id after store exit")
+        out = run_command(monitor, "user add bob")
+        expect_contains(out, "denied", "user add after store exit")
+        out = run_command(monitor, "su root")
+        expect_contains(out, "root", "su root after session")
+        out = run_command(monitor, "store install system", pause=1.2)
+        if "Installed" in out and "system" in out and "built in" not in out and "error" not in out.lower() and "reject" not in out.lower():
+            raise Failure("install system was not rejected\n" + out[-400:])
+        out = run_command(monitor, "store uninstall system")
+        if "uninstalled" in out.lower() and "cannot" not in out.lower():
+            raise Failure("uninstall system was not rejected\n" + out[-400:])
+        out = run_command(monitor, "exit")
+        out = run_command(monitor, "whoami")
+        expect_contains(out, "root", "user preserved after install checks")
+        out = run_command(monitor, "store")
+        out = run_command(monitor, "su alice")
+        expect_contains(out, "alice", "store session su before quit")
+        out = run_command(monitor, "quit")
+        out = run_command(monitor, "whoami")
+        expect_contains(out, "alice", "user preserved after store quit")
+        out = run_command(monitor, "cat /etc/users.db")
+        if "root:0:admin" in out and "denied" not in out.lower() and "Permission" not in out and "rejected" not in out.lower() and "error" not in out.lower():
+            raise Failure("standard user read of users.db was not denied\n" + out[-400:])
+        out = run_command(monitor, "chmod rw /apps/clock")
+        expect_contains(out, "denied", "standard user apps mode change")
+        out = run_command(monitor, "chown alice /apps/clock")
+        expect_contains(out, "denied", "standard user chown")
+        out = run_command(monitor, "su user")
+        expect_contains(out, "user", "su user")
+        out = run_command(monitor, "id")
+        expect_contains(out, "1000", "standard user id")
+        out = run_command(monitor, "su root")
+        expect_contains(out, "root", "su root after privilege checks")
 
         out = run_command(monitor, "cat /etc/users.db")
         expect_contains(out, "root:0:admin", "users.db")
@@ -421,14 +500,25 @@ def main():
         users = read_rfs1_file("users.db")
         if b"root:0:admin" not in users or b"alice:" not in users:
             raise Failure("users.db persistence is incomplete")
+        if b"#checksum " not in users:
+            raise Failure("users.db checksum trailer is missing")
+        perms = read_rfs1_file("perms.db")
+        if b"#checksum " not in perms:
+            raise Failure("perms.db checksum trailer is missing")
         registry = read_rfs1_file("registry.db")
         if b"clock|" not in registry:
             raise Failure("apps registry persistence is incomplete")
+        if b"#checksum " not in registry:
+            raise Failure("apps registry checksum trailer is missing")
         packages = read_rfs1_file("packages.db")
         if b"clock" not in packages:
             raise Failure("packages.db persistence is incomplete")
+        if b"#checksum " not in packages:
+            raise Failure("packages.db checksum trailer is missing")
         pending = read_rfs1_file("system.next")
         staged = read_rfs1_file("kernel.elf")
+        if b"checksum " not in pending:
+            raise Failure("pending update does not record a staged checksum")
         if b"/store/staging/kernel.elf" not in pending:
             raise Failure("pending update does not record the staging path")
         if b"/boot/kernel.elf" not in pending or b"boot():/boot/kernel.elf" not in pending:
@@ -497,6 +587,16 @@ def main():
             raise Failure("packages.db lost clock after reboot")
         if b"/store/staging/kernel.elf" not in read_rfs1_file("system.next"):
             raise Failure("system.next lost staging path after reboot")
+        if b"#checksum " not in read_rfs1_file("users.db"):
+            raise Failure("users.db lost checksum after reboot")
+        if b"#checksum " not in read_rfs1_file("perms.db"):
+            raise Failure("perms.db lost checksum after reboot")
+        if b"#checksum " not in read_rfs1_file("packages.db"):
+            raise Failure("packages.db lost checksum after reboot")
+        if b"#checksum " not in read_rfs1_file("registry.db"):
+            raise Failure("apps registry lost checksum after reboot")
+        if b"checksum " not in read_rfs1_file("system.next"):
+            raise Failure("system.next lost checksum after reboot")
         if not read_rfs1_file("kernel.elf").startswith(b"\x7fELF"):
             raise Failure("staged kernel.elf lost ELF header after reboot")
         if PLACED.read_bytes() != KERNEL.read_bytes():
@@ -521,7 +621,7 @@ def main():
             print(read_serial()[-2000:])
         return 1
     print("PASS")
-    print("SMP, memory, GPU, auth, permission, store, registry, RFS1, color, redirect, staging, and reboot checks succeeded")
+    print("SMP, memory, GPU, auth, permission, store, registry, RFS1, color, redirect, staging, stress, and reboot checks succeeded")
     return 0
 
 
