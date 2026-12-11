@@ -433,7 +433,7 @@ The stack supports Ethernet frames, ARP resolution with an 8-entry cache, IPv4, 
 
 The store downloads packages from an HTTP catalog server. By default it contacts `10.0.2.2` on port `8080`. `STORE_HOST` and `STORE_PORT` change that destination.
 
-Launch the interactive store app with `store` or `app store`. The session uses the prompt `store> `. Inside that session, `list`, `check`, `install <app>`, `update [app]`, `remove <app>`, `apply`, `policy`, `acl`, `policy unsigned|restrict|signed on|off`, and `exec <app> <read|write|append|stat|rm> <path> [data]` run directly. `exit` or `quit` returns to the main `> ` prompt. From the main prompt, `store <subcommand>` still runs the same operations.
+Launch the interactive store app with `store` or `app store`. The session uses the prompt `store> `. Inside that session, `list`, `check`, `install <app>`, `update [app]`, `uninstall <app>`, `apply`, `policy`, `acl`, `policy unsigned|restrict|signed on|off`, and `exec <app> <read|write|append|stat|rm> <path> [data]` run directly. `exit` or `quit` returns to the main `> ` prompt. From the main prompt, `store <subcommand>` still runs the same operations.
 
 Store status and policy labels are amber. Package names, versions, paths, and data are green. Captured pipeline and redirection output stays free of ANSI escape sequences.
 
@@ -466,7 +466,7 @@ Signed packages carry an FNV-style signature over the name, version, and payload
 | `store update system` | Stages a higher signed system ELF for the next reboot |
 | `store apply` | Places the staged system ELF at `/boot/kernel.elf` for the Limine boot path |
 | `store update` | Updates every installed package and stages a higher system version when one is offered |
-| `store remove <app>` | Deletes the package file and updates the registry |
+| `store uninstall <app>` | Deletes the package file and updates the registry |
 | `store unsigned` | Reports whether unsigned packages are allowed |
 | `store unsigned on` | Allows unsigned packages |
 | `store unsigned off` | Blocks unsigned packages |
@@ -502,7 +502,7 @@ Install and update inspect the manifest `path=`, `files=`, archive entries, and 
 
 `store exec` operations are `read`, `write`, `append`, `stat`, `rm`, `truncate`, `remove`, `rename`, `copy`, `mkdir`, and `rmdir`. `stat` uses the protected-path read policy, and `rm` uses the protected-path write policy.
 
-Package removal applies the same normalized checks before deleting files the package owns. A protected path is removed only when the package is allowed to modify it. Unauthorized protected files stay in place, and the package record is still removed.
+Package uninstall applies the same normalized checks before deleting files the package owns. A protected path is removed only when the package is allowed to modify it. Unauthorized protected files stay in place, and the package record is still removed.
 
 Shell commands typed by the console operator can still manage protected files.
 
@@ -514,7 +514,7 @@ Shell commands typed by the console operator can still manage protected files.
 
 The staged ELF is also written to `/boot/kernel.elf` on RFS1. Before rebooting, place that file on the Limine boot medium at `boot():/boot/kernel.elf`, which is the path Limine loads. `store apply` repeats that placement from the staged ELF and reports both the RFS1 boot path and the Limine destination.
 
-`store update` also stages a higher system version and then updates installed packages. `store install system` is rejected because the system package is built in. `store remove system` is rejected so the core system cannot be uninstalled.
+`store update` also stages a higher system version and then updates installed packages. `store install system` is rejected because the system package is built in. `store uninstall system` is rejected so the core system cannot be uninstalled.
 
 After staging, `store list` shows `pending=<version>` for `system`, and `store check` prints the pending version, staging path, and `/boot/kernel.elf`.
 
@@ -604,7 +604,7 @@ Commands are grouped by purpose. The `help` command prints the full command list
 | `store update [app]` | Update one package, including `store`, stage `system` when requested, or update installed packages and stage a higher system version when no name is given |
 | `exit` / `quit` | Leave the interactive store session and return to the main prompt |
 | `store apply` | Place the staged system ELF at `/boot/kernel.elf` before copying it to `boot():/boot/kernel.elf` |
-| `store remove <app>` | Remove an installed package, except the built-in `system` package |
+| `store uninstall <app>` | Uninstall an installed package, except the built-in `system` package |
 | `store unsigned [on\|off]` | Show or change whether unsigned packages may be installed |
 | `store policy [unsigned\|restrict\|signed] [on\|off]` | Show or change unsigned install policy, unsigned path restriction, and signed protected-path access |
 | `store acl` | Show the store path policy and protected paths |
@@ -752,7 +752,7 @@ list
 check
 policy
 exit
-store remove hello
+store uninstall hello
 ```
 
 ---
