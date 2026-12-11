@@ -47,7 +47,7 @@ The kernel scans PCI, initializes the AHCI controller at class `1/6`, registers 
 
 AHCI DMA reads and writes 512-byte sectors. Registered disks appear as `sd*` devices. `disks` lists active AHCI ports and registered block devices. `readtest` reads sector 0 of the first block device and prints its first 16 bytes in hexadecimal.
 
-The filesystem uses magic `RFS1` (`0x52465331`). The superblock occupies LBA 1 and holds up to 32 entries. Each entry is a file or a directory and records its parent directory. The root directory is the starting working directory. File data starts at LBA 8. Names are at most 31 characters, and paths may be absolute or relative, including `.` and `..`. `mkdir` creates an empty folder under the resolved parent. `rmdir` removes an empty directory that is not the current working directory. `cd` changes the current directory, and `pwd` prints its path. `ls` lists the current directory and marks folders with a trailing slash. Append rebuilds a file with its previous contents plus the new bytes and reallocates sectors when needed. An appended file cannot exceed 4096 bytes. Truncation keeps the leading bytes of a file, or extends it with zero bytes, then rewrites the file and persists the superblock. A truncated file cannot exceed 4096 bytes. Directory changes and folder updates persist through the superblock. Rename updates an entry name, and a move also updates the parent directory. If the destination path names an existing directory, the entry is placed inside that directory under its current name. A destination name that already exists in the target directory is rejected. A directory cannot be moved into itself or into one of its descendants. These updates persist through the superblock.
+The filesystem uses magic `RFS1` (`0x52465331`). The superblock occupies LBA 1 and holds up to 32 entries. Each entry is a file or a directory and records its parent directory. The root directory is the starting working directory. File data starts at LBA 8. Names are at most 31 characters, and paths may be absolute or relative, including `.` and `..`. `mkdir` creates an empty folder under the resolved parent. `rmdir` removes an empty directory that is not the current working directory. `cd` changes the current directory, and `pwd` prints its path. `ls` lists the current directory and marks folders with a trailing slash. `mv` renames an entry or moves it into another directory. Append rebuilds a file with its previous contents plus the new bytes and reallocates sectors when needed. An appended file cannot exceed 4096 bytes. Truncation keeps the leading bytes of a file, or extends it with zero bytes, then rewrites the file and persists the superblock. A truncated file cannot exceed 4096 bytes. Directory changes and folder updates persist through the superblock. Rename updates an entry name, and a move also updates the parent directory. If the destination path names an existing directory, the entry is placed inside that directory under its current name. A destination name that already exists in the target directory is rejected. A directory cannot be moved into itself or into one of its descendants. These updates persist through the superblock.
 
 Example session:
 
@@ -64,7 +64,10 @@ write note.txt saved
 ls
 cd ..
 cat docs/note.txt
-rm docs/note.txt
+mv docs/note.txt docs/readme.txt
+mv docs/readme.txt docs
+cat docs/readme.txt
+rm docs/readme.txt
 rmdir docs
 ls
 rm hello.txt
@@ -88,6 +91,7 @@ rm hello.txt
 | `append <filename> <text>` | Append text to a file, creating it if needed |
 | `truncate <filename> <size>` | Set a file size, keeping leading bytes or extending with zeros |
 | `rm <filename>` | Delete a file |
+| `mv <old> <new>` | Rename or move a file or directory |
 | `mkdir <path>` | Create a directory |
 | `rmdir <path>` | Remove an empty directory |
 | `cd <path>` | Change the current directory |
