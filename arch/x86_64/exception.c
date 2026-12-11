@@ -8,7 +8,7 @@ static volatile int probe_active = 0;
 static volatile int probe_failed = 0;
 static volatile uint64_t probe_resume_rip = 0;
 
-int exception_has_error_code(uint8_t vector) {
+int __attribute__((no_caller_saved_registers)) exception_has_error_code(uint8_t vector) {
     switch (vector) {
     case EXC_DF:
     case EXC_TS:
@@ -24,7 +24,7 @@ int exception_has_error_code(uint8_t vector) {
     }
 }
 
-const char *exception_vector_name(uint8_t vector) {
+const char *__attribute__((no_caller_saved_registers)) exception_vector_name(uint8_t vector) {
     switch (vector) {
     case EXC_DE:
         return "#DE";
@@ -79,7 +79,7 @@ const struct exception_record *exception_last_page_fault(void) {
     return &last_page_fault;
 }
 
-static void exception_store(uint8_t vector, struct interrupt_frame *frame, uint64_t error_code) {
+static void __attribute__((no_caller_saved_registers)) exception_store(uint8_t vector, struct interrupt_frame *frame, uint64_t error_code) {
     last_exception.vector = vector;
     last_exception.has_error = (uint8_t)exception_has_error_code(vector);
     last_exception.error_code = error_code;
@@ -99,7 +99,7 @@ static void exception_store(uint8_t vector, struct interrupt_frame *frame, uint6
     last_exception.count += 1U;
 }
 
-static void exception_store_page_fault(struct interrupt_frame *frame, uint64_t error_code, uint64_t cr2) {
+static void __attribute__((no_caller_saved_registers)) exception_store_page_fault(struct interrupt_frame *frame, uint64_t error_code, uint64_t cr2) {
     exception_store(EXC_PF, frame, error_code);
     last_exception.cr2 = cr2;
     last_exception.pf_present = (error_code & PF_PRESENT) ? 1U : 0U;
@@ -111,7 +111,7 @@ static void exception_store_page_fault(struct interrupt_frame *frame, uint64_t e
     last_page_fault = last_exception;
 }
 
-static void exception_report(uint8_t vector, uint64_t error_code, uint64_t cr2) {
+static void __attribute__((no_caller_saved_registers)) exception_report(uint8_t vector, uint64_t error_code, uint64_t cr2) {
     uart16550_puts(COM1_BASE_PORT, "Exception ");
     uart16550_puts(COM1_BASE_PORT, exception_vector_name(vector));
     uart16550_puts(COM1_BASE_PORT, " err=");
@@ -148,7 +148,7 @@ static void exception_report(uint8_t vector, uint64_t error_code, uint64_t cr2) 
     uart16550_puts(COM1_BASE_PORT, "\n");
 }
 
-void exception_dispatch(uint8_t vector, struct interrupt_frame *frame, uint64_t error_code) {
+void __attribute__((no_caller_saved_registers)) exception_dispatch(uint8_t vector, struct interrupt_frame *frame, uint64_t error_code) {
     uint64_t cr2 = 0;
     if (vector == EXC_PF) {
         cr2 = cpu_read_cr2();

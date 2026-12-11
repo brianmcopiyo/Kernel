@@ -52,11 +52,11 @@ struct exception_record {
     uint32_t recovered;
 };
 
-void exception_dispatch(uint8_t vector, struct interrupt_frame *frame, uint64_t error_code);
+void __attribute__((no_caller_saved_registers)) exception_dispatch(uint8_t vector, struct interrupt_frame *frame, uint64_t error_code);
 const struct exception_record *exception_last(void);
 const struct exception_record *exception_last_page_fault(void);
-const char *exception_vector_name(uint8_t vector);
+const char *__attribute__((no_caller_saved_registers)) exception_vector_name(uint8_t vector);
 int exception_probe_read8(uint64_t address, uint8_t *out);
-int exception_has_error_code(uint8_t vector);
+int __attribute__((no_caller_saved_registers)) exception_has_error_code(uint8_t vector);
 
 #endif
