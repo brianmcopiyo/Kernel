@@ -41,6 +41,8 @@ static char last_error[80];
 static char http_body[STORE_HTTP_MAX];
 
 int store_system_pending(unsigned int *out_version, char *out_path, size_t path_cap);
+static void load_allow(const char *name, char *out, size_t cap);
+static int find_installed(const char *name);
 
 static void set_error(const char *text) {
     size_t i = 0;
@@ -1212,10 +1214,29 @@ int store_install(const char *name, unsigned int *out_version, int *out_signed) 
     return 0;
 }
 
+static int remove_path_allowed(const char *path) {
+    if (path == 0 || path[0] == '\0') {
+        return 0;
+    }
+    if (!vfs_path_protected(path)) {
+        return 1;
+    }
+    return vfs_path_allowed(path, VFS_OP_WRITE);
+}
+
 static void remove_owned_files(const char *name) {
     char path[40];
     char buf[STORE_PAYLOAD_MAX];
     size_t len = 0;
+    int idx = find_installed(name);
+    char allow[96];
+    load_allow(name, allow, sizeof(allow));
+    if (idx >= 0) {
+        vfs_set_app_policy(installed_table[idx].signed_package, allow);
+    } else {
+        vfs_set_app_policy(0, "");
+    }
+    vfs_set_restricted(1);
     sidecar_path(name, ".idx", path, sizeof(path));
     if (vfs_read_file(path, buf, sizeof(buf) - 1U, &len) == 0) {
         buf[len] = '\0';
@@ -1239,20 +1260,23 @@ static void remove_owned_files(const char *name) {
             }
         }
         for (size_t k = 0; k < count; k++) {
-            if (!vfs_path_protected(items[k])) {
-                if (vfs_delete_file(items[k]) != 0) {
-                    (void)vfs_rmdir(items[k], 0);
-                }
-            } else {
-                (void)vfs_delete_file(items[k]);
+            if (!remove_path_allowed(items[k])) {
+                continue;
+            }
+            if (vfs_delete_file(items[k]) != 0) {
+                (void)vfs_rmdir(items[k], 0);
             }
         }
     }
     sidecar_path(name, ".dst", path, sizeof(path));
     if (vfs_read_file(path, buf, sizeof(buf) - 1U, &len) == 0) {
         buf[len] = '\0';
-        (void)vfs_delete_file(buf);
+        if (remove_path_allowed(buf)) {
+            (void)vfs_delete_file(buf);
+        }
     }
+    vfs_set_restricted(0);
+    vfs_set_app_policy(0, "");
     package_path(name, path, sizeof(path));
     (void)vfs_delete_file(path);
     drop_sidecars(name);
@@ -1463,6 +1487,36 @@ static int deny_if_blocked(const char *path, int op) {
     return 0;
 }
 
+static void append_out(char *out, size_t cap, size_t *pos, const char *text) {
+    if (out == 0 || cap == 0 || pos == 0 || text == 0) {
+        return;
+    }
+    size_t i = 0;
+    while (text[i] != '\0' && *pos + 1U < cap) {
+        out[(*pos)++] = text[i++];
+    }
+    out[*pos] = '\0';
+}
+
+static void append_out_uint(char *out, size_t cap, size_t *pos, unsigned int value) {
+    char digits[12];
+    size_t n = 0;
+    if (value == 0) {
+        append_out(out, cap, pos, "0");
+        return;
+    }
+    while (value > 0 && n < sizeof(digits)) {
+        digits[n++] = (char)('0' + (value % 10U));
+        value /= 10U;
+    }
+    while (n > 0) {
+        char one[2];
+        one[0] = digits[--n];
+        one[1] = '\0';
+        append_out(out, cap, pos, one);
+    }
+}
+
 int store_app_command(const char *args, char *out, size_t cap, size_t *out_len) {
     last_error[0] = '\0';
     if (out_len != 0) {
@@ -1476,7 +1530,7 @@ int store_app_command(const char *args, char *out, size_t cap, size_t *out_len) 
     rest = next_word(rest, op, sizeof(op));
     rest = next_word(rest, first, sizeof(first));
     if (app[0] == '\0' || op[0] == '\0' || first[0] == '\0') {
-        set_error("Usage: store exec <app> <op> <path>");
+        set_error("Usage: store exec <app> <read|write|append|stat|rm> <path>");
         return -1;
     }
     if (begin_app(app) != 0) {
@@ -1521,9 +1575,31 @@ int store_app_command(const char *args, char *out, size_t cap, size_t *out_len) 
                 set_error("App file operation failed.");
             }
         }
-    } else if (text_equal(op, "remove")) {
+    } else if (text_equal(op, "remove") || text_equal(op, "rm")) {
         if (deny_if_blocked(first, VFS_OP_WRITE) == 0) {
             if (vfs_delete_file(first) == 0) {
+                rc = 0;
+            } else {
+                set_error("App file operation failed.");
+            }
+        }
+    } else if (text_equal(op, "stat")) {
+        if (deny_if_blocked(first, VFS_OP_READ) == 0) {
+            struct vfs_file_info info;
+            if (vfs_stat(first, &info) == 0) {
+                size_t pos = 0;
+                if (out != 0 && cap > 0) {
+                    out[0] = '\0';
+                    append_out(out, cap, &pos, "name=");
+                    append_out(out, cap, &pos, info.name);
+                    append_out(out, cap, &pos, " type=");
+                    append_out(out, cap, &pos, info.type == VFS_TYPE_DIR ? "dir" : "file");
+                    append_out(out, cap, &pos, " size=");
+                    append_out_uint(out, cap, &pos, info.size);
+                }
+                if (out_len != 0) {
+                    *out_len = pos;
+                }
                 rc = 0;
             } else {
                 set_error("App file operation failed.");
