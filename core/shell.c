@@ -5,6 +5,8 @@
 #include "../drivers/pci/pci.h"
 #include "../drivers/storage/ahci.h"
 #include "../fs/vfs.h"
+#include "../net/net.h"
+#include "store.h"
 #include "../mm/pmm.h"
 
 #define SHELL_LINE_MAX 128U
@@ -144,6 +146,8 @@ static const char *const shell_command_names[] = {
     "wc",
     "sort",
     "uniq",
+    "net",
+    "store",
     "clear"
 };
 
@@ -2519,6 +2523,170 @@ static void resolve_alias_stage(const char *stage, char *out_cmd, size_t cap) {
     out_cmd[pos] = '\0';
 }
 
+static int run_net(void) {
+    if (!net_ready()) {
+        shell_emit_flag_puts("Network unavailable.\n");
+        return -1;
+    }
+    uint8_t mac[6];
+    uint8_t ip[4];
+    net_get_mac(mac);
+    net_get_ip(ip);
+    shell_emit_flag_puts("mac=");
+    static const char hex[] = "0123456789ABCDEF";
+    for (int i = 0; i < 6; i++) {
+        shell_emit_putc(hex[(mac[i] >> 4) & 0x0F]);
+        shell_emit_putc(hex[mac[i] & 0x0F]);
+        if (i + 1 < 6) {
+            shell_emit_flag_putc(':');
+        }
+    }
+    shell_emit_flag_puts(" ip=");
+    for (int i = 0; i < 4; i++) {
+        shell_emit_put_dec(ip[i]);
+        if (i + 1 < 4) {
+            shell_emit_flag_putc('.');
+        }
+    }
+    shell_emit_puts("\n");
+    uint8_t gateway[4] = {10, 0, 2, 2};
+    if (net_ping(gateway) == 0) {
+        shell_emit_flag_puts("ping=");
+        shell_emit_puts("ok");
+        shell_emit_puts("\n");
+    } else {
+        shell_emit_flag_puts("ping=");
+        shell_emit_puts("fail");
+        shell_emit_puts("\n");
+        return -1;
+    }
+    const char probe[] = "store";
+    if (net_udp_send(gateway, 49152, 9, probe, sizeof(probe) - 1U) == 0) {
+        shell_emit_flag_puts("udp=");
+        shell_emit_puts("sent");
+        shell_emit_puts("\n");
+    }
+    return 0;
+}
+
+static void store_print_error(void) {
+    shell_emit_flag_puts("Store error: ");
+    shell_emit_puts(store_last_error());
+    shell_emit_puts("\n");
+}
+
+static int run_store(const char *arg) {
+    char op[24];
+    char name[32];
+    const char *rest = next_token(arg, op, sizeof(op));
+    (void)next_token(rest, name, sizeof(name));
+    if (op[0] == '\0') {
+        shell_emit_flag_puts("Usage: store list|install|update|remove|unsigned\n");
+        return -1;
+    }
+    if (str_equals(op, "list")) {
+        struct store_catalog_entry entries[STORE_CATALOG_MAX];
+        size_t count = 0;
+        if (store_list(entries, STORE_CATALOG_MAX, &count) != 0) {
+            store_print_error();
+            return -1;
+        }
+        shell_emit_flag_puts("Catalog: ");
+        shell_emit_put_dec(count);
+        shell_emit_puts("\n");
+        for (size_t i = 0; i < count; i++) {
+            shell_emit_puts("  ");
+            shell_emit_puts(entries[i].name);
+            shell_emit_flag_puts(" version=");
+            shell_emit_put_dec(entries[i].version);
+            shell_emit_flag_puts(entries[i].signed_package ? " signed" : " unsigned");
+            shell_emit_flag_puts(" installed=");
+            shell_emit_put_dec((uint64_t)entries[i].installed);
+            if (entries[i].installed) {
+                shell_emit_flag_puts(" local=");
+                shell_emit_put_dec(entries[i].installed_version);
+            }
+            shell_emit_puts("\n");
+        }
+        return 0;
+    }
+    if (str_equals(op, "install")) {
+        if (name[0] == '\0') {
+            shell_emit_flag_puts("Usage: store install <app>\n");
+            return -1;
+        }
+        unsigned int version = 0;
+        int signed_package = 0;
+        if (store_install(name, &version, &signed_package) != 0) {
+            store_print_error();
+            return -1;
+        }
+        shell_emit_flag_puts("Installed ");
+        shell_emit_puts(name);
+        shell_emit_flag_puts(" version=");
+        shell_emit_put_dec(version);
+        shell_emit_flag_puts(signed_package ? " signed" : " unsigned");
+        shell_emit_puts("\n");
+        return 0;
+    }
+    if (str_equals(op, "update")) {
+        unsigned int version = 0;
+        int changed = 0;
+        if (store_update(name, &version, &changed) != 0) {
+            store_print_error();
+            return -1;
+        }
+        if (!changed) {
+            shell_emit_flag_puts("Already current");
+            if (name[0] != '\0') {
+                shell_emit_puts(" ");
+                shell_emit_puts(name);
+                shell_emit_flag_puts(" version=");
+                shell_emit_put_dec(version);
+            }
+            shell_emit_puts("\n");
+            return 0;
+        }
+        shell_emit_flag_puts("Updated ");
+        if (name[0] != '\0') {
+            shell_emit_puts(name);
+            shell_emit_flag_puts(" version=");
+            shell_emit_put_dec(version);
+        } else {
+            shell_emit_puts("packages");
+        }
+        shell_emit_puts("\n");
+        return 0;
+    }
+    if (str_equals(op, "remove")) {
+        if (name[0] == '\0') {
+            shell_emit_flag_puts("Usage: store remove <app>\n");
+            return -1;
+        }
+        if (store_remove(name) != 0) {
+            store_print_error();
+            return -1;
+        }
+        shell_emit_flag_puts("Removed ");
+        shell_emit_puts(name);
+        shell_emit_puts("\n");
+        return 0;
+    }
+    if (str_equals(op, "unsigned")) {
+        if (str_equals(name, "on")) {
+            store_set_unsigned_allowed(1);
+        } else if (str_equals(name, "off")) {
+            store_set_unsigned_allowed(0);
+        }
+        shell_emit_flag_puts("Unsigned packages: ");
+        shell_emit_puts(store_unsigned_allowed() ? "allowed" : "blocked");
+        shell_emit_puts("\n");
+        return 0;
+    }
+    shell_emit_flag_puts("Usage: store list|install|update|remove|unsigned\n");
+    return -1;
+}
+
 static int dispatch_single_command(const char *cmd);
 
 static int execute_single_command(const char *cmd) {
@@ -2549,7 +2717,7 @@ static int dispatch_single_command(const char *cmd) {
     if (str_equals(cmd, "help")) {
         shell_emit_flag_puts("Commands: ");
         shell_set_color_role(COLOR_COMMAND);
-        shell_emit_puts("help, uptime, ticks, meminfo, pci, disks, readtest, ls, find, repeat, history, set, env, alias, unalias, source, stat, cat, write, append, truncate, rm, cp, mv, compress, decompress, mkdir, rmdir, cd, pwd, df, grep, head, tail, wc, sort, uniq, clear");
+        shell_emit_puts("help, uptime, ticks, meminfo, pci, disks, readtest, ls, find, repeat, history, set, env, alias, unalias, source, stat, cat, write, append, truncate, rm, cp, mv, compress, decompress, mkdir, rmdir, cd, pwd, df, grep, head, tail, wc, sort, uniq, net, store, clear");
         shell_set_color_role(COLOR_DATA);
         shell_emit_puts("\n");
         return 0;
@@ -2674,6 +2842,12 @@ static int dispatch_single_command(const char *cmd) {
     }
     if (str_equals(cmd, "uniq") || str_starts_with(cmd, "uniq ")) {
         return run_uniq(str_equals(cmd, "uniq") ? "" : (cmd + 4));
+    }
+    if (str_equals(cmd, "net")) {
+        return run_net();
+    }
+    if (str_equals(cmd, "store") || str_starts_with(cmd, "store ")) {
+        return run_store(str_equals(cmd, "store") ? "" : (cmd + 5));
     }
     if (str_equals(cmd, "clear")) {
         console_init(0xE6EDF3U, 0x141820U);

@@ -1,0 +1,96 @@
+#!/usr/bin/env python3
+import argparse
+import os
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+
+def store_signature(name, version, payload):
+    digest = 2166136261
+    def feed(data):
+        nonlocal digest
+        for byte in data:
+            digest ^= byte
+            digest = (digest * 16777619) & 0xFFFFFFFF
+    feed(b"store-key")
+    feed(name.encode())
+    feed(str(version).encode())
+    feed(payload if isinstance(payload, bytes) else payload.encode())
+    return f"{digest:08x}"
+
+
+PACKAGES = {
+    "hello": {"version": 1, "signed": 0, "payload": "Hello from the store\n"},
+    "clock": {"version": 1, "signed": 1, "payload": "clock app v1\n"},
+    "notes": {"version": 2, "signed": 1, "payload": "notes app v2\n"},
+}
+
+
+class AppHandler(BaseHTTPRequestHandler):
+    def log_message(self, fmt, *args):
+        return
+
+    def send_body(self, status, body):
+        data = body.encode() if isinstance(body, str) else body
+        self.send_response(status)
+        self.send_header("Content-Type", "text/plain")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        hello_version = PACKAGES["hello"]["version"]
+        hello_payload = PACKAGES["hello"]["payload"]
+        version_file = "/tmp/store-hello-version"
+        if os.path.exists(version_file):
+            with open(version_file, "r", encoding="utf-8") as handle:
+                text = handle.read().strip()
+            if text.isdigit():
+                hello_version = int(text)
+                if hello_version > 1:
+                    hello_payload = f"Hello from the store v{hello_version}\n"
+        if self.path == "/catalog":
+            lines = []
+            for name, info in PACKAGES.items():
+                version = hello_version if name == "hello" else info["version"]
+                lines.append(f"{name} {version} {info['signed']}")
+            self.send_body(200, "\n".join(lines) + "\n")
+            return
+        if self.path.startswith("/package/"):
+            name = self.path[len("/package/"):]
+            info = PACKAGES.get(name)
+            if info is None:
+                self.send_body(404, "missing\n")
+                return
+            payload = hello_payload if name == "hello" else info["payload"]
+            version = hello_version if name == "hello" else info["version"]
+            lines = [
+                f"name={name}",
+                f"version={version}",
+                f"signed={info['signed']}",
+            ]
+            if info["signed"]:
+                lines.append("signature=" + store_signature(name, version, payload))
+            else:
+                lines.append("signature=")
+            body = "\n".join(lines) + "\npayload:\n" + payload
+            self.send_body(200, body)
+            return
+        self.send_body(404, "missing\n")
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--host", default="0.0.0.0")
+    parser.add_argument("--port", type=int, default=8080)
+    parser.add_argument("--hello-version", type=int, default=1)
+    args = parser.parse_args()
+    PACKAGES["hello"]["version"] = args.hello_version
+    if args.hello_version > 1:
+        PACKAGES["hello"]["payload"] = f"Hello from the store v{args.hello_version}\n"
+    server = ThreadingHTTPServer((args.host, args.port), AppHandler)
+    server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()
