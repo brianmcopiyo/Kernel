@@ -33,6 +33,310 @@ static char current_dir_path[VFS_PATH_MAX] = "/";
 static uint8_t transfer_buffer[VFS_MAX_FILE_BYTES];
 static uint8_t compress_buffer[VFS_MAX_FILE_BYTES * 2U];
 static uint8_t decompress_buffer[VFS_MAX_FILE_BYTES];
+static int access_restricted = 0;
+static int app_signed = 0;
+static int unsigned_restrict = 1;
+static int signed_protect = 0;
+static char app_allow[96];
+
+static const char *const protected_paths[] = {
+    "/sys",
+    "/boot",
+    "/etc",
+    "/kernel",
+    "/aliases.cfg",
+    "/packages.db",
+    "/store",
+    "/store/registry.db"
+};
+
+static char path_lower(char c) {
+    if (c >= 'A' && c <= 'Z') {
+        return (char)(c + 32);
+    }
+    return c;
+}
+
+int vfs_normalize_path(const char *path, char *out, size_t cap) {
+    if (path == 0 || out == 0 || cap < 2U) {
+        return -1;
+    }
+
+    char joined[VFS_PATH_MAX * 2U];
+    size_t pos = 0;
+    if (path[0] != '/' && path[0] != '\\') {
+        const char *cwd = current_dir_path;
+        for (size_t i = 0; cwd[i] != '\0' && pos + 1U < sizeof(joined); i++) {
+            joined[pos++] = (cwd[i] == '\\') ? '/' : cwd[i];
+        }
+        if (pos == 0 || joined[pos - 1U] != '/') {
+            if (pos + 1U < sizeof(joined)) {
+                joined[pos++] = '/';
+            }
+        }
+    }
+    for (size_t i = 0; path[i] != '\0' && pos + 1U < sizeof(joined); i++) {
+        joined[pos++] = (path[i] == '\\') ? '/' : path[i];
+    }
+    joined[pos] = '\0';
+
+    char parts[16][VFS_NAME_MAX];
+    size_t depth = 0;
+    size_t i = 0;
+    while (joined[i] != '\0') {
+        while (joined[i] == '/') {
+            i++;
+        }
+        if (joined[i] == '\0') {
+            break;
+        }
+        char component[VFS_NAME_MAX];
+        size_t n = 0;
+        while (joined[i] != '\0' && joined[i] != '/') {
+            if (n + 1U < VFS_NAME_MAX) {
+                component[n++] = path_lower(joined[i]);
+            }
+            i++;
+        }
+        component[n] = '\0';
+        if (component[0] == '.' && component[1] == '\0') {
+            continue;
+        }
+        if (component[0] == '.' && component[1] == '.' && component[2] == '\0') {
+            if (depth > 0) {
+                depth--;
+            }
+            continue;
+        }
+        if (depth < 16U) {
+            size_t k = 0;
+            while (k + 1U < VFS_NAME_MAX && component[k] != '\0') {
+                parts[depth][k] = component[k];
+                k++;
+            }
+            parts[depth][k] = '\0';
+            depth++;
+        }
+    }
+
+    size_t out_pos = 0;
+    out[out_pos++] = '/';
+    for (size_t p = 0; p < depth; p++) {
+        if (p > 0 && out_pos + 1U < cap) {
+            out[out_pos++] = '/';
+        }
+        for (size_t k = 0; parts[p][k] != '\0' && out_pos + 1U < cap; k++) {
+            out[out_pos++] = parts[p][k];
+        }
+    }
+    out[out_pos] = '\0';
+    return 0;
+}
+
+static int path_equals_or_under(const char *path, const char *prefix) {
+    size_t n = 0;
+    while (prefix[n] != '\0') {
+        if (path[n] != prefix[n]) {
+            return 0;
+        }
+        n++;
+    }
+    return path[n] == '\0' || path[n] == '/';
+}
+
+int vfs_path_protected(const char *path) {
+    char normalized[VFS_PATH_MAX];
+    if (vfs_normalize_path(path, normalized, sizeof(normalized)) != 0) {
+        return 1;
+    }
+    size_t count = sizeof(protected_paths) / sizeof(protected_paths[0]);
+    for (size_t i = 0; i < count; i++) {
+        if (path_equals_or_under(normalized, protected_paths[i])) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+size_t vfs_protected_count(void) {
+    return sizeof(protected_paths) / sizeof(protected_paths[0]);
+}
+
+const char *vfs_protected_name(size_t index) {
+    if (index >= vfs_protected_count()) {
+        return "";
+    }
+    return protected_paths[index];
+}
+
+void vfs_set_restricted(int restricted) {
+    access_restricted = restricted ? 1 : 0;
+}
+
+int vfs_restricted(void) {
+    return access_restricted;
+}
+
+void vfs_set_app_policy(int signed_package, const char *allow_list) {
+    app_signed = signed_package ? 1 : 0;
+    size_t i = 0;
+    if (allow_list != 0) {
+        while (allow_list[i] != '\0' && i + 1U < sizeof(app_allow)) {
+            app_allow[i] = allow_list[i];
+            i++;
+        }
+    }
+    app_allow[i] = '\0';
+}
+
+void vfs_set_unsigned_restrict(int enforced) {
+    unsigned_restrict = enforced ? 1 : 0;
+}
+
+int vfs_unsigned_restrict(void) {
+    return unsigned_restrict;
+}
+
+void vfs_set_signed_protect(int allowed) {
+    signed_protect = allowed ? 1 : 0;
+}
+
+int vfs_signed_protect(void) {
+    return signed_protect;
+}
+
+static int allow_covers(const char *normalized) {
+    size_t i = 0;
+    while (app_allow[i] != '\0') {
+        while (app_allow[i] == ' ' || app_allow[i] == ',') {
+            i++;
+        }
+        if (app_allow[i] == '\0') {
+            break;
+        }
+        char item[VFS_PATH_MAX];
+        size_t n = 0;
+        while (app_allow[i] != '\0' && app_allow[i] != ',') {
+            if (n + 1U < sizeof(item)) {
+                item[n++] = app_allow[i];
+            }
+            i++;
+        }
+        while (n > 0 && item[n - 1U] == ' ') {
+            n--;
+        }
+        item[n] = '\0';
+        char allowed[VFS_PATH_MAX];
+        if (item[0] != '\0' && vfs_normalize_path(item, allowed, sizeof(allowed)) == 0) {
+            if (path_equals_or_under(normalized, allowed)) {
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
+int vfs_path_allowed(const char *path, int op) {
+    if (!vfs_path_protected(path)) {
+        return 1;
+    }
+    char normalized[VFS_PATH_MAX];
+    if (vfs_normalize_path(path, normalized, sizeof(normalized)) != 0) {
+        return 0;
+    }
+    if (app_signed) {
+        return signed_protect && allow_covers(normalized);
+    }
+    if (op == VFS_OP_READ && !unsigned_restrict) {
+        return 1;
+    }
+    return 0;
+}
+
+static int resolve_path_entry(const char *path, uint8_t required_type, size_t *out_idx);
+
+static int guard_path(const char *path, int op) {
+    if (!access_restricted) {
+        return 0;
+    }
+    if (path == 0 || path[0] == '\0') {
+        return -1;
+    }
+    return vfs_path_allowed(path, op) ? 0 : -1;
+}
+
+static void build_entry_path(size_t idx, char *out, size_t cap) {
+    const char *segments[VFS_MAX_ENTRIES];
+    size_t depth = 0;
+    size_t cur = idx;
+    size_t guard = 0;
+    while (cur < active_sb.entry_count && guard < VFS_MAX_ENTRIES) {
+        segments[depth++] = active_sb.entries[cur].name;
+        if (active_sb.entries[cur].parent_index == 0xFFU) {
+            break;
+        }
+        cur = active_sb.entries[cur].parent_index;
+        guard++;
+    }
+    size_t pos = 0;
+    if (cap == 0) {
+        return;
+    }
+    out[pos++] = '/';
+    for (size_t i = depth; i > 0; i--) {
+        const char *seg = segments[i - 1U];
+        for (size_t j = 0; seg[j] != '\0' && pos + 1U < cap; j++) {
+            out[pos++] = seg[j];
+        }
+        if (i > 1U && pos + 1U < cap) {
+            out[pos++] = '/';
+        }
+    }
+    if (pos < cap) {
+        out[pos] = '\0';
+    } else {
+        out[cap - 1U] = '\0';
+    }
+}
+
+static int guard_tree_write(const char *path) {
+    if (!access_restricted) {
+        return 0;
+    }
+    if (guard_path(path, VFS_OP_WRITE) != 0) {
+        return -1;
+    }
+    if (!mounted) {
+        return 0;
+    }
+    size_t idx = 0;
+    if (resolve_path_entry(path, VFS_TYPE_DIR, &idx) != 0 || idx >= active_sb.entry_count) {
+        return 0;
+    }
+    for (size_t i = 0; i < active_sb.entry_count; i++) {
+        size_t cur = i;
+        size_t guard = 0;
+        int inside = (i == idx) ? 1 : 0;
+        while (!inside && cur < active_sb.entry_count && guard < VFS_MAX_ENTRIES) {
+            if (active_sb.entries[cur].parent_index == 0xFFU) {
+                break;
+            }
+            cur = active_sb.entries[cur].parent_index;
+            if (cur == idx) {
+                inside = 1;
+            }
+            guard++;
+        }
+        if (inside) {
+            char child[VFS_PATH_MAX];
+            build_entry_path(i, child, sizeof(child));
+            if (vfs_path_protected(child) && !vfs_path_allowed(child, VFS_OP_WRITE)) {
+                return -1;
+            }
+        }
+    }
+    return 0;
+}
 
 static int str_eq(const char *a, const char *b) {
     while (*a != '\0' && *b != '\0') {
@@ -747,6 +1051,9 @@ int vfs_read_file(const char *name, void *buf, size_t max_len, size_t *out_read)
     if (!mounted || name == 0 || buf == 0 || max_len == 0) {
         return -1;
     }
+    if (guard_path(name, VFS_OP_READ) != 0) {
+        return -1;
+    }
 
     size_t idx = 0;
     if (resolve_path_entry(name, VFS_TYPE_FILE, &idx) != 0 || idx >= active_sb.entry_count) {
@@ -757,11 +1064,17 @@ int vfs_read_file(const char *name, void *buf, size_t max_len, size_t *out_read)
 }
 
 int vfs_write_file(const char *name, const void *buf, size_t len) {
+    if (guard_path(name, VFS_OP_WRITE) != 0) {
+        return -1;
+    }
     return write_file_bytes(name, buf, len, 0);
 }
 
 int vfs_append_file(const char *name, const void *buf, size_t len) {
     if (!mounted || name == 0 || *name == '\0' || (buf == 0 && len > 0)) {
+        return -1;
+    }
+    if (guard_path(name, VFS_OP_WRITE) != 0) {
         return -1;
     }
 
@@ -797,6 +1110,9 @@ int vfs_truncate_file(const char *name, size_t new_size) {
     if (!mounted || name == 0 || *name == '\0' || new_size > VFS_MAX_FILE_BYTES) {
         return -1;
     }
+    if (guard_path(name, VFS_OP_WRITE) != 0) {
+        return -1;
+    }
 
     size_t idx = 0;
     if (resolve_path_entry(name, VFS_TYPE_FILE, &idx) != 0 || idx >= active_sb.entry_count) {
@@ -826,6 +1142,9 @@ int vfs_delete_file(const char *name) {
     if (!mounted || name == 0 || *name == '\0') {
         return -1;
     }
+    if (guard_path(name, VFS_OP_WRITE) != 0) {
+        return -1;
+    }
 
     size_t found_idx = 0;
     if (resolve_path_entry(name, VFS_TYPE_FILE, &found_idx) != 0 || found_idx >= active_sb.entry_count) {
@@ -839,6 +1158,9 @@ int vfs_copy_file(const char *src_path, const char *dst_path) {
     if (!mounted || src_path == 0 || dst_path == 0 || *src_path == '\0' || *dst_path == '\0') {
         return -1;
     }
+    if (guard_path(src_path, VFS_OP_READ) != 0 || guard_path(dst_path, VFS_OP_WRITE) != 0) {
+        return -1;
+    }
 
     size_t src_idx = 0;
     if (resolve_path_entry(src_path, VFS_TYPE_FILE, &src_idx) != 0 || src_idx >= active_sb.entry_count) {
@@ -847,6 +1169,9 @@ int vfs_copy_file(const char *src_path, const char *dst_path) {
 
     char target_path[VFS_PATH_MAX];
     if (resolve_destination_path(src_path, dst_path, target_path, VFS_PATH_MAX) != 0) {
+        return -1;
+    }
+    if (guard_path(target_path, VFS_OP_WRITE) != 0) {
         return -1;
     }
 
@@ -868,6 +1193,9 @@ int vfs_copy_file(const char *src_path, const char *dst_path) {
 
 int vfs_rename_file(const char *old_path, const char *new_path) {
     if (!mounted || old_path == 0 || new_path == 0 || *old_path == '\0' || *new_path == '\0') {
+        return -1;
+    }
+    if (guard_tree_write(old_path) != 0 || guard_path(new_path, VFS_OP_WRITE) != 0) {
         return -1;
     }
 
@@ -999,6 +1327,9 @@ int vfs_mkdir(const char *name) {
     if (!mounted || name == 0 || *name == '\0') {
         return -1;
     }
+    if (guard_path(name, VFS_OP_WRITE) != 0) {
+        return -1;
+    }
 
     uint8_t parent_dir = 0xFFU;
     char leaf[VFS_NAME_MAX];
@@ -1029,6 +1360,13 @@ int vfs_mkdir(const char *name) {
 
 int vfs_rmdir(const char *name, int recursive) {
     if (!mounted || name == 0 || *name == '\0') {
+        return -1;
+    }
+    if (recursive) {
+        if (guard_tree_write(name) != 0) {
+            return -1;
+        }
+    } else if (guard_path(name, VFS_OP_WRITE) != 0) {
         return -1;
     }
 

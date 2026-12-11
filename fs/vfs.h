@@ -50,4 +50,20 @@ int vfs_chdir(const char *path);
 const char *vfs_getcwd(void);
 int vfs_get_usage(struct vfs_usage_info *out_usage);
 
+#define VFS_OP_READ  1
+#define VFS_OP_WRITE 2
+
+int vfs_normalize_path(const char *path, char *out, size_t cap);
+int vfs_path_protected(const char *path);
+size_t vfs_protected_count(void);
+const char *vfs_protected_name(size_t index);
+void vfs_set_restricted(int restricted);
+int vfs_restricted(void);
+void vfs_set_app_policy(int signed_package, const char *allow_list);
+void vfs_set_unsigned_restrict(int enforced);
+int vfs_unsigned_restrict(void);
+void vfs_set_signed_protect(int allowed);
+int vfs_signed_protect(void);
+int vfs_path_allowed(const char *path, int op);
+
 #endif
