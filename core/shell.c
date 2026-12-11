@@ -43,6 +43,22 @@ static size_t str_len(const char *s) {
     return n;
 }
 
+static int parse_size_dec(const char *s, size_t *out_val) {
+    if (s == 0 || *s == '\0' || out_val == 0) {
+        return -1;
+    }
+    size_t val = 0;
+    while (*s != '\0') {
+        if (*s < '0' || *s > '9') {
+            return -1;
+        }
+        val = (val * 10U) + (size_t)(*s - '0');
+        s++;
+    }
+    *out_val = val;
+    return 0;
+}
+
 static void print_prompt(void) {
     console_puts("> ");
 }
@@ -294,6 +310,53 @@ static void run_append(const char *arg) {
     console_puts("\n");
 }
 
+static void run_truncate(const char *arg) {
+    while (*arg == ' ') {
+        arg++;
+    }
+    if (*arg == '\0') {
+        console_puts("Usage: truncate <filename> <size>\n");
+        return;
+    }
+    if (!vfs_is_mounted()) {
+        console_puts("Filesystem not mounted.\n");
+        return;
+    }
+
+    char filename[VFS_NAME_MAX];
+    size_t fn_len = 0;
+    while (*arg != '\0' && *arg != ' ') {
+        if (fn_len + 1U < VFS_NAME_MAX) {
+            filename[fn_len++] = *arg;
+        }
+        arg++;
+    }
+    filename[fn_len] = '\0';
+
+    while (*arg == ' ') {
+        arg++;
+    }
+
+    size_t new_size = 0;
+    if (filename[0] == '\0' || parse_size_dec(arg, &new_size) != 0) {
+        console_puts("Usage: truncate <filename> <size>\n");
+        return;
+    }
+
+    if (vfs_truncate_file(filename, new_size) != 0) {
+        console_puts("Truncate failed: ");
+        console_puts(filename);
+        console_puts("\n");
+        return;
+    }
+
+    console_puts("Truncated ");
+    console_puts(filename);
+    console_puts(" to ");
+    console_put_dec(new_size);
+    console_puts("B\n");
+}
+
 static void run_rm(const char *arg) {
     while (*arg == ' ') {
         arg++;
@@ -325,7 +388,7 @@ static void execute_command(const char *cmd) {
     }
 
     if (str_equals(cmd, "help")) {
-        console_puts("Commands: help, uptime, ticks, meminfo, pci, disks, readtest, ls, stat, cat, write, append, rm, clear\n");
+        console_puts("Commands: help, uptime, ticks, meminfo, pci, disks, readtest, ls, stat, cat, write, append, truncate, rm, clear\n");
     } else if (str_equals(cmd, "uptime")) {
         uint64_t ticks = pit_get_ticks();
         uint32_t freq = pit_get_frequency();
@@ -358,6 +421,8 @@ static void execute_command(const char *cmd) {
         run_write(cmd + 5);
     } else if (str_starts_with(cmd, "append")) {
         run_append(cmd + 6);
+    } else if (str_starts_with(cmd, "truncate")) {
+        run_truncate(cmd + 8);
     } else if (str_starts_with(cmd, "rm")) {
         run_rm(cmd + 2);
     } else if (str_equals(cmd, "clear")) {
