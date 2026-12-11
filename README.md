@@ -38,7 +38,7 @@ The kernel is a small educational operating-system core. It runs as a 64-bit ELF
 | Filesystem | RFS1 volume with files, directories, copy, move, and compression |
 | Shell | Commands, history, aliases, scripts, pipes, redirection, and wildcards |
 | Network | Static IPv4 address, ARP, ICMP ping, UDP send, and HTTP GET |
-| Store | Catalog listing, install, update, removal, and path protection for packages |
+| Store | Catalog listing, install, update, removal, path protection, and staged system updates |
 
 ### 1.2 Source layout
 
@@ -442,15 +442,20 @@ The sample server in `tools/app_server.py` publishes:
 | `hello` | 1 by default, or `--hello-version` | Unsigned |
 | `clock` | 1 | Signed |
 | `notes` | 2 | Signed |
+| `system` | 1 by default, or `/tmp/store-system-version` | Signed |
 
-Signed packages carry an FNV-style signature over the name, version, and payload. Unsigned packages install while unsigned installs are allowed, which is the default.
+The running system is a built-in package named `system`. Its current version is compiled as `1`. `store list` always shows that entry as installed, with the compiled version as the local version. When the catalog offers a higher system version, the listing also shows the available version.
+
+Signed packages carry an FNV-style signature over the name, version, and payload. Unsigned packages install while unsigned installs are allowed, which is the default. System updates always require a signed package and a valid signature.
 
 | Command | Behavior |
 | --- | --- |
-| `store list` | Fetches `/catalog` and prints name, version, signature state, and local install state |
+| `store list` | Fetches `/catalog` and prints name, version, signature state, and local install state, including the built-in `system` package |
+| `store check` | Reports whether `system` is current or a higher version is available, and lists installed packages with newer catalog versions |
 | `store install <app>` | Downloads `/package/<app>` and installs it when it is not already present |
 | `store update <app>` | Replaces an installed package when the catalog version is newer |
-| `store update` | Updates every installed package |
+| `store update system` | Stages a higher signed system package for the next reboot |
+| `store update` | Updates every installed package and stages a higher system version when one is offered |
 | `store remove <app>` | Deletes the package file and updates the registry |
 | `store unsigned` | Reports whether unsigned packages are allowed |
 | `store unsigned on` | Allows unsigned packages |
@@ -488,6 +493,16 @@ Install and update inspect the manifest `path=`, `files=`, archive entries, and 
 `store exec` operations are `read`, `write`, `append`, `truncate`, `remove`, `rename`, `copy`, `mkdir`, and `rmdir`.
 
 Shell commands typed by the console operator can still manage protected files.
+
+### 8.2 System updates
+
+`store check` compares the compiled system version with the catalog version. It reports `status=current` when no higher version is offered, and `status=available` when the server version is higher. Installed packages with a newer catalog version are listed the same way.
+
+`store update system` downloads `/package/system`, verifies the signature, and stages the payload at `/store/staging/system.pkg` when the offered version is higher than the running version. Pending reboot state is recorded in `/store/system.next`. The live kernel image and memory stay unchanged while the update is staged.
+
+`store update` also stages a higher system version and then updates installed packages. `store install system` is rejected because the system package is built in. `store remove system` is rejected so the core system cannot be uninstalled.
+
+After staging, `store list` shows `pending=<version>` for `system`, and `store check` prints the pending version and staging path.
 
 ---
 
@@ -567,10 +582,11 @@ Commands are grouped by purpose. The `help` command prints the full command list
 
 | Command | Description |
 | --- | --- |
-| `store list` | List catalog packages and local install state |
+| `store list` | List catalog packages and local install state, including `system` |
+| `store check` | Check for a higher system version and newer installed package versions |
 | `store install <app>` | Download and install a package |
-| `store update [app]` | Update one package, or every installed package when no name is given |
-| `store remove <app>` | Remove an installed package |
+| `store update [app]` | Update one package, stage `system` when requested, or update installed packages and stage a higher system version when no name is given |
+| `store remove <app>` | Remove an installed package, except the built-in `system` package |
 | `store unsigned [on\|off]` | Show or change whether unsigned packages may be installed |
 | `store policy [unsigned\|restrict\|signed] [on\|off]` | Show or change unsigned install policy, unsigned path restriction, and signed protected-path access |
 | `store acl` | Show the store path policy and protected paths |
@@ -709,6 +725,8 @@ store update hello
 store unsigned off
 store policy
 store exec clock read /pkg.clock
+store check
+store update system
 store remove hello
 ```
 
@@ -814,6 +832,9 @@ The console uses a bitmap font on the Limine framebuffer, with a 16-pixel margin
 | RFS1 path length | 127 characters |
 | RFS1 file size | 4096 bytes |
 | Store catalog size | 8 packages |
+| System version | 1 |
+| System staging payload | `/store/staging/system.pkg` |
+| System pending state | `/store/system.next` |
 | Store package name | 19 characters |
 | Store payload | 2048 bytes |
 | Kernel heap | 64 pages |
