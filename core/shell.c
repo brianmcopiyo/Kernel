@@ -1710,7 +1710,8 @@ static int execute_single_command(const char *cmd) {
     }
 
     size_t clen = str_len(cmd);
-    if (clen > 3U && cmd[clen - 3U] == '.' && cmd[clen - 2U] == 's' && cmd[clen - 1U] == 'h') {
+    if (!(str_equals(cmd, "source") || str_starts_with(cmd, "source ")) &&
+        clen > 3U && cmd[clen - 3U] == '.' && cmd[clen - 2U] == 's' && cmd[clen - 1U] == 'h') {
         return shell_source_script(cmd);
     }
 
