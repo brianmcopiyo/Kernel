@@ -8,6 +8,9 @@
 #include "../net/net.h"
 #include "store.h"
 #include "auth.h"
+#include "smp.h"
+#include "memory.h"
+#include "gpu.h"
 #include "../mm/pmm.h"
 
 #define SHELL_LINE_MAX 128U
@@ -157,7 +160,11 @@ static const char *const shell_command_names[] = {
     "user",
     "su",
     "chmod",
-    "chown"
+    "chown",
+    "cpu",
+    "smp",
+    "mem",
+    "gpu"
 };
 
 #define SHELL_COMMAND_COUNT (sizeof(shell_command_names) / sizeof(shell_command_names[0]))
@@ -2663,6 +2670,7 @@ static int run_app(const char *arg) {
 static int dispatch_single_command(const char *cmd);
 
 static int execute_single_command(const char *cmd) {
+    smp_record_dispatch(smp_current_cpu());
     shell_set_color_role(COLOR_DATA);
     int status = dispatch_single_command(cmd);
     shell_reset_color_role();
@@ -2686,6 +2694,19 @@ static int dispatch_single_command(const char *cmd) {
         str_equals(cmd, "su") || str_starts_with(cmd, "su ") ||
         str_starts_with(cmd, "chmod ") || str_starts_with(cmd, "chown ")) {
         return auth_execute_command(cmd);
+    }
+
+    if (str_equals(cmd, "cpu") || str_starts_with(cmd, "cpu ") ||
+        str_equals(cmd, "smp stats") || str_starts_with(cmd, "smp ")) {
+        return smp_execute_command(cmd);
+    }
+
+    if (str_equals(cmd, "mem") || str_starts_with(cmd, "mem ")) {
+        return mem_execute_command(cmd);
+    }
+
+    if (str_equals(cmd, "gpu") || str_starts_with(cmd, "gpu ")) {
+        return gpu_execute_command(cmd);
     }
 
     if (store_is_session_active()) {
@@ -2718,7 +2739,7 @@ static int dispatch_single_command(const char *cmd) {
     if (str_equals(cmd, "help")) {
         shell_emit_flag_puts("Commands: ");
         shell_set_color_role(COLOR_COMMAND);
-        shell_emit_puts("help, uptime, ticks, meminfo, pci, disks, readtest, ls, find, repeat, history, set, env, alias, unalias, source, stat, cat, write, append, truncate, rm, cp, mv, compress, decompress, mkdir, rmdir, cd, pwd, df, grep, head, tail, wc, sort, uniq, net, store, app, clear, whoami, id, user, su, chmod, chown");
+        shell_emit_puts("help, uptime, ticks, meminfo, pci, disks, readtest, ls, find, repeat, history, set, env, alias, unalias, source, stat, cat, write, append, truncate, rm, cp, mv, compress, decompress, mkdir, rmdir, cd, pwd, df, grep, head, tail, wc, sort, uniq, net, store, app, clear, whoami, id, user, su, chmod, chown, cpu, smp, mem, gpu");
         shell_set_color_role(COLOR_DATA);
         shell_emit_puts("\n");
         return 0;

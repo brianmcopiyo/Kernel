@@ -127,6 +127,8 @@ Useful Make variables:
 
 This starts QEMU with `-M q35`, boots the ISO, and connects COM1 to the terminal. Serial output is also mirrored on the framebuffer console. `make iso` places the newly built kernel at `boot():/boot/kernel.elf` on the Limine boot medium. A staged system update is kept on the RFS1 volume at `/store/staging/kernel.elf`, copied to `/boot/kernel.elf`, and recorded in `/store/system.next`. Those RFS1 images match the staged payload, and the staged image is placed at `boot():/boot/kernel.elf` before the next boot.
 
+QEMU verification boots that Limine image with `-smp 4`, an AHCI `disk.img` RFS1 volume, a second display adapter, and `tools/app_server.py` on port 8080. The session checks `cpu info`, `cpu list`, `cpu select <id>`, `smp stats`, `mem info`, `mem pools`, `mem regions`, `mem alloc <pool> <bytes>`, `mem free <pool> <bytes>`, `gpu list`, `gpu info`, and `gpu select <idx>`, then confirms existing authentication and store commands still run. Piped and redirected output is captured without ANSI escape sequences.
+
 ### 3.2 Disk attachment
 
 AHCI needs a SATA disk. Attach a raw image as an IDE/SATA drive:
@@ -524,7 +526,7 @@ On startup the kernel creates built-in accounts `root` (UID `0`, admin privilege
 | `chown <user> <path>` | Set the owner recorded in `/etc/perms.db`. Restricted to admin privilege |
 | `chmod <rw\|ro\|rwx\|r-x\|none> <path>` | Set read and write bits recorded in `/etc/perms.db` |
 
-File ownership and mode bits in `/etc/perms.db` are checked together with path normalization and the protected prefixes `/sys`, `/boot`, `/etc`, `/kernel`, `/aliases.cfg`, `/packages.db`, `/store`, and `/store/registry.db`. `root` may read and write files subject to those protected-path and policy rules. Non-root users cannot modify protected files or unowned files that lack write permission. Newly created files are owned by the active user. `store exec` applies the same ownership checks. Status labels are amber and user names, UIDs, roles, paths, and data are green; piped and redirected output stays free of ANSI sequences. `su` works from `>` and from the `store>` session. Package install, update, uninstall, apply, and policy changes require admin privilege.
+File ownership and mode bits in `/etc/perms.db` are checked together with path normalization and the protected prefixes `/sys`, `/boot`, `/etc`, `/kernel`, `/aliases.cfg`, `/packages.db`, `/store`, and `/store/registry.db`. `root` may read and write files subject to those protected-path and policy rules. Non-root users cannot modify protected files or unowned files that lack write permission. Newly created files are owned by the active user. `store exec` applies the same ownership checks. Status labels are amber and user names, UIDs, roles, paths, and data are green; piped and redirected output stays free of ANSI sequences. Processor, memory, and GPU status labels use the same amber role, while names, IDs, addresses, sizes, resolutions, and values use green. `su` works from `>` and from the `store>` session. Package install, update, uninstall, apply, and policy changes require admin privilege.
 
 ## 9. Command reference
 
@@ -904,6 +906,10 @@ GPU discovery records each Limine framebuffer and each PCI display device of cla
 | System pending state | `/store/system.next` |
 | System boot image | `/boot/kernel.elf` |
 | Limine boot path | `boot():/boot/kernel.elf` |
+| Processor records | 64 |
+| Memory pools | 4 |
+| Memory regions | 64 |
+| GPU adapters | 8 |
 | Store package name | 19 characters |
 | Store payload | 2048 bytes |
 | Kernel heap | 64 pages |
