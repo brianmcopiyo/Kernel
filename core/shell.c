@@ -59,6 +59,27 @@ static int parse_size_dec(const char *s, size_t *out_val) {
     return 0;
 }
 
+static const char *skip_spaces(const char *arg) {
+    while (*arg == ' ') {
+        arg++;
+    }
+    return arg;
+}
+
+static void copy_path_token(const char *arg, char *dst, size_t dst_size, const char **rest) {
+    size_t n = 0;
+    while (*arg != '\0' && *arg != ' ') {
+        if (n + 1U < dst_size) {
+            dst[n++] = *arg;
+        }
+        arg++;
+    }
+    dst[n] = '\0';
+    if (rest != 0) {
+        *rest = arg;
+    }
+}
+
 static void print_prompt(void) {
     console_puts("> ");
 }
@@ -151,7 +172,7 @@ static void run_ls(void) {
     }
 
     size_t count = vfs_entry_count();
-    console_puts("Files: ");
+    console_puts("Entries: ");
     console_put_dec(count);
     console_puts("\n");
 
@@ -160,17 +181,19 @@ static void run_ls(void) {
         if (vfs_get_entry(i, &info) == 0) {
             console_puts("  ");
             console_puts(info.name);
-            console_puts(" ");
-            console_put_dec(info.size);
-            console_puts("B\n");
+            if (info.type == VFS_TYPE_DIR) {
+                console_puts("/\n");
+            } else {
+                console_puts(" ");
+                console_put_dec(info.size);
+                console_puts("B\n");
+            }
         }
     }
 }
 
 static void run_stat(const char *arg) {
-    while (*arg == ' ') {
-        arg++;
-    }
+    arg = skip_spaces(arg);
     if (*arg == '\0') {
         console_puts("Usage: stat <filename>\n");
         return;
@@ -194,13 +217,13 @@ static void run_stat(const char *arg) {
     console_put_dec(info.size);
     console_puts(" sector=");
     console_put_dec(info.start_sector);
+    console_puts(" type=");
+    console_puts((info.type == VFS_TYPE_DIR) ? "dir" : "file");
     console_puts("\n");
 }
 
 static void run_cat(const char *arg) {
-    while (*arg == ' ') {
-        arg++;
-    }
+    arg = skip_spaces(arg);
     if (*arg == '\0') {
         console_puts("Usage: cat <filename>\n");
         return;
@@ -227,9 +250,7 @@ static void run_cat(const char *arg) {
 }
 
 static void run_write(const char *arg) {
-    while (*arg == ' ') {
-        arg++;
-    }
+    arg = skip_spaces(arg);
     if (*arg == '\0') {
         console_puts("Usage: write <filename> <text>\n");
         return;
@@ -239,19 +260,9 @@ static void run_write(const char *arg) {
         return;
     }
 
-    char filename[VFS_NAME_MAX];
-    size_t fn_len = 0;
-    while (*arg != '\0' && *arg != ' ') {
-        if (fn_len + 1U < VFS_NAME_MAX) {
-            filename[fn_len++] = *arg;
-        }
-        arg++;
-    }
-    filename[fn_len] = '\0';
-
-    while (*arg == ' ') {
-        arg++;
-    }
+    char filename[VFS_PATH_MAX];
+    copy_path_token(arg, filename, VFS_PATH_MAX, &arg);
+    arg = skip_spaces(arg);
 
     size_t content_len = str_len(arg);
     if (vfs_write_file(filename, arg, content_len) != 0) {
@@ -269,9 +280,7 @@ static void run_write(const char *arg) {
 }
 
 static void run_append(const char *arg) {
-    while (*arg == ' ') {
-        arg++;
-    }
+    arg = skip_spaces(arg);
     if (*arg == '\0') {
         console_puts("Usage: append <filename> <text>\n");
         return;
@@ -281,19 +290,9 @@ static void run_append(const char *arg) {
         return;
     }
 
-    char filename[VFS_NAME_MAX];
-    size_t fn_len = 0;
-    while (*arg != '\0' && *arg != ' ') {
-        if (fn_len + 1U < VFS_NAME_MAX) {
-            filename[fn_len++] = *arg;
-        }
-        arg++;
-    }
-    filename[fn_len] = '\0';
-
-    while (*arg == ' ') {
-        arg++;
-    }
+    char filename[VFS_PATH_MAX];
+    copy_path_token(arg, filename, VFS_PATH_MAX, &arg);
+    arg = skip_spaces(arg);
 
     size_t content_len = str_len(arg);
     if (vfs_append_file(filename, arg, content_len) != 0) {
@@ -311,9 +310,7 @@ static void run_append(const char *arg) {
 }
 
 static void run_truncate(const char *arg) {
-    while (*arg == ' ') {
-        arg++;
-    }
+    arg = skip_spaces(arg);
     if (*arg == '\0') {
         console_puts("Usage: truncate <filename> <size>\n");
         return;
@@ -323,19 +320,9 @@ static void run_truncate(const char *arg) {
         return;
     }
 
-    char filename[VFS_NAME_MAX];
-    size_t fn_len = 0;
-    while (*arg != '\0' && *arg != ' ') {
-        if (fn_len + 1U < VFS_NAME_MAX) {
-            filename[fn_len++] = *arg;
-        }
-        arg++;
-    }
-    filename[fn_len] = '\0';
-
-    while (*arg == ' ') {
-        arg++;
-    }
+    char filename[VFS_PATH_MAX];
+    copy_path_token(arg, filename, VFS_PATH_MAX, &arg);
+    arg = skip_spaces(arg);
 
     size_t new_size = 0;
     if (filename[0] == '\0' || parse_size_dec(arg, &new_size) != 0) {
@@ -358,9 +345,7 @@ static void run_truncate(const char *arg) {
 }
 
 static void run_rm(const char *arg) {
-    while (*arg == ' ') {
-        arg++;
-    }
+    arg = skip_spaces(arg);
     if (*arg == '\0') {
         console_puts("Usage: rm <filename>\n");
         return;
@@ -382,13 +367,88 @@ static void run_rm(const char *arg) {
     console_puts("\n");
 }
 
+static void run_mkdir(const char *arg) {
+    arg = skip_spaces(arg);
+    if (*arg == '\0') {
+        console_puts("Usage: mkdir <path>\n");
+        return;
+    }
+    if (!vfs_is_mounted()) {
+        console_puts("Filesystem not mounted.\n");
+        return;
+    }
+
+    if (vfs_mkdir(arg) != 0) {
+        console_puts("Create directory failed: ");
+        console_puts(arg);
+        console_puts("\n");
+        return;
+    }
+
+    console_puts("Created directory ");
+    console_puts(arg);
+    console_puts("\n");
+}
+
+static void run_rmdir(const char *arg) {
+    arg = skip_spaces(arg);
+    if (*arg == '\0') {
+        console_puts("Usage: rmdir <path>\n");
+        return;
+    }
+    if (!vfs_is_mounted()) {
+        console_puts("Filesystem not mounted.\n");
+        return;
+    }
+
+    if (vfs_rmdir(arg) != 0) {
+        console_puts("Remove directory failed: ");
+        console_puts(arg);
+        console_puts("\n");
+        return;
+    }
+
+    console_puts("Removed directory ");
+    console_puts(arg);
+    console_puts("\n");
+}
+
+static void run_cd(const char *arg) {
+    arg = skip_spaces(arg);
+    if (!vfs_is_mounted()) {
+        console_puts("Filesystem not mounted.\n");
+        return;
+    }
+
+    const char *path = (*arg == '\0') ? "/" : arg;
+    if (vfs_chdir(path) != 0) {
+        console_puts("Directory not found: ");
+        console_puts(path);
+        console_puts("\n");
+        return;
+    }
+
+    console_puts(vfs_getcwd());
+    console_puts("\n");
+}
+
+static void run_pwd(void) {
+    if (!vfs_is_mounted()) {
+        console_puts("Filesystem not mounted.\n");
+        return;
+    }
+
+    console_puts(vfs_getcwd());
+    console_puts("\n");
+}
+
 static void execute_command(const char *cmd) {
     if (*cmd == '\0') {
         return;
     }
 
     if (str_equals(cmd, "help")) {
-        console_puts("Commands: help, uptime, ticks, meminfo, pci, disks, readtest, ls, stat, cat, write, append, truncate, rm, clear\n");
+        console_puts("Commands: help, uptime, ticks, meminfo, pci, disks, readtest, ls, stat, cat, write, append, truncate, rm, mkdir, rmdir, cd, pwd, clear\n");
     } else if (str_equals(cmd, "uptime")) {
         uint64_t ticks = pit_get_ticks();
         uint32_t freq = pit_get_frequency();
@@ -423,8 +483,16 @@ static void execute_command(const char *cmd) {
         run_append(cmd + 6);
     } else if (str_starts_with(cmd, "truncate")) {
         run_truncate(cmd + 8);
+    } else if (str_starts_with(cmd, "mkdir")) {
+        run_mkdir(cmd + 5);
+    } else if (str_starts_with(cmd, "rmdir")) {
+        run_rmdir(cmd + 5);
     } else if (str_starts_with(cmd, "rm")) {
         run_rm(cmd + 2);
+    } else if (str_equals(cmd, "cd") || str_starts_with(cmd, "cd ")) {
+        run_cd(cmd + 2);
+    } else if (str_equals(cmd, "pwd")) {
+        run_pwd();
     } else if (str_equals(cmd, "clear")) {
         console_init(0xE6EDF3U, 0x141820U);
     } else {
