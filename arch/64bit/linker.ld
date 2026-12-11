@@ -1,6 +1,8 @@
 ENTRY(kmain)
 
 variant_profile_width = 64;
+variant_profile_page = 4096;
+variant_profile_dma = 16777216;
 
 PHDRS
 {
