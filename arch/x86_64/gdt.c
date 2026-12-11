@@ -31,6 +31,28 @@ static void gdt_load_segments(void) {
     );
 }
 
+int x86_64_machine_support_ready(void) {
+    uint64_t cr0 = 0;
+    uint64_t cr3 = 0;
+    uint64_t cs = 0;
+    __asm__ volatile ("mov %%cr0, %0" : "=r"(cr0));
+    __asm__ volatile ("mov %%cr3, %0" : "=r"(cr3));
+    __asm__ volatile ("mov %%cs, %0" : "=r"(cs));
+    if ((cr0 & 1ULL) == 0ULL) {
+        return 0;
+    }
+    if ((cr0 & (1ULL << 31)) == 0ULL) {
+        return 0;
+    }
+    if (cr3 == 0ULL) {
+        return 0;
+    }
+    if (cs == 0ULL) {
+        return 0;
+    }
+    return 1;
+}
+
 void gdt_init(void) {
     gdt_set_entry(0, 0, 0, 0x00, 0x00);
     gdt_set_entry(1, 0, 0xFFFFF, 0x9A, 0xA0);

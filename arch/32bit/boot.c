@@ -5,6 +5,7 @@ extern char variant_profile_width;
 
 static volatile uint32_t variant_probe;
 static volatile uint64_t variant_descriptor_sample;
+static volatile int variant_check_state = 0;
 
 int variant_extent_ok(uint64_t base, uint64_t length) {
     if (length == 0ULL || length > ARCH_EXTENT_LIMIT) {
@@ -34,6 +35,11 @@ void variant_boot_init(void) {
     (void)variant_extent_ok(ARCH_KERNEL_BASE, (uint64_t)ARCH_PAGE_SIZE);
     (void)variant_descriptor_sample;
     (void)ARCH_DESCRIPTOR_PRESENT;
+    variant_check_state = (variant_self_test() == 0) ? 1 : 0;
+}
+
+int variant_self_check_ok(void) {
+    return variant_check_state;
 }
 
 const char *variant_name(void) {

@@ -61,3 +61,36 @@ arch_descriptor_t variant_gate_pack(arch_addr_t offset, uint32_t selector, uint3
     descriptor |= ((arch_descriptor_t)((offset >> 16) & 0xFFFFU)) << 48;
     return descriptor;
 }
+
+int variant_self_test(void) {
+    arch_addr_t sample = 0xC0401080U;
+    arch_addr_t aligned = variant_page_align(sample);
+    if (aligned != 0xC0401000U) {
+        return -1;
+    }
+    if (variant_page_dir_index(sample) != 769U || variant_page_table_index(sample) != 1U) {
+        return -1;
+    }
+    if (variant_page_offset(sample) != 0x080U || variant_page_index(sample) != 0xC0401U) {
+        return -1;
+    }
+    if (variant_reg_store32(variant_reg_load32(aligned)) != aligned) {
+        return -1;
+    }
+    if (variant_descriptor_pack(0x00000000U, 0x000FFFFFU, 0x9AU, 0x0CU) == 0) {
+        return -1;
+    }
+    if (variant_gate_pack(0xC0001234U, 0x0008U, 0x8EU) == 0) {
+        return -1;
+    }
+    if (variant_mask32(0x1FFFFFFFFULL) != 0xFFFFFFFFU) {
+        return -1;
+    }
+    if (!variant_extent_ok(ARCH_KERNEL_BASE, (uint64_t)ARCH_PAGE_SIZE)) {
+        return -1;
+    }
+    if (variant_extent_ok(0xFFFFFFFFULL, 0x10ULL)) {
+        return -1;
+    }
+    return 0;
+}

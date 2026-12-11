@@ -40,5 +40,6 @@ arch_linear_t variant_segment_linear(arch_segment_t segment, arch_offset_t offse
 arch_linear_t variant_cs_ip(arch_segment_t cs, arch_offset_t ip);
 arch_linear_t variant_ds_si(arch_segment_t ds, arch_offset_t si);
 int variant_extent_ok(uint64_t base, uint64_t length);
+int variant_self_test(void);
 
 #endif

@@ -72,3 +72,31 @@ int variant_extent_ok(uint64_t base, uint64_t length) {
     }
     return variant_canonical_ok(base + length - 1ULL);
 }
+
+int variant_self_test(void) {
+    if (!variant_kernel_bound_ok(ARCH_KERNEL_BASE)) {
+        return -1;
+    }
+    if (!variant_hhdm_bound_ok(ARCH_HHDM_BASE_MIN + 0x100000ULL)) {
+        return -1;
+    }
+    if (!variant_dma_bound_ok(0x10000ULL, 0x4000ULL) || variant_dma_bound_ok(0xFF0000ULL, 0x20000ULL)) {
+        return -1;
+    }
+    if (variant_page_align64(ARCH_KERNEL_BASE) != ARCH_KERNEL_BASE) {
+        return -1;
+    }
+    if (!variant_page_bound_ok(ARCH_KERNEL_BASE, ARCH_PAGE_SIZE)) {
+        return -1;
+    }
+    if (!variant_canonical_ok(ARCH_KERNEL_BASE) || !variant_higher_half_ok(ARCH_KERNEL_BASE)) {
+        return -1;
+    }
+    if (!variant_extent_ok(ARCH_KERNEL_BASE, ARCH_PAGE_SIZE)) {
+        return -1;
+    }
+    if (variant_limine_entry() == 0 || variant_limine_entry()[0] != 'k') {
+        return -1;
+    }
+    return 0;
+}

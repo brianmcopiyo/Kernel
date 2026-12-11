@@ -1,9 +1,11 @@
 #include "width.h"
 #include "../variant.h"
+#include "../x86_64/gdt.h"
 
 extern char variant_profile_width;
 
 static volatile uint64_t variant_probe;
+static volatile int variant_check_state = 0;
 
 void variant_boot_init(void) {
     variant_probe = variant_page_align64(ARCH_KERNEL_BASE);
@@ -16,6 +18,11 @@ void variant_boot_init(void) {
     (void)variant_extent_ok(ARCH_KERNEL_BASE, ARCH_PAGE_SIZE);
     (void)variant_limine_entry();
     (void)variant_probe;
+    variant_check_state = (variant_self_test() == 0 && x86_64_machine_support_ready()) ? 1 : 0;
+}
+
+int variant_self_check_ok(void) {
+    return variant_check_state;
 }
 
 const char *variant_name(void) {

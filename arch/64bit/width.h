@@ -32,5 +32,6 @@ int variant_dma_bound_ok(uint64_t phys, uint64_t length);
 int variant_page_bound_ok(uint64_t address, uint64_t length);
 const char *variant_limine_entry(void);
 int variant_extent_ok(uint64_t base, uint64_t length);
+int variant_self_test(void);
 
 #endif

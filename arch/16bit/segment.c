@@ -50,3 +50,26 @@ arch_linear_t variant_cs_ip(arch_segment_t cs, arch_offset_t ip) {
 arch_linear_t variant_ds_si(arch_segment_t ds, arch_offset_t si) {
     return variant_segment_linear(ds, si);
 }
+
+int variant_self_test(void) {
+    arch_offset_t wrapped = variant_offset_add(0xFFF0U, 0x0020U);
+    arch_linear_t code_addr = variant_cs_ip(0x07C0U, 0x0100U);
+    arch_linear_t data_addr = variant_ds_si(0x1000U, wrapped);
+    arch_offset_t aligned = variant_word_align(0x0013U);
+    if (wrapped != 0x0010U || code_addr != 0x07D00U || data_addr != 0x10010U) {
+        return -1;
+    }
+    if (aligned != 0x0012U) {
+        return -1;
+    }
+    if (variant_segment_align(0x1234U) != 0x12340U) {
+        return -1;
+    }
+    if (variant_mask16(0x1FFFFU) != 0xFFFFU || variant_offset16(0x12345U) != 0x2345U) {
+        return -1;
+    }
+    if (!variant_extent_ok(0x1000ULL, 0x0020ULL) || variant_extent_ok(0xFFF0ULL, 0x0020ULL)) {
+        return -1;
+    }
+    return 0;
+}

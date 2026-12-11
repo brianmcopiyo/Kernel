@@ -21,5 +21,6 @@ struct __attribute__((packed)) gdt_descriptor {
 };
 
 void gdt_init(void);
+int x86_64_machine_support_ready(void);
 
 #endif

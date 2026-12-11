@@ -40,5 +40,6 @@ uint16_t variant_bank_address(arch_bank_t bank, arch_addr_t offset);
 uint8_t variant_bus_read_byte(const uint8_t *window, arch_addr_t offset);
 void variant_bus_write_byte(uint8_t *window, arch_addr_t offset, uint8_t value);
 int variant_extent_ok(uint64_t base, uint64_t length);
+int variant_self_test(void);
 
 #endif

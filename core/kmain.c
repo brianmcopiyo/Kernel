@@ -117,6 +117,7 @@ void kmain(void) {
     uart16550_init(COM1_BASE_PORT);
     uart16550_puts(COM1_BASE_PORT, "Kernel initialized.\n");
     variant_boot_init();
+    (void)variant_self_check_ok();
     uart_print_variant();
 
     if (LIMINE_BASE_REVISION_SUPPORTED(limine_base_revision) == 0) {

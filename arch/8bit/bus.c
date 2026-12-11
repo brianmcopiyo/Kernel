@@ -63,3 +63,36 @@ void variant_bus_write_byte(uint8_t *window, arch_addr_t offset, uint8_t value) 
     }
     window[offset] = variant_mask8(value);
 }
+
+int variant_self_test(void) {
+    uint8_t window[ARCH_PAGE_SIZE];
+    uint8_t offset = variant_zero_page_offset(0x0140U);
+    uint8_t banked = variant_bank_window(0x01U, offset);
+    uint16_t composed = variant_bank_address(0x01U, offset);
+    uint8_t wrapped = variant_byte_add_wrap(0xF0U, 0x20U);
+    uint8_t saturated = variant_byte_add_sat(0x20U, 0x15U);
+    uint8_t narrowed = variant_word_narrow(0x1A5U);
+    variant_bus_write_byte(window, banked, saturated);
+    if (window[banked] != 0x35U) {
+        return -1;
+    }
+    if (variant_bus_read_byte(window, banked) != 0x35U) {
+        return -1;
+    }
+    if (wrapped != 0x10U || narrowed != 0xA5U || composed != 0x0140U) {
+        return -1;
+    }
+    if (!variant_zero_page_ok(0x80U) || variant_zero_page_offset(0x80U) != 0x80U) {
+        return -1;
+    }
+    if (!variant_extent_ok(0x10ULL, 0x10ULL) || variant_extent_ok(0xF0ULL, 0x20ULL)) {
+        return -1;
+    }
+    if (variant_byte_sub_wrap(0x10U, 0x20U) != 0xF0U) {
+        return -1;
+    }
+    if (variant_mask8(0x1FFU) != 0xFFU) {
+        return -1;
+    }
+    return 0;
+}
