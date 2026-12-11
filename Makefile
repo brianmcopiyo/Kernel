@@ -52,12 +52,34 @@ OBJS := $(patsubst %.c,build/%.o,$(SRCS))
 TARGET := build/kernel.elf
 ISO := build/kernel.iso
 VARIANT_8BIT_OBJS := $(patsubst %.c,build/8bit/%.o,$(SRCS)) build/8bit/arch/8bit/boot.o
+VARIANT_16BIT_OBJS := $(patsubst %.c,build/16bit/%.o,$(SRCS)) build/16bit/arch/16bit/boot.o
+VARIANT_32BIT_OBJS := $(patsubst %.c,build/32bit/%.o,$(SRCS)) build/32bit/arch/32bit/boot.o
 
-.PHONY: all iso run clean 8bit
+.PHONY: all iso run clean 8bit 16bit 32bit
 
-all: $(TARGET) build/8bit/kernel.elf
+all: $(TARGET) build/8bit/kernel.elf build/16bit/kernel.elf build/32bit/kernel.elf
 
 8bit: build/8bit/kernel.elf
+
+16bit: build/16bit/kernel.elf
+
+32bit: build/32bit/kernel.elf
+
+build/32bit/%.o: %.c
+	mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -DARCH_VARIANT_32BIT -Iarch/32bit -c $< -o $@
+
+build/32bit/kernel.elf: $(VARIANT_32BIT_OBJS) arch/32bit/linker.ld
+	mkdir -p $(dir $@)
+	$(LD) -nostdlib -z max-page-size=0x1000 -T arch/32bit/linker.ld $(VARIANT_32BIT_OBJS) -o $@
+
+build/16bit/%.o: %.c
+	mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -DARCH_VARIANT_16BIT -Iarch/16bit -c $< -o $@
+
+build/16bit/kernel.elf: $(VARIANT_16BIT_OBJS) arch/16bit/linker.ld
+	mkdir -p $(dir $@)
+	$(LD) -nostdlib -z max-page-size=0x1000 -T arch/16bit/linker.ld $(VARIANT_16BIT_OBJS) -o $@
 
 build/8bit/%.o: %.c
 	mkdir -p $(dir $@)
