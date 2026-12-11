@@ -127,19 +127,28 @@ int mem_extent_bounds_ok(mem_pool_id_t pool, uint64_t address, uint64_t pages) {
     if (end <= address) {
         return 0;
     }
-    if (pool == MEM_POOL_DMA && end > MEM_DMA_LIMIT) {
+    if (pool == MEM_POOL_DMA && (address >= MEM_DMA_LIMIT || end > MEM_DMA_LIMIT)) {
         return 0;
     }
-    if (pool == MEM_POOL_NORMAL && (address < MEM_DMA_LIMIT || address >= MEM_HIGH_LIMIT)) {
+    if (pool == MEM_POOL_NORMAL && (address < MEM_DMA_LIMIT || end > MEM_HIGH_LIMIT || address >= MEM_HIGH_LIMIT)) {
         return 0;
     }
     if (pool == MEM_POOL_HIGH && address < MEM_HIGH_LIMIT) {
         return 0;
     }
     record = &pool_table[(uint32_t)pool];
-    if (record->limit_addr > record->base_addr && pool == MEM_POOL_DEVICE) {
-        if (address < record->base_addr && end > MEM_DMA_LIMIT) {
-            return 1;
+    if (record->base_addr != 0 && address < record->base_addr && pool != MEM_POOL_DEVICE) {
+        return 0;
+    }
+    if (record->limit_addr > record->base_addr && end > record->limit_addr && pool != MEM_POOL_DEVICE) {
+        return 0;
+    }
+    if (pool == MEM_POOL_DEVICE) {
+        if (record->limit_addr > record->base_addr && address >= record->base_addr && end > record->limit_addr) {
+            return 0;
+        }
+        if (record->limit_addr > record->base_addr && address < record->base_addr && end > record->base_addr) {
+            return 0;
         }
     }
     return 1;

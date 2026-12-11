@@ -83,18 +83,27 @@ int persist_registry_file(const char *path, const char *data, size_t len) {
         }
     }
     packed[packed_len++] = '\n';
-    if (vfs_write_file(path, packed, packed_len) != 0) {
-        return -1;
-    }
-    if (vfs_read_file(path, check, sizeof(check), &got) != 0 || got != packed_len) {
-        return -1;
-    }
-    for (size_t i = 0; i < packed_len; i++) {
-        if (check[i] != packed[i]) {
-            return -1;
+    {
+        int attempt;
+        for (attempt = 0; attempt < 2; attempt++) {
+            if (vfs_write_file(path, packed, packed_len) != 0) {
+                continue;
+            }
+            if (vfs_read_file(path, check, sizeof(check), &got) != 0 || got != packed_len) {
+                continue;
+            }
+            size_t i;
+            for (i = 0; i < packed_len; i++) {
+                if (check[i] != packed[i]) {
+                    break;
+                }
+            }
+            if (i == packed_len && checksum_valid(check, got)) {
+                return 0;
+            }
         }
     }
-    return checksum_valid(check, got) ? 0 : -1;
+    return -1;
 }
 
 int load_registry(void) {

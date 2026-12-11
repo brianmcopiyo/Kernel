@@ -38,11 +38,17 @@ static void strip_cr(char *s) {
 
 static int persist_checked(const char *path, const char *data, size_t len) {
     char check[4096];
+    char previous[4096];
     size_t got = 0;
+    size_t previous_len = 0;
     size_t i;
     int attempt;
+    int had_previous = 0;
     if (path == 0 || data == 0 || len >= sizeof(check)) {
         return -1;
+    }
+    if (vfs_read_file(path, previous, sizeof(previous), &previous_len) == 0 && previous_len > 0 && previous_len < sizeof(previous)) {
+        had_previous = 1;
     }
     for (attempt = 0; attempt < 2; attempt++) {
         if (vfs_write_file(path, data, len) != 0) {
@@ -59,6 +65,9 @@ static int persist_checked(const char *path, const char *data, size_t len) {
         if (i == len) {
             return 0;
         }
+    }
+    if (had_previous) {
+        (void)vfs_write_file(path, previous, previous_len);
     }
     return -1;
 }

@@ -140,11 +140,19 @@ int place_boot_image(void) {
         set_error("Boot path prepare failed.");
         return -1;
     }
-    if (vfs_write_file(STORE_SYSTEM_BOOT_PATH, buf, len) != 0) {
-        set_error("Boot image write failed.");
-        return -1;
+    {
+        int attempt;
+        for (attempt = 0; attempt < 2; attempt++) {
+            if (vfs_write_file(STORE_SYSTEM_BOOT_PATH, buf, len) != 0) {
+                continue;
+            }
+            if (verify_boot_image() == 0) {
+                return 0;
+            }
+        }
     }
-    return verify_boot_image();
+    set_error("Boot image write failed.");
+    return -1;
 }
 
 int stage_system(const struct package_image *image) {
@@ -156,24 +164,33 @@ int stage_system(const struct package_image *image) {
         set_error("System staging path failed.");
         return -1;
     }
-    if (vfs_write_file(STORE_SYSTEM_STAGE_PATH, image->payload, image->payload_len) != 0) {
-        set_error("System staging write failed.");
-        return -1;
-    }
     {
-        char staged[STORE_PAYLOAD_MAX];
-        size_t staged_len = 0;
-        size_t k;
-        if (vfs_read_file(STORE_SYSTEM_STAGE_PATH, staged, sizeof(staged), &staged_len) != 0 ||
-            staged_len != image->payload_len) {
+        int attempt;
+        int staged_ok = 0;
+        for (attempt = 0; attempt < 2; attempt++) {
+            char staged[STORE_PAYLOAD_MAX];
+            size_t staged_len = 0;
+            size_t k;
+            if (vfs_write_file(STORE_SYSTEM_STAGE_PATH, image->payload, image->payload_len) != 0) {
+                continue;
+            }
+            if (vfs_read_file(STORE_SYSTEM_STAGE_PATH, staged, sizeof(staged), &staged_len) != 0 ||
+                staged_len != image->payload_len) {
+                continue;
+            }
+            for (k = 0; k < staged_len; k++) {
+                if (staged[k] != image->payload[k]) {
+                    break;
+                }
+            }
+            if (k == staged_len) {
+                staged_ok = 1;
+                break;
+            }
+        }
+        if (!staged_ok) {
             set_error("System staging read-back failed.");
             return -1;
-        }
-        for (k = 0; k < staged_len; k++) {
-            if (staged[k] != image->payload[k]) {
-                set_error("System staging read-back failed.");
-                return -1;
-            }
         }
     }
     if (place_boot_image() != 0) {

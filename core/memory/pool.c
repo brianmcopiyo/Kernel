@@ -386,7 +386,10 @@ int mem_pool_release(mem_pool_id_t pool, uint64_t bytes) {
     if (bytes > pool_table[idx].total_bytes || record->charged > pool_table[idx].used_bytes ||
         !mem_extent_bounds_ok(pool, record->address, record->pages) ||
         record->charged != record->pages * PMM_PAGE_SIZE || check_guard(record) != 0 ||
+        record->guard != MEM_GUARD_MAGIC ||
         record->frame != record->address || record->dma_addr != record->address ||
+        (record->address & 15ULL) != 0 ||
+        !mem_pool_range_ok(pool, record->address, record->pages) ||
         record->virt_addr == 0 ||
         vmm_virt_to_phys((const void *)(uintptr_t)record->virt_addr) != record->address) {
         spinlock_release(&mem_lock);
