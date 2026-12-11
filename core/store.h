@@ -7,6 +7,9 @@
 #define STORE_VERSION_MAX 12U
 #define STORE_CATALOG_MAX 8U
 #define STORE_PAYLOAD_MAX 2048U
+#define STORE_SYSTEM_VERSION 1U
+#define STORE_SYSTEM_STAGE_PATH "/store/staging/system.pkg"
+#define STORE_SYSTEM_PENDING_PATH "/store/system.next"
 
 struct store_catalog_entry {
     char name[STORE_NAME_MAX];
@@ -14,9 +17,22 @@ struct store_catalog_entry {
     int signed_package;
     int installed;
     unsigned int installed_version;
+    int pending;
+    unsigned int pending_version;
+};
+
+struct store_system_status {
+    unsigned int current_version;
+    unsigned int available_version;
+    int update_available;
+    int pending;
+    unsigned int pending_version;
 };
 
 int store_list(struct store_catalog_entry *entries, size_t cap, size_t *out_count);
+int store_check(struct store_system_status *out_status);
+int store_system_pending(unsigned int *out_version, char *out_path, size_t path_cap);
+unsigned int store_system_version(void);
 int store_install(const char *name, unsigned int *out_version, int *out_signed);
 int store_update(const char *name, unsigned int *out_version, int *out_changed);
 int store_remove(const char *name);

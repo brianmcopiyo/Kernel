@@ -40,6 +40,8 @@ static int unsigned_allowed = 1;
 static char last_error[80];
 static char http_body[STORE_HTTP_MAX];
 
+int store_system_pending(unsigned int *out_version, char *out_path, size_t path_cap);
+
 static void set_error(const char *text) {
     size_t i = 0;
     while (text[i] != '\0' && i + 1U < sizeof(last_error)) {
@@ -433,6 +435,43 @@ int store_list(struct store_catalog_entry *entries, size_t cap, size_t *out_coun
             entries[count].installed = 1;
             entries[count].installed_version = installed_table[idx].version;
         }
+        entries[count].pending = 0;
+        entries[count].pending_version = 0;
+        if (text_equal(entries[count].name, "system")) {
+            unsigned int pending_version = 0;
+            entries[count].installed = 1;
+            entries[count].installed_version = STORE_SYSTEM_VERSION;
+            entries[count].signed_package = 1;
+            if (store_system_pending(&pending_version, 0, 0)) {
+                entries[count].pending = 1;
+                entries[count].pending_version = pending_version;
+            }
+        }
+        count++;
+    }
+    int have_system = 0;
+    for (size_t s = 0; s < count; s++) {
+        if (text_equal(entries[s].name, "system")) {
+            have_system = 1;
+            break;
+        }
+    }
+    if (!have_system && cap > 0) {
+        if (count >= cap) {
+            count = cap - 1U;
+        }
+        copy_text(entries[count].name, "system", sizeof(entries[count].name));
+        entries[count].version = STORE_SYSTEM_VERSION;
+        entries[count].signed_package = 1;
+        entries[count].installed = 1;
+        entries[count].installed_version = STORE_SYSTEM_VERSION;
+        entries[count].pending = 0;
+        entries[count].pending_version = 0;
+        unsigned int pending_version = 0;
+        if (store_system_pending(&pending_version, 0, 0)) {
+            entries[count].pending = 1;
+            entries[count].pending_version = pending_version;
+        }
         count++;
     }
     *out_count = count;
@@ -697,7 +736,13 @@ static int validate_image(struct package_image *image) {
     return parse_archive(image);
 }
 
+static int download_package_ex(const char *name, struct package_image *image, int system_package);
+
 static int download_package(const char *name, struct package_image *image) {
+    return download_package_ex(name, image, 0);
+}
+
+static int download_package_ex(const char *name, struct package_image *image, int system_package) {
     if (!name_ok(name)) {
         set_error("Invalid package name.");
         return -1;
@@ -749,6 +794,10 @@ static int download_package(const char *name, struct package_image *image) {
         return -1;
     }
 
+    if (system_package && !image->signed_package) {
+        set_error("System updates require a valid signature.");
+        return -1;
+    }
     if (image->signed_package) {
         if (field_value(http_body, len, "signature", field_signature, sizeof(field_signature)) != 0) {
             set_error("Package signature missing.");
@@ -772,7 +821,76 @@ static int download_package(const char *name, struct package_image *image) {
     if (image->path[0] == '\0') {
         package_path(name, image->path, sizeof(image->path));
     }
+    if (system_package) {
+        return 0;
+    }
     return validate_image(image);
+}
+
+unsigned int store_system_version(void) {
+    return STORE_SYSTEM_VERSION;
+}
+
+int store_system_pending(unsigned int *out_version, char *out_path, size_t path_cap) {
+    char buf[160];
+    size_t len = 0;
+    if (!vfs_is_mounted()) {
+        return 0;
+    }
+    if (vfs_read_file(STORE_SYSTEM_PENDING_PATH, buf, sizeof(buf) - 1U, &len) != 0) {
+        return 0;
+    }
+    buf[len] = '\0';
+    unsigned int version = 0;
+    size_t i = 0;
+    while (i < len && (buf[i] < '0' || buf[i] > '9')) {
+        i++;
+    }
+    if (i >= len) {
+        return 0;
+    }
+    while (i < len && buf[i] >= '0' && buf[i] <= '9') {
+        version = (version * 10U) + (unsigned int)(buf[i] - '0');
+        i++;
+    }
+    if (version == 0) {
+        return 0;
+    }
+    if (out_version != 0) {
+        *out_version = version;
+    }
+    if (out_path != 0 && path_cap > 0) {
+        copy_text(out_path, STORE_SYSTEM_STAGE_PATH, path_cap);
+    }
+    return 1;
+}
+
+int store_check(struct store_system_status *out_status) {
+    last_error[0] = '\0';
+    if (out_status == 0) {
+        set_error("Invalid system check.");
+        return -1;
+    }
+    struct store_catalog_entry entries[STORE_CATALOG_MAX];
+    size_t count = 0;
+    if (store_list(entries, STORE_CATALOG_MAX, &count) != 0) {
+        return -1;
+    }
+    out_status->current_version = STORE_SYSTEM_VERSION;
+    out_status->available_version = STORE_SYSTEM_VERSION;
+    out_status->update_available = 0;
+    out_status->pending = 0;
+    out_status->pending_version = 0;
+    for (size_t i = 0; i < count; i++) {
+        if (text_equal(entries[i].name, "system")) {
+            out_status->available_version = entries[i].version;
+            out_status->update_available = entries[i].version > STORE_SYSTEM_VERSION ? 1 : 0;
+            out_status->pending = entries[i].pending;
+            out_status->pending_version = entries[i].pending_version;
+            break;
+        }
+    }
+    return 0;
 }
 
 static void drop_sidecars(const char *name) {
@@ -938,6 +1056,56 @@ static int write_installed(const char *name, const struct package_image *image, 
     return save_registry();
 }
 
+static int stage_system(const struct package_image *image) {
+    if (ensure_parents(STORE_SYSTEM_STAGE_PATH) != 0) {
+        set_error("System staging path failed.");
+        return -1;
+    }
+    if (vfs_write_file(STORE_SYSTEM_STAGE_PATH, image->payload, image->payload_len) != 0) {
+        set_error("System staging write failed.");
+        return -1;
+    }
+    char pending[96];
+    size_t pos = 0;
+    pending[0] = '\0';
+    append_uint(pending, sizeof(pending), &pos, image->version);
+    append_text(pending, sizeof(pending), &pos, "\n");
+    append_text(pending, sizeof(pending), &pos, STORE_SYSTEM_STAGE_PATH);
+    append_text(pending, sizeof(pending), &pos, "\n");
+    if (vfs_write_file(STORE_SYSTEM_PENDING_PATH, pending, pos) != 0) {
+        (void)vfs_delete_file(STORE_SYSTEM_STAGE_PATH);
+        set_error("System pending state write failed.");
+        return -1;
+    }
+    return 0;
+}
+
+static int update_system(unsigned int *out_version, int *out_changed) {
+    struct package_image image;
+    if (download_package_ex("system", &image, 1) != 0) {
+        return -1;
+    }
+    if (image.version <= STORE_SYSTEM_VERSION) {
+        if (out_version != 0) {
+            *out_version = STORE_SYSTEM_VERSION;
+        }
+        if (out_changed != 0) {
+            *out_changed = 0;
+        }
+        return 0;
+    }
+    if (stage_system(&image) != 0) {
+        return -1;
+    }
+    if (out_version != 0) {
+        *out_version = image.version;
+    }
+    if (out_changed != 0) {
+        *out_changed = 1;
+    }
+    return 0;
+}
+
 int store_install(const char *name, unsigned int *out_version, int *out_signed) {
     last_error[0] = '\0';
     if (load_registry() != 0) {
@@ -945,6 +1113,10 @@ int store_install(const char *name, unsigned int *out_version, int *out_signed) 
     }
     if (!name_ok(name)) {
         set_error("Invalid package name.");
+        return -1;
+    }
+    if (text_equal(name, "system")) {
+        set_error("The system package is built in.");
         return -1;
     }
     if (find_installed(name) >= 0) {
@@ -1051,14 +1223,35 @@ int store_update(const char *name, unsigned int *out_version, int *out_changed) 
         return -1;
     }
     if (name != 0 && name[0] != '\0') {
+        if (text_equal(name, "system")) {
+            return update_system(out_version, out_changed);
+        }
         return update_one(name, out_version, out_changed);
-    }
-    if (installed_count == 0) {
-        set_error("No installed packages.");
-        return -1;
     }
     int changed_any = 0;
     unsigned int last_version = 0;
+    unsigned int system_version = 0;
+    int system_changed = 0;
+    if (update_system(&system_version, &system_changed) != 0) {
+        if (!text_equal(last_error, "Package not found.")) {
+            return -1;
+        }
+        last_error[0] = '\0';
+        system_changed = 0;
+    }
+    if (system_changed) {
+        changed_any = 1;
+        last_version = system_version;
+    }
+    if (installed_count == 0) {
+        if (out_changed != 0) {
+            *out_changed = changed_any;
+        }
+        if (out_version != 0) {
+            *out_version = changed_any ? last_version : STORE_SYSTEM_VERSION;
+        }
+        return 0;
+    }
     size_t count = installed_count;
     char names[STORE_CATALOG_MAX][STORE_NAME_MAX];
     for (size_t i = 0; i < count; i++) {
@@ -1091,6 +1284,10 @@ int store_remove(const char *name) {
     }
     if (!name_ok(name)) {
         set_error("Invalid package name.");
+        return -1;
+    }
+    if (text_equal(name, "system")) {
+        set_error("The system package cannot be removed.");
         return -1;
     }
     int idx = find_installed(name);
