@@ -6,6 +6,7 @@
 
 #define MEM_MAX_POOLS 4
 #define MEM_MAX_REGIONS 64
+#define MEM_MAX_ALLOCS 64
 
 typedef enum {
     MEM_POOL_DMA = 0,
@@ -21,6 +22,7 @@ typedef struct {
     uint64_t used_bytes;
     uint64_t free_bytes;
     uint64_t allocated_bytes;
+    uint64_t alloc_count;
 } mem_pool_t;
 
 typedef struct {
@@ -30,6 +32,17 @@ typedef struct {
     mem_pool_id_t pool;
     const char *kind;
 } mem_region_t;
+
+typedef struct {
+    mem_pool_id_t pool;
+    uint64_t offset;
+    uint64_t bytes;
+    uint64_t charged;
+    uint64_t pages;
+    uint64_t address;
+    uint32_t sequence;
+    int active;
+} mem_alloc_record_t;
 
 void mem_init(void);
 uint32_t mem_pool_count(void);

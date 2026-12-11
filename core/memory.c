@@ -1,6 +1,7 @@
 #include "memory.h"
 #include "shell.h"
 #include "../boot/requests.h"
+#include "../mm/pmm.h"
 #include "../mm/vmm.h"
 
 #define MEM_DMA_LIMIT 0x1000000ULL
@@ -11,6 +12,8 @@ static mem_region_t region_table[MEM_MAX_REGIONS];
 static uint32_t region_count = 0;
 static uint64_t pool_cursor[MEM_MAX_POOLS];
 static uint64_t pool_limit[MEM_MAX_POOLS];
+static mem_alloc_record_t alloc_table[MEM_MAX_ALLOCS];
+static uint32_t alloc_sequence = 0;
 static int memory_ready = 0;
 
 static int text_equal(const char *a, const char *b) {
@@ -216,9 +219,20 @@ void mem_init(void) {
         pool_table[i].used_bytes = 0;
         pool_table[i].free_bytes = 0;
         pool_table[i].allocated_bytes = 0;
+        pool_table[i].alloc_count = 0;
         pool_cursor[i] = 0;
         pool_limit[i] = 0;
     }
+    for (i = 0; i < MEM_MAX_ALLOCS; i++) {
+        alloc_table[i].active = 0;
+        alloc_table[i].offset = 0;
+        alloc_table[i].bytes = 0;
+        alloc_table[i].charged = 0;
+        alloc_table[i].pages = 0;
+        alloc_table[i].address = 0;
+        alloc_table[i].sequence = 0;
+    }
+    alloc_sequence = 0;
     map = memmap_request.response;
     if (map != 0 && map->entries != 0) {
         for (i = 0; i < map->entry_count; i++) {
@@ -278,52 +292,115 @@ int mem_pool_info(mem_pool_id_t pool, mem_pool_t *out) {
     return 0;
 }
 
+static int find_free_record(void) {
+    uint32_t i;
+    for (i = 0; i < MEM_MAX_ALLOCS; i++) {
+        if (!alloc_table[i].active) {
+            return (int)i;
+        }
+    }
+    return -1;
+}
+
+static void clear_extent(uint64_t phys, uint64_t bytes) {
+    uint8_t *dst = (uint8_t *)vmm_phys_to_virt(phys);
+    uint64_t i;
+    if (dst == 0) {
+        return;
+    }
+    for (i = 0; i < bytes; i++) {
+        dst[i] = 0;
+    }
+}
+
 uint64_t mem_pool_alloc(mem_pool_id_t pool, uint64_t bytes) {
     uint32_t idx;
-    uint64_t aligned;
-    uint64_t addr;
+    uint64_t pages;
+    uint64_t charged;
+    int slot;
+    void *phys_ptr;
+    uint64_t phys;
     if ((uint32_t)pool >= MEM_MAX_POOLS || bytes == 0) {
         return 0;
     }
     idx = (uint32_t)pool;
-    aligned = (bytes + 15ULL) & ~15ULL;
-    if (aligned < bytes || aligned > pool_table[idx].free_bytes) {
-        return 0;
-    }
     if (pool_table[idx].total_bytes == 0) {
         return 0;
     }
-    addr = pool_cursor[idx];
-    if (pool_limit[idx] != 0 && addr + aligned > pool_limit[idx] && aligned <= pool_table[idx].free_bytes) {
-        addr = pool_cursor[idx];
+    pages = (bytes + (PMM_PAGE_SIZE - 1ULL)) / PMM_PAGE_SIZE;
+    if (pages == 0 || pages > (~0ULL / PMM_PAGE_SIZE)) {
+        return 0;
     }
-    pool_cursor[idx] = addr + aligned;
-    pool_table[idx].used_bytes += aligned;
+    charged = pages * PMM_PAGE_SIZE;
+    if (charged < bytes || charged > pool_table[idx].free_bytes || charged > pool_table[idx].total_bytes) {
+        return 0;
+    }
+    slot = find_free_record();
+    if (slot < 0) {
+        return 0;
+    }
+    phys_ptr = pages == 1 ? pmm_alloc_page() : pmm_alloc_pages((size_t)pages);
+    if (phys_ptr == 0) {
+        return 0;
+    }
+    phys = (uint64_t)(uintptr_t)phys_ptr;
+    if (phys == 0) {
+        return 0;
+    }
+    clear_extent(phys, charged);
+    alloc_table[slot].pool = pool;
+    alloc_table[slot].offset = phys;
+    alloc_table[slot].bytes = bytes;
+    alloc_table[slot].charged = charged;
+    alloc_table[slot].pages = pages;
+    alloc_table[slot].address = phys;
+    alloc_table[slot].sequence = ++alloc_sequence;
+    alloc_table[slot].active = 1;
+    pool_table[idx].used_bytes += charged;
+    pool_table[idx].alloc_count++;
+    pool_cursor[idx] = phys;
     refresh_pool_free(idx);
-    if (addr == 0) {
-        return 1;
-    }
-    return addr;
+    return phys;
 }
 
 int mem_pool_free(mem_pool_id_t pool, uint64_t bytes) {
     uint32_t idx;
-    uint64_t aligned;
+    int found = -1;
+    uint32_t i;
+    mem_alloc_record_t *record;
     if ((uint32_t)pool >= MEM_MAX_POOLS || bytes == 0) {
         return -1;
     }
     idx = (uint32_t)pool;
-    aligned = (bytes + 15ULL) & ~15ULL;
-    if (aligned > pool_table[idx].used_bytes) {
-        if (bytes > pool_table[idx].used_bytes) {
-            return -1;
+    for (i = 0; i < MEM_MAX_ALLOCS; i++) {
+        if (alloc_table[i].active && alloc_table[i].pool == pool && alloc_table[i].bytes == bytes) {
+            if (found < 0 || alloc_table[i].sequence > alloc_table[found].sequence) {
+                found = (int)i;
+            }
         }
-        aligned = bytes;
     }
-    pool_table[idx].used_bytes -= aligned;
-    if (pool_cursor[idx] >= aligned) {
-        pool_cursor[idx] -= aligned;
+    if (found < 0) {
+        return -1;
     }
+    record = &alloc_table[found];
+    if (record->charged > pool_table[idx].used_bytes) {
+        return -1;
+    }
+    if (record->pages == 1) {
+        pmm_free_page((void *)(uintptr_t)record->address);
+    } else if (record->pages > 1) {
+        pmm_free_pages((void *)(uintptr_t)record->address, (size_t)record->pages);
+    }
+    pool_table[idx].used_bytes -= record->charged;
+    if (pool_table[idx].alloc_count > 0) {
+        pool_table[idx].alloc_count--;
+    }
+    record->active = 0;
+    record->bytes = 0;
+    record->charged = 0;
+    record->pages = 0;
+    record->address = 0;
+    record->offset = 0;
     refresh_pool_free(idx);
     return 0;
 }
@@ -342,8 +419,36 @@ static void print_pools(void) {
         emit_green_u64(pool->free_bytes);
         emit_amber(" allocated ");
         emit_green_u64(pool->allocated_bytes);
+        emit_amber(" allocs ");
+        emit_green_u64(pool->alloc_count);
         emit_newline();
     }
+}
+
+static void print_extents(void) {
+    uint32_t i;
+    uint32_t shown = 0;
+    for (i = 0; i < MEM_MAX_ALLOCS; i++) {
+        const mem_alloc_record_t *record = &alloc_table[i];
+        if (!record->active) {
+            continue;
+        }
+        emit_amber("extent ");
+        emit_green_u64(i);
+        emit_amber(" pool ");
+        emit_green(pool_table[(uint32_t)record->pool].name);
+        emit_amber(" addr ");
+        emit_green_hex(record->address);
+        emit_amber(" bytes ");
+        emit_green_u64(record->bytes);
+        emit_amber(" pages ");
+        emit_green_u64(record->pages);
+        emit_newline();
+        shown++;
+    }
+    emit_amber("extents ");
+    emit_green_u64(shown);
+    emit_newline();
 }
 
 static void print_regions(void) {
@@ -398,10 +503,12 @@ int mem_execute_command(const char *line) {
     }
     if (text_equal(line, "mem") || text_equal(line, "mem pools")) {
         print_pools();
+        print_extents();
         return 0;
     }
     if (text_equal(line, "mem info")) {
         print_info();
+        print_extents();
         return 0;
     }
     if (text_equal(line, "mem regions")) {
@@ -442,7 +549,9 @@ int mem_execute_command(const char *line) {
         emit_amber(" pool ");
         emit_green(pool_table[(uint32_t)pid].name);
         emit_amber(" addr ");
-        emit_green_hex(addr == 1 ? 0 : addr);
+        emit_green_hex(addr);
+        emit_amber(" allocs ");
+        emit_green_u64(pool_table[(uint32_t)pid].alloc_count);
         emit_newline();
         return 0;
     }
