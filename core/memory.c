@@ -192,6 +192,35 @@ static void refresh_pool_free(uint32_t idx) {
     pool_table[idx].allocated_bytes = pool_table[idx].used_bytes;
 }
 
+static void account_usable(mem_pool_id_t pool, uint64_t base, uint64_t length);
+
+static void account_usable_span(uint64_t base, uint64_t length) {
+    uint64_t end;
+    if (length == 0 || base > (~0ULL - length)) {
+        return;
+    }
+    end = base + length;
+    if (base < MEM_DMA_LIMIT) {
+        uint64_t dma_end = end < MEM_DMA_LIMIT ? end : MEM_DMA_LIMIT;
+        if (dma_end > base) {
+            account_usable(MEM_POOL_DMA, base, dma_end - base);
+        }
+    }
+    {
+        uint64_t normal_start = base > MEM_DMA_LIMIT ? base : MEM_DMA_LIMIT;
+        uint64_t normal_end = end < MEM_HIGH_LIMIT ? end : MEM_HIGH_LIMIT;
+        if (normal_start < MEM_HIGH_LIMIT && normal_end > normal_start) {
+            account_usable(MEM_POOL_NORMAL, normal_start, normal_end - normal_start);
+        }
+    }
+    if (end > MEM_HIGH_LIMIT) {
+        uint64_t high_start = base > MEM_HIGH_LIMIT ? base : MEM_HIGH_LIMIT;
+        if (end > high_start) {
+            account_usable(MEM_POOL_HIGH, high_start, end - high_start);
+        }
+    }
+}
+
 static void account_usable(mem_pool_id_t pool, uint64_t base, uint64_t length) {
     uint32_t idx = (uint32_t)pool;
     uint64_t end;
@@ -234,7 +263,7 @@ static int extent_bounds_ok(mem_pool_id_t pool, uint64_t address, uint64_t pages
     if (pool == MEM_POOL_DMA && end > MEM_DMA_LIMIT) {
         return 0;
     }
-    if (pool == MEM_POOL_NORMAL && address >= MEM_HIGH_LIMIT) {
+    if (pool == MEM_POOL_NORMAL && (address < MEM_DMA_LIMIT || address >= MEM_HIGH_LIMIT)) {
         return 0;
     }
     if (pool == MEM_POOL_HIGH && address < MEM_HIGH_LIMIT) {
@@ -353,7 +382,7 @@ void mem_init(void) {
             kind = kind_name(entry->type);
             add_region(entry->base, entry->length, pool, kind);
             if (entry->type == LIMINE_MEMMAP_USABLE) {
-                account_usable(pool, entry->base, entry->length);
+                account_usable_span(entry->base, entry->length);
             } else if (pool == MEM_POOL_DEVICE) {
                 pool_table[MEM_POOL_DEVICE].total_bytes += entry->length;
                 if (entry->length != 0 && entry->base <= (~0ULL - entry->length)) {
