@@ -19,6 +19,7 @@
 #include "../mm/vmm.h"
 #include "../mm/heap.h"
 #include "shell.h"
+#include "smp.h"
 
 #define KERNEL_HEAP_PAGES 64
 #define PIT_TICK_HZ 100U
@@ -55,6 +56,9 @@ void kmain(void) {
 
     console_init(0xE6EDF3U, 0x141820U);
     uart16550_puts(COM1_BASE_PORT, "Console font initialized.\n");
+
+    smp_init();
+    uart16550_puts(COM1_BASE_PORT, "SMP initialized.\n");
 
     pci_init();
     uart16550_puts(COM1_BASE_PORT, "PCI bus scanned.\n");

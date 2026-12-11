@@ -34,6 +34,7 @@ The kernel is a small educational operating-system core. It runs as a 64-bit ELF
 | Input | PS/2 keyboard with Shift, arrows, Backspace, and Tab |
 | Memory | Physical page allocator, virtual memory mapping, and a kernel heap |
 | Hardware | PCI enumeration, AHCI SATA disks, Intel e1000-family NICs |
+| Processors | Multi-core bring-up, per-CPU state, and load-balanced target selection |
 | Storage | 512-byte sector block devices registered as `sd*` |
 | Filesystem | RFS1 volume with files, directories, copy, move, and compression |
 | Shell | Commands, history, aliases, scripts, pipes, redirection, and wildcards |
@@ -44,7 +45,7 @@ The kernel is a small educational operating-system core. It runs as a 64-bit ELF
 
 | Path | Role |
 | --- | --- |
-| `core/` | Kernel entry, interactive shell, package store, and user accounts |
+| `core/` | Kernel entry, interactive shell, package store, user accounts, and processor management |
 | `boot/` | Limine requests and boot protocol headers |
 | `arch/x86_64/` | GDT, IDT, PIC, PIT, and port I/O |
 | `mm/` | Physical memory, virtual memory, and heap |
@@ -537,6 +538,10 @@ Commands are grouped by purpose. The `help` command prints the full command list
 | `uptime` | Print seconds since the PIT started |
 | `ticks` | Print the PIT tick count |
 | `meminfo` | Print total and free physical pages |
+| `cpu info` | Print core count, online cores, the active CPU selection, and the least-loaded target |
+| `cpu list` | List processor IDs, local APIC IDs, roles, states, and dispatch counters |
+| `cpu select <id>` | Make the selected processor the active CPU for later diagnostics |
+| `smp stats` | Print per-CPU state, task counters, and the current selection |
 | `pci` | List enumerated PCI devices |
 | `disks` | List AHCI ports and block devices |
 | `readtest` | Read sector 0 and print the first 16 bytes |
@@ -786,6 +791,7 @@ The ISO layout copies the kernel to `/boot/kernel.elf`, installs Limine BIOS and
 
 | Component | Role |
 | --- | --- |
+| SMP | Starts application processors from the Limine multiprocessor request and tracks per-CPU state |
 | GDT | Sets up the kernel code and data segments |
 | IDT | Installs interrupt and exception gates |
 | PIC | Remaps and masks legacy IRQs |
@@ -793,6 +799,8 @@ The ISO layout copies the kernel to `/boot/kernel.elf`, installs Limine BIOS and
 | PS/2 keyboard | IRQ-driven scancode set 1 input delivered to the shell |
 
 The idle loop enables interrupts and halts until the next event.
+
+Processor bring-up reads the Limine multiprocessor response, records the bootstrap processor and each application processor, and starts application processors on private stacks. Each core tracks offline, idle, running, and halted state plus tick and task counters. `cpu select <id>` keeps the active processor selection consistent for later `cpu info`, `cpu list`, and `smp stats` output. Load balancing chooses the online core with the fewest dispatched tasks.
 
 ### 11.3 Memory
 

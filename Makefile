@@ -19,6 +19,7 @@ SRCS := \
 	core/shell.c \
 	core/store.c \
 	core/auth.c \
+	core/smp.c \
 	drivers/net/e1000.c \
 	net/net.c \
 	drivers/serial/uart16550.c \
