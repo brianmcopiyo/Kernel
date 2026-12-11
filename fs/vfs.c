@@ -643,6 +643,62 @@ int vfs_delete_file(const char *name) {
     return remove_entry_at(found_idx);
 }
 
+static int directory_is_within(uint8_t dir_idx, size_t ancestor_idx) {
+    uint8_t cur = dir_idx;
+    size_t guard = 0;
+    while (cur != 0xFFU && cur < active_sb.entry_count && guard < VFS_MAX_ENTRIES) {
+        if ((size_t)cur == ancestor_idx) {
+            return 1;
+        }
+        cur = active_sb.entries[cur].parent_index;
+        guard++;
+    }
+    return 0;
+}
+
+int vfs_rename_file(const char *old_path, const char *new_path) {
+    if (!mounted || old_path == 0 || new_path == 0 || *old_path == '\0' || *new_path == '\0') {
+        return -1;
+    }
+
+    size_t src_idx = 0;
+    if (resolve_path_entry(old_path, 0, &src_idx) != 0 || src_idx >= active_sb.entry_count) {
+        return -1;
+    }
+
+    uint8_t dest_parent = 0xFFU;
+    char dest_leaf[VFS_NAME_MAX];
+    size_t dest_dir_idx = 0;
+    if (resolve_path_entry(new_path, VFS_TYPE_DIR, &dest_dir_idx) == 0 &&
+        (dest_dir_idx == 0xFFU ||
+         (dest_dir_idx < active_sb.entry_count &&
+          entry_type_of(&active_sb.entries[dest_dir_idx]) == VFS_TYPE_DIR))) {
+        dest_parent = (uint8_t)dest_dir_idx;
+        copy_name_safe(dest_leaf, active_sb.entries[src_idx].name);
+    } else if (resolve_parent_and_leaf(new_path, &dest_parent, dest_leaf) != 0) {
+        return -1;
+    }
+
+    if (entry_type_of(&active_sb.entries[src_idx]) == VFS_TYPE_DIR) {
+        if (dest_parent == (uint8_t)src_idx || directory_is_within(dest_parent, src_idx)) {
+            return -1;
+        }
+    }
+
+    size_t existing_idx = 0;
+    if (find_entry_in_dir(dest_parent, dest_leaf, 0, &existing_idx) == 0) {
+        if (existing_idx == src_idx) {
+            return 0;
+        }
+        return -1;
+    }
+
+    copy_name_safe(active_sb.entries[src_idx].name, dest_leaf);
+    active_sb.entries[src_idx].parent_index = dest_parent;
+    rebuild_cwd_path();
+    return persist_superblock();
+}
+
 int vfs_mkdir(const char *name) {
     if (!mounted || name == 0 || *name == '\0') {
         return -1;

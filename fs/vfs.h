@@ -30,6 +30,7 @@ int vfs_write_file(const char *name, const void *buf, size_t len);
 int vfs_append_file(const char *name, const void *buf, size_t len);
 int vfs_truncate_file(const char *name, size_t new_size);
 int vfs_delete_file(const char *name);
+int vfs_rename_file(const char *old_path, const char *new_path);
 int vfs_mkdir(const char *name);
 int vfs_rmdir(const char *name);
 int vfs_chdir(const char *path);
