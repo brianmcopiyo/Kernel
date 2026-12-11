@@ -24,6 +24,9 @@ SRCS := \
 	core/smp/dispatch.c \
 	core/smp/cmd.c \
 	core/memory.c \
+	core/memory/pool.c \
+	core/memory/map.c \
+	core/memory/cmd.c \
 	core/gpu.c \
 	drivers/net/e1000.c \
 	net/net.c \
