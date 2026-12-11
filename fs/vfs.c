@@ -2,6 +2,7 @@
 #include "../block/block.h"
 
 #define VFS_SUPERBLOCK_LBA 1ULL
+#define VFS_DATA_START_LBA 8U
 
 struct __attribute__((packed)) vfs_disk_entry {
     char name[VFS_NAME_MAX];
@@ -38,7 +39,54 @@ static void copy_name_safe(char *dst, const char *src) {
         dst[i] = src[i];
         i++;
     }
-    dst[i] = '\0';
+    while (i < VFS_NAME_MAX) {
+        dst[i] = '\0';
+        i++;
+    }
+}
+
+static int persist_superblock(void) {
+    size_t sb_sectors = (sizeof(struct vfs_superblock) + BLOCK_SECTOR_SIZE - 1U) / BLOCK_SECTOR_SIZE;
+    uint8_t raw_buf[BLOCK_SECTOR_SIZE * 4U];
+    if (sb_sectors == 0 || sb_sectors > 4U) {
+        return -1;
+    }
+
+    for (size_t i = 0; i < sizeof(raw_buf); i++) {
+        raw_buf[i] = 0;
+    }
+
+    const uint8_t *src = (const uint8_t *)&active_sb;
+    for (size_t i = 0; i < sizeof(struct vfs_superblock); i++) {
+        raw_buf[i] = src[i];
+    }
+
+    return block_write_sectors(mounted_block_index, VFS_SUPERBLOCK_LBA, (uint32_t)sb_sectors, raw_buf);
+}
+
+static uint32_t allocate_sectors_for_file(size_t existing_idx, size_t byte_len) {
+    uint32_t needed_sectors = (uint32_t)((byte_len + BLOCK_SECTOR_SIZE - 1U) / BLOCK_SECTOR_SIZE);
+    if (needed_sectors == 0) {
+        needed_sectors = 1U;
+    }
+
+    uint32_t candidate = VFS_DATA_START_LBA;
+    for (size_t i = 0; i < active_sb.entry_count; i++) {
+        if (i == existing_idx) {
+            continue;
+        }
+        uint32_t entry_sectors = (active_sb.entries[i].size_bytes + (uint32_t)BLOCK_SECTOR_SIZE - 1U) /
+                                 (uint32_t)BLOCK_SECTOR_SIZE;
+        if (entry_sectors == 0) {
+            entry_sectors = 1U;
+        }
+        uint32_t entry_end = active_sb.entries[i].start_sector + entry_sectors;
+        if (entry_end > candidate) {
+            candidate = entry_end;
+        }
+    }
+
+    return candidate;
 }
 
 int vfs_mount_block(size_t block_index) {
@@ -116,6 +164,10 @@ int vfs_find_file(const char *name, struct vfs_file_info *out_info) {
     return -1;
 }
 
+int vfs_stat(const char *name, struct vfs_file_info *out_info) {
+    return vfs_find_file(name, out_info);
+}
+
 int vfs_read_file(const char *name, void *buf, size_t max_len, size_t *out_read) {
     if (!mounted || name == 0 || buf == 0 || max_len == 0) {
         return -1;
@@ -155,4 +207,64 @@ int vfs_read_file(const char *name, void *buf, size_t max_len, size_t *out_read)
         *out_read = copied;
     }
     return 0;
+}
+
+int vfs_write_file(const char *name, const void *buf, size_t len) {
+    if (!mounted || name == 0 || *name == '\0' || (buf == 0 && len > 0)) {
+        return -1;
+    }
+
+    size_t target_idx = VFS_MAX_ENTRIES;
+    for (size_t i = 0; i < active_sb.entry_count; i++) {
+        char entry_name[VFS_NAME_MAX];
+        copy_name_safe(entry_name, active_sb.entries[i].name);
+        if (str_eq(entry_name, name)) {
+            target_idx = i;
+            break;
+        }
+    }
+
+    if (target_idx == VFS_MAX_ENTRIES) {
+        if (active_sb.entry_count >= VFS_MAX_ENTRIES) {
+            return -1;
+        }
+        target_idx = active_sb.entry_count;
+    }
+
+    uint32_t start_sector = allocate_sectors_for_file(target_idx, len);
+    const uint8_t *src = (const uint8_t *)buf;
+    size_t written = 0;
+    uint32_t cur_sector = start_sector;
+
+    do {
+        uint8_t sector_buf[BLOCK_SECTOR_SIZE];
+        for (size_t i = 0; i < BLOCK_SECTOR_SIZE; i++) {
+            sector_buf[i] = 0;
+        }
+        size_t chunk = 0;
+        if (len > written) {
+            chunk = len - written;
+            if (chunk > (size_t)BLOCK_SECTOR_SIZE) {
+                chunk = (size_t)BLOCK_SECTOR_SIZE;
+            }
+            for (size_t i = 0; i < chunk; i++) {
+                sector_buf[i] = src[written + i];
+            }
+        }
+        if (block_write_sectors(mounted_block_index, cur_sector, 1U, sector_buf) != 0) {
+            return -1;
+        }
+        written += chunk;
+        cur_sector++;
+    } while (written < len);
+
+    copy_name_safe(active_sb.entries[target_idx].name, name);
+    active_sb.entries[target_idx].start_sector = start_sector;
+    active_sb.entries[target_idx].size_bytes = (uint32_t)len;
+
+    if (target_idx == active_sb.entry_count) {
+        active_sb.entry_count++;
+    }
+
+    return persist_superblock();
 }
