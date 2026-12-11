@@ -3,17 +3,43 @@
 
 #include <stddef.h>
 
+#define STORE_SYSTEM_VERSION 1
+#define STORE_SELF_VERSION 1
+#define STORE_MAX_NAME 32
+#define STORE_MAX_PATH 192
+#define STORE_MAX_ALLOW 8
+
+typedef struct {
+    char name[STORE_MAX_NAME];
+    int version;
+    int installed;
+    int signed_pkg;
+    int builtin;
+    char dir_path[STORE_MAX_PATH];
+    char entry_cmd[STORE_MAX_PATH];
+    char allow_paths[STORE_MAX_ALLOW][STORE_MAX_PATH];
+    int allow_count;
+} store_package_t;
+
+typedef struct {
+    int allow_unsigned;
+    int restrict_unsigned_reads;
+    int allow_signed_protected;
+} store_policy_t;
+
 void store_init(void);
 int store_execute_command(const char *args);
 int store_is_session_active(void);
 void store_set_session_active(int active);
 int store_check_path_access(const char *app_name, const char *path, int is_write);
+int store_launch_registered_app(const char *app_name, const char *args);
+void store_normalize_path(const char *src, char *dst, size_t dst_cap);
+int store_is_protected_path(const char *norm_path);
 
 #define STORE_NAME_MAX 20U
 #define STORE_VERSION_MAX 12U
 #define STORE_CATALOG_MAX 8U
 #define STORE_PAYLOAD_MAX 2048U
-#define STORE_SYSTEM_VERSION 1U
 #define STORE_APP_VERSION 1U
 #define STORE_SYSTEM_STAGE_PATH "/store/staging/kernel.elf"
 #define STORE_SYSTEM_PENDING_PATH "/store/system.next"

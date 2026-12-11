@@ -2627,13 +2627,18 @@ static int run_store(const char *arg) {
 
 static int run_app(const char *arg) {
     char name[32];
-    (void)next_token(arg, name, sizeof(name));
-    if (str_equals(name, "store")) {
-        store_set_session_active(1);
-        return 0;
+    const char *rest = next_token(arg, name, sizeof(name));
+    if (name[0] == '\0') {
+        shell_emit_flag_puts("Usage: app <name>\n");
+        return -1;
     }
-    shell_emit_flag_puts("Usage: app store\n");
-    return -1;
+    if (store_launch_registered_app(name, rest) != 0) {
+        shell_emit_flag_puts("App not found: ");
+        shell_emit_puts(name);
+        shell_emit_puts("\n");
+        return -1;
+    }
+    return 0;
 }
 
 static int dispatch_single_command(const char *cmd);
@@ -2824,6 +2829,12 @@ static int dispatch_single_command(const char *cmd) {
     }
     if (str_equals(cmd, "clear")) {
         console_init(0xE6EDF3U, 0x141820U);
+        return 0;
+    }
+
+    char app_name[32];
+    const char *app_args = next_token(cmd, app_name, sizeof(app_name));
+    if (app_name[0] != '\0' && store_launch_registered_app(app_name, app_args) == 0) {
         return 0;
     }
 

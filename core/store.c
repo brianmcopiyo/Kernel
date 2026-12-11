@@ -45,6 +45,8 @@ static char http_body[STORE_HTTP_MAX];
 int store_system_pending(unsigned int *out_version, char *out_path, size_t path_cap);
 static void load_allow(const char *name, char *out, size_t cap);
 static int find_installed(const char *name);
+static void store_emit_label(const char *s);
+static void store_emit_data(const char *s);
 
 static void set_error(const char *text) {
     size_t i = 0;
@@ -1063,6 +1065,158 @@ static int extract_image(const char *name, const struct package_image *image) {
     return 0;
 }
 
+static void app_dir_path(const char *name, char *out, size_t cap) {
+    size_t pos = 0;
+    out[0] = '\0';
+    append_text(out, cap, &pos, "/apps/");
+    append_text(out, cap, &pos, name);
+}
+
+static int ensure_app_dir(const char *dir) {
+    struct vfs_file_info info;
+    if (vfs_stat("/apps", &info) != 0) {
+        if (vfs_mkdir("/apps") != 0) {
+            return -1;
+        }
+    }
+    if (vfs_stat(dir, &info) != 0) {
+        if (vfs_mkdir(dir) != 0) {
+            return -1;
+        }
+    }
+    return 0;
+}
+
+static int save_app_registry(void);
+static void ensure_store_app_dir(void);
+
+static void ensure_store_app_dir(void) {
+    struct vfs_file_info info;
+    if (vfs_stat("/apps/store", &info) == 0) {
+        return;
+    }
+    if (ensure_app_dir("/apps/store") != 0) {
+        return;
+    }
+    const char *manifest = "name=store\nversion=1\nsigned=1\nentry=app.bin\n";
+    (void)vfs_write_file("/apps/store/manifest.cfg", manifest, text_len(manifest));
+    (void)vfs_write_file("/apps/store/app.bin", "store app v1\n", 13U);
+}
+
+static int write_app_dir(const char *name, const struct package_image *image) {
+    if (name == 0 || image == 0 || text_equal(name, "system")) {
+        return 0;
+    }
+    char dir[64];
+    app_dir_path(name, dir, sizeof(dir));
+    if (ensure_app_dir(dir) != 0) {
+        set_error("App directory create failed.");
+        return -1;
+    }
+    char path[96];
+    size_t pos = 0;
+    path[0] = '\0';
+    append_text(path, sizeof(path), &pos, dir);
+    append_text(path, sizeof(path), &pos, "/app.bin");
+    if (vfs_write_file(path, image->payload, image->payload_len) != 0) {
+        set_error("App payload write failed.");
+        return -1;
+    }
+    char manifest[256];
+    size_t mpos = 0;
+    manifest[0] = '\0';
+    append_text(manifest, sizeof(manifest), &mpos, "name=");
+    append_text(manifest, sizeof(manifest), &mpos, name);
+    append_text(manifest, sizeof(manifest), &mpos, "\nversion=");
+    append_uint(manifest, sizeof(manifest), &mpos, image->version);
+    append_text(manifest, sizeof(manifest), &mpos, "\nsigned=");
+    append_text(manifest, sizeof(manifest), &mpos, image->signed_package ? "1" : "0");
+    append_text(manifest, sizeof(manifest), &mpos, "\nentry=app.bin\n");
+    if (image->allow[0] != '\0') {
+        append_text(manifest, sizeof(manifest), &mpos, "allow=");
+        append_text(manifest, sizeof(manifest), &mpos, image->allow);
+        append_text(manifest, sizeof(manifest), &mpos, "\n");
+    }
+    pos = 0;
+    path[0] = '\0';
+    append_text(path, sizeof(path), &pos, dir);
+    append_text(path, sizeof(path), &pos, "/manifest.cfg");
+    if (vfs_write_file(path, manifest, mpos) != 0) {
+        set_error("App manifest write failed.");
+        return -1;
+    }
+    return save_app_registry();
+}
+
+static void remove_app_dir(const char *name) {
+    if (name == 0 || text_equal(name, "system")) {
+        return;
+    }
+    char dir[64];
+    app_dir_path(name, dir, sizeof(dir));
+    char path[96];
+    size_t pos = 0;
+    path[0] = '\0';
+    append_text(path, sizeof(path), &pos, dir);
+    append_text(path, sizeof(path), &pos, "/manifest.cfg");
+    (void)vfs_delete_file(path);
+    pos = 0;
+    path[0] = '\0';
+    append_text(path, sizeof(path), &pos, dir);
+    append_text(path, sizeof(path), &pos, "/app.bin");
+    (void)vfs_delete_file(path);
+    (void)vfs_rmdir(dir, 1);
+}
+
+static int save_app_registry(void) {
+    if (!vfs_is_mounted()) {
+        return 0;
+    }
+    if (load_registry() != 0) {
+        return -1;
+    }
+    char out[STORE_PAYLOAD_MAX];
+    size_t pos = 0;
+    out[0] = '\0';
+    append_text(out, sizeof(out), &pos, "system|");
+    append_uint(out, sizeof(out), &pos, STORE_SYSTEM_VERSION);
+    append_text(out, sizeof(out), &pos, "|1|/boot|\n");
+    int have_store = 0;
+    for (size_t i = 0; i < installed_count; i++) {
+        if (text_equal(installed_table[i].name, "system")) {
+            continue;
+        }
+        if (text_equal(installed_table[i].name, "store")) {
+            have_store = 1;
+        }
+        append_text(out, sizeof(out), &pos, installed_table[i].name);
+        append_text(out, sizeof(out), &pos, "|");
+        append_uint(out, sizeof(out), &pos, installed_table[i].version);
+        append_text(out, sizeof(out), &pos, "|");
+        append_text(out, sizeof(out), &pos, installed_table[i].signed_package ? "1" : "0");
+        append_text(out, sizeof(out), &pos, "|/apps/");
+        append_text(out, sizeof(out), &pos, installed_table[i].name);
+        append_text(out, sizeof(out), &pos, "|\n");
+    }
+    if (!have_store) {
+        append_text(out, sizeof(out), &pos, "store|");
+        append_uint(out, sizeof(out), &pos, STORE_APP_VERSION);
+        append_text(out, sizeof(out), &pos, "|1|/apps/store|\n");
+    }
+    struct vfs_file_info info;
+    if (vfs_stat("/apps", &info) != 0) {
+        if (vfs_mkdir("/apps") != 0) {
+            set_error("App registry directory failed.");
+            return -1;
+        }
+    }
+    if (vfs_write_file("/apps/registry.db", out, pos) != 0) {
+        set_error("App registry write failed.");
+        return -1;
+    }
+    return 0;
+}
+
 static int write_installed(const char *name, const struct package_image *image, int replace) {
     if (extract_image(name, image) != 0) {
         return -1;
@@ -1083,7 +1237,10 @@ static int write_installed(const char *name, const struct package_image *image, 
     }
     installed_table[idx].version = image->version;
     installed_table[idx].signed_package = image->signed_package;
-    return save_registry();
+    if (save_registry() != 0) {
+        return -1;
+    }
+    return write_app_dir(name, image);
 }
 
 static int payload_is_elf(const char *payload, size_t len) {
@@ -1481,11 +1638,15 @@ int store_uninstall(const char *name) {
         return -1;
     }
     remove_owned_files(name);
+    remove_app_dir(name);
     for (size_t i = (size_t)idx; i + 1U < installed_count; i++) {
         installed_table[i] = installed_table[i + 1U];
     }
     installed_count--;
-    return save_registry();
+    if (save_registry() != 0) {
+        return -1;
+    }
+    return save_app_registry();
 }
 
 int store_set_unsigned_allowed(int allowed) {
@@ -1737,6 +1898,100 @@ void store_init(void) {
     vfs_set_signed_protect(0);
     vfs_set_restricted(0);
     vfs_set_app_policy(0, "");
+    if (vfs_is_mounted()) {
+        ensure_store_app_dir();
+        (void)save_app_registry();
+    }
+}
+
+void store_normalize_path(const char *src, char *dst, size_t dst_cap) {
+    if (dst == 0 || dst_cap == 0) {
+        return;
+    }
+    if (vfs_normalize_path(src, dst, dst_cap) != 0) {
+        dst[0] = '\0';
+    }
+}
+
+int store_is_protected_path(const char *norm_path) {
+    return vfs_path_protected(norm_path);
+}
+
+static int read_manifest_exec(const char *name, char *out, size_t cap) {
+    out[0] = '\0';
+    char dir[64];
+    app_dir_path(name, dir, sizeof(dir));
+    char path[96];
+    size_t pos = 0;
+    path[0] = '\0';
+    append_text(path, sizeof(path), &pos, dir);
+    append_text(path, sizeof(path), &pos, "/manifest.cfg");
+    char buf[256];
+    size_t len = 0;
+    if (vfs_read_file(path, buf, sizeof(buf) - 1U, &len) != 0) {
+        return -1;
+    }
+    buf[len] = '\0';
+    size_t i = 0;
+    while (i < len) {
+        if ((i == 0 || buf[i - 1U] == '\n') && i + 5U <= len &&
+            buf[i] == 'e' && buf[i + 1U] == 'x' && buf[i + 2U] == 'e' && buf[i + 3U] == 'c' && buf[i + 4U] == '=') {
+            size_t n = 0;
+            i += 5U;
+            while (i < len && buf[i] != '\n' && buf[i] != '\r' && n + 1U < cap) {
+                out[n++] = buf[i++];
+            }
+            out[n] = '\0';
+            return n > 0 ? 0 : -1;
+        }
+        i++;
+    }
+    return -1;
+}
+
+int store_launch_registered_app(const char *app_name, const char *args) {
+    if (app_name == 0 || app_name[0] == '\0') {
+        return -1;
+    }
+    if (text_equal(app_name, "store")) {
+        store_set_session_active(1);
+        if (args != 0 && args[0] != '\0') {
+            return store_execute_command(args);
+        }
+        return 0;
+    }
+    if (load_registry() != 0) {
+        return -1;
+    }
+    int idx = find_installed(app_name);
+    if (idx < 0 && !text_equal(app_name, "system")) {
+        set_error("App not installed.");
+        return -1;
+    }
+    char exec_cmd[96];
+    if (read_manifest_exec(app_name, exec_cmd, sizeof(exec_cmd)) == 0) {
+        char full[128];
+        size_t pos = 0;
+        full[0] = '\0';
+        append_text(full, sizeof(full), &pos, exec_cmd);
+        if (args != 0 && args[0] != '\0') {
+            append_text(full, sizeof(full), &pos, " ");
+            append_text(full, sizeof(full), &pos, args);
+        }
+        return shell_execute_line(full);
+    }
+    store_emit_label("App ");
+    store_emit_data(app_name);
+    store_emit_label(" dir=");
+    if (text_equal(app_name, "system")) {
+        store_emit_data("/boot");
+    } else {
+        char dir[64];
+        app_dir_path(app_name, dir, sizeof(dir));
+        store_emit_data(dir);
+    }
+    store_emit_data("\n");
+    return 0;
 }
 
 int store_is_session_active(void) {
@@ -1862,6 +2117,12 @@ int store_execute_command(const char *args) {
             if (entries[i].installed) {
                 store_emit_label(" local=");
                 store_emit_dec(entries[i].installed_version);
+                if (!text_equal(entries[i].name, "system")) {
+                    char dir[64];
+                    app_dir_path(entries[i].name, dir, sizeof(dir));
+                    store_emit_label(" dir=");
+                    store_emit_data(dir);
+                }
             }
             if (entries[i].pending) {
                 store_emit_label(" pending=");
