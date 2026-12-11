@@ -5,8 +5,10 @@
 #include <stdint.h>
 
 #define MEM_MAX_POOLS 4
-#define MEM_MAX_REGIONS 64
-#define MEM_MAX_ALLOCS 64
+#define MEM_MAX_REGIONS 96
+#define MEM_MAX_ALLOCS 256
+#define MEM_PAGE_SIZE 4096ULL
+#define MEM_GUARD_MAGIC 0x4D454D47U
 
 typedef enum {
     MEM_POOL_DMA = 0,
@@ -41,7 +43,9 @@ typedef struct {
     uint64_t pages;
     uint64_t address;
     uint32_t sequence;
+    uint32_t guard;
     int active;
+    int cached;
 } mem_alloc_record_t;
 
 void mem_init(void);

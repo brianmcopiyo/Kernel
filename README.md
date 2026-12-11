@@ -540,9 +540,9 @@ Commands are grouped by purpose. The `help` command prints the full command list
 | `uptime` | Print seconds since the PIT started |
 | `ticks` | Print the PIT tick count |
 | `meminfo` | Print total and free physical pages |
-| `mem info` | Print pool count, region count, total, used, and free bytes, plus active page extents |
-| `mem pools` | List DMA, normal, high, and device pools with total, used, free, allocated bytes, allocation counts, and extents |
-| `mem regions` | List classified memory-map regions with pool, kind, physical base, virtual base, and size |
+| `mem info` | Print pool count, region count, extents, fragments, and total, used, and free bytes |
+| `mem pools` | List DMA, normal, high, and device pools with total, used, free, allocated bytes, allocation counts, fragments, and extents |
+| `mem regions` | List classified memory-map regions with pool, kind, physical base, virtual base, size, free bytes, and fragment count |
 | `mem alloc <pool> <bytes>` | Allocate page-backed bytes from the named pool and record the extent |
 | `mem free <pool> <bytes>` | Release a matching outstanding allocation of that size from the named pool |
 | `cpu info` | Print core count, online cores, the active CPU selection, and the least-loaded target |
@@ -824,7 +824,7 @@ Processor bring-up reads the Limine multiprocessor response, records the bootstr
 
 AHCI and e1000 register spaces are mapped into high canonical addresses before MMIO access.
 
-Memory pools classify Limine memory-map entries into DMA memory below 16 MiB, normal memory below 4 GiB, high memory at or above 4 GiB, and device memory for framebuffer and reserved-mapped ranges. Regions record usable, kernel and module, framebuffer, reclaimable, and reserved kinds, plus the higher-half virtual base of each physical range. Pool allocation takes physical pages, charges the page-rounded extent to the named pool, and records the address, requested bytes, and page count. Release returns those pages only when the named pool has an outstanding allocation of the requested size. Zero-length requests, allocations that exceed free capacity, and unbalanced frees are rejected. Pool output reports used, free, allocated bytes, allocation counts, and active extents.
+Memory pools classify Limine memory-map entries into DMA memory below 16 MiB, normal memory below 4 GiB, high memory at or above 4 GiB, and device memory for framebuffer and reserved-mapped ranges. Regions record usable, kernel and module, framebuffer, reclaimable, and reserved kinds, plus the higher-half virtual base of each physical range. Pool allocation aligns the request, takes page-backed extents, adds a guard page, and records the address, requested bytes, and page count. Freed extents stay cached for reuse and coalesce with adjacent free extents of the same pool. Release succeeds only when the named pool has an outstanding allocation of the requested size and the guard word is intact. Zero-length requests, allocations that exceed free capacity, and unbalanced frees are rejected. A spinlock protects pool tables. `mem info`, `mem pools`, and `mem regions` report used, free, allocated bytes, allocation counts, active extents, cached fragments, and free-byte telemetry.
 
 ### 11.4 PCI
 
@@ -911,8 +911,8 @@ GPU discovery records each Limine framebuffer and each PCI display device of cla
 | Processor records | 128 |
 | Processor dispatch queue | 8 |
 | Memory pools | 4 |
-| Memory regions | 64 |
-| Memory allocation records | 64 |
+| Memory regions | 96 |
+| Memory allocation records | 256 |
 | GPU adapters | 8 |
 | Store package name | 19 characters |
 | Store payload | 2048 bytes |
