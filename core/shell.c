@@ -186,7 +186,11 @@ static void run_ls(void) {
             } else {
                 console_puts(" ");
                 console_put_dec(info.size);
-                console_puts("B\n");
+                console_puts("B");
+                if ((info.flags & VFS_FLAG_COMPRESSED) != 0) {
+                    console_puts(" compressed");
+                }
+                console_puts("\n");
             }
         }
     }
@@ -219,6 +223,9 @@ static void run_stat(const char *arg) {
     console_put_dec(info.start_sector);
     console_puts(" type=");
     console_puts((info.type == VFS_TYPE_DIR) ? "dir" : "file");
+    if ((info.flags & VFS_FLAG_COMPRESSED) != 0) {
+        console_puts(" compressed");
+    }
     console_puts("\n");
 }
 
@@ -403,6 +410,143 @@ static void run_mv(const char *arg) {
     console_puts("\n");
 }
 
+static void run_cp(const char *arg) {
+    arg = skip_spaces(arg);
+    if (*arg == '\0') {
+        console_puts("Usage: cp <src> <dst>\n");
+        return;
+    }
+    if (!vfs_is_mounted()) {
+        console_puts("Filesystem not mounted.\n");
+        return;
+    }
+
+    char src_path[VFS_PATH_MAX];
+    char dst_path[VFS_PATH_MAX];
+    copy_path_token(arg, src_path, VFS_PATH_MAX, &arg);
+    arg = skip_spaces(arg);
+    copy_path_token(arg, dst_path, VFS_PATH_MAX, &arg);
+
+    if (src_path[0] == '\0' || dst_path[0] == '\0') {
+        console_puts("Usage: cp <src> <dst>\n");
+        return;
+    }
+
+    if (vfs_copy_file(src_path, dst_path) != 0) {
+        console_puts("Copy failed: ");
+        console_puts(src_path);
+        console_puts("\n");
+        return;
+    }
+
+    console_puts("Copied ");
+    console_puts(src_path);
+    console_puts(" to ");
+    console_puts(dst_path);
+    console_puts("\n");
+}
+
+static void run_df(void) {
+    if (!vfs_is_mounted()) {
+        console_puts("Filesystem not mounted.\n");
+        return;
+    }
+
+    struct vfs_usage_info usage;
+    if (vfs_get_usage(&usage) != 0) {
+        console_puts("Usage query failed.\n");
+        return;
+    }
+
+    console_puts("Entries: ");
+    console_put_dec(usage.used_entries);
+    console_puts("/");
+    console_put_dec(usage.max_entries);
+    console_puts("\nAllocated sectors: ");
+    console_put_dec(usage.allocated_sectors);
+    console_puts("\nFile bytes: ");
+    console_put_dec(usage.total_file_bytes);
+    console_puts("\n");
+}
+
+static void run_compress(const char *arg) {
+    arg = skip_spaces(arg);
+    if (*arg == '\0') {
+        console_puts("Usage: compress <src> <dst>\n");
+        return;
+    }
+    if (!vfs_is_mounted()) {
+        console_puts("Filesystem not mounted.\n");
+        return;
+    }
+
+    char src_path[VFS_PATH_MAX];
+    char dst_path[VFS_PATH_MAX];
+    copy_path_token(arg, src_path, VFS_PATH_MAX, &arg);
+    arg = skip_spaces(arg);
+    copy_path_token(arg, dst_path, VFS_PATH_MAX, &arg);
+
+    if (src_path[0] == '\0' || dst_path[0] == '\0') {
+        console_puts("Usage: compress <src> <dst>\n");
+        return;
+    }
+
+    size_t compressed_size = 0;
+    if (vfs_compress_file(src_path, dst_path, &compressed_size) != 0) {
+        console_puts("Compress failed: ");
+        console_puts(src_path);
+        console_puts("\n");
+        return;
+    }
+
+    console_puts("Compressed ");
+    console_puts(src_path);
+    console_puts(" to ");
+    console_puts(dst_path);
+    console_puts(" (");
+    console_put_dec(compressed_size);
+    console_puts("B)\n");
+}
+
+static void run_decompress(const char *arg) {
+    arg = skip_spaces(arg);
+    if (*arg == '\0') {
+        console_puts("Usage: decompress <src> <dst>\n");
+        return;
+    }
+    if (!vfs_is_mounted()) {
+        console_puts("Filesystem not mounted.\n");
+        return;
+    }
+
+    char src_path[VFS_PATH_MAX];
+    char dst_path[VFS_PATH_MAX];
+    copy_path_token(arg, src_path, VFS_PATH_MAX, &arg);
+    arg = skip_spaces(arg);
+    copy_path_token(arg, dst_path, VFS_PATH_MAX, &arg);
+
+    if (src_path[0] == '\0' || dst_path[0] == '\0') {
+        console_puts("Usage: decompress <src> <dst>\n");
+        return;
+    }
+
+    size_t decompressed_size = 0;
+    if (vfs_decompress_file(src_path, dst_path, &decompressed_size) != 0) {
+        console_puts("Decompress failed: ");
+        console_puts(src_path);
+        console_puts("\n");
+        return;
+    }
+
+    console_puts("Decompressed ");
+    console_puts(src_path);
+    console_puts(" to ");
+    console_puts(dst_path);
+    console_puts(" (");
+    console_put_dec(decompressed_size);
+    console_puts("B)\n");
+}
+
 static void run_mkdir(const char *arg) {
     arg = skip_spaces(arg);
     if (*arg == '\0') {
@@ -429,7 +573,7 @@ static void run_mkdir(const char *arg) {
 static void run_rmdir(const char *arg) {
     arg = skip_spaces(arg);
     if (*arg == '\0') {
-        console_puts("Usage: rmdir <path>\n");
+        console_puts("Usage: rmdir [-r] <path>\n");
         return;
     }
     if (!vfs_is_mounted()) {
@@ -437,7 +581,17 @@ static void run_rmdir(const char *arg) {
         return;
     }
 
-    if (vfs_rmdir(arg, 0) != 0) {
+    int recursive = 0;
+    if (arg[0] == '-' && arg[1] == 'r' && (arg[2] == '\0' || arg[2] == ' ')) {
+        recursive = 1;
+        arg = skip_spaces(arg + 2);
+    }
+    if (*arg == '\0') {
+        console_puts("Usage: rmdir [-r] <path>\n");
+        return;
+    }
+
+    if (vfs_rmdir(arg, recursive) != 0) {
         console_puts("Remove directory failed: ");
         console_puts(arg);
         console_puts("\n");
@@ -484,7 +638,7 @@ static void execute_command(const char *cmd) {
     }
 
     if (str_equals(cmd, "help")) {
-        console_puts("Commands: help, uptime, ticks, meminfo, pci, disks, readtest, ls, stat, cat, write, append, truncate, rm, mv, mkdir, rmdir, cd, pwd, clear\n");
+        console_puts("Commands: help, uptime, ticks, meminfo, pci, disks, readtest, ls, stat, cat, write, append, truncate, rm, cp, mv, mkdir, rmdir, cd, pwd, df, compress, decompress, clear\n");
     } else if (str_equals(cmd, "uptime")) {
         uint64_t ticks = pit_get_ticks();
         uint32_t freq = pit_get_frequency();
@@ -519,6 +673,8 @@ static void execute_command(const char *cmd) {
         run_append(cmd + 6);
     } else if (str_starts_with(cmd, "truncate")) {
         run_truncate(cmd + 8);
+    } else if (str_equals(cmd, "cp") || str_starts_with(cmd, "cp ")) {
+        run_cp(cmd + 2);
     } else if (str_equals(cmd, "mv") || str_starts_with(cmd, "mv ")) {
         run_mv(cmd + 2);
     } else if (str_starts_with(cmd, "mkdir")) {
@@ -531,6 +687,12 @@ static void execute_command(const char *cmd) {
         run_cd(cmd + 2);
     } else if (str_equals(cmd, "pwd")) {
         run_pwd();
+    } else if (str_equals(cmd, "df")) {
+        run_df();
+    } else if (str_equals(cmd, "compress") || str_starts_with(cmd, "compress ")) {
+        run_compress(cmd + 8);
+    } else if (str_equals(cmd, "decompress") || str_starts_with(cmd, "decompress ")) {
+        run_decompress(cmd + 10);
     } else if (str_equals(cmd, "clear")) {
         console_init(0xE6EDF3U, 0x141820U);
     } else {
