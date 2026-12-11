@@ -128,7 +128,7 @@ Useful Make variables:
 make run
 ```
 
-This starts QEMU with `-M q35`, boots the ISO, and connects COM1 to the terminal. Serial output is also mirrored on the framebuffer console.
+This starts QEMU with `-M q35`, boots the ISO, and connects COM1 to the terminal. Serial output is also mirrored on the framebuffer console. Limine loads the higher-half kernel from `boot():/boot/kernel.elf`. A staged system update is kept on the RFS1 volume and must be placed at that Limine path before the next boot.
 
 ### 3.2 Disk attachment
 
@@ -444,7 +444,7 @@ The sample server in `tools/app_server.py` publishes:
 | `notes` | 2 | Signed |
 | `system` | 1 by default, or `/tmp/store-system-version` | Signed |
 
-The running system is a built-in package named `system`. Its current version is compiled as `1`. `store list` always shows that entry as installed, with the compiled version as the local version. When the catalog offers a higher system version, the listing also shows the available version.
+The running system is a built-in package named `system`. Its current version is compiled as `1`. `store list` always shows that entry as installed, with the compiled version as the local version. When the catalog offers a higher system version, the listing also shows the available version. The sample server publishes `system` as a signed 64-bit x86_64 ELF image.
 
 Signed packages carry an FNV-style signature over the name, version, and payload. Unsigned packages install while unsigned installs are allowed, which is the default. System updates always require a signed package and a valid signature.
 
@@ -454,7 +454,8 @@ Signed packages carry an FNV-style signature over the name, version, and payload
 | `store check` | Reports whether `system` is current or a higher version is available, and lists installed packages with newer catalog versions |
 | `store install <app>` | Downloads `/package/<app>` and installs it when it is not already present |
 | `store update <app>` | Replaces an installed package when the catalog version is newer |
-| `store update system` | Stages a higher signed system package for the next reboot |
+| `store update system` | Stages a higher signed system ELF for the next reboot |
+| `store apply` | Places the staged system ELF at `/boot/kernel.elf` for the Limine boot path |
 | `store update` | Updates every installed package and stages a higher system version when one is offered |
 | `store remove <app>` | Deletes the package file and updates the registry |
 | `store unsigned` | Reports whether unsigned packages are allowed |
@@ -498,11 +499,13 @@ Shell commands typed by the console operator can still manage protected files.
 
 `store check` compares the compiled system version with the catalog version. It reports `status=current` when no higher version is offered, and `status=available` when the server version is higher. Installed packages with a newer catalog version are listed the same way.
 
-`store update system` downloads `/package/system`, verifies the signature, and stages the payload at `/store/staging/system.pkg` when the offered version is higher than the running version. Pending reboot state is recorded in `/store/system.next`. The live kernel image and memory stay unchanged while the update is staged.
+`store update system` downloads `/package/system`, verifies the signature, and accepts only a 64-bit little-endian x86_64 ELF payload. When the offered version is higher than the running version, the ELF is staged at `/store/staging/kernel.elf` on the RFS1 volume. Pending reboot state is recorded in `/store/system.next`. The live kernel image and memory stay unchanged while the update is staged.
+
+The staged ELF is also written to `/boot/kernel.elf` on RFS1. Before rebooting, place that file on the Limine boot medium at `boot():/boot/kernel.elf`, which is the path Limine loads. `store apply` repeats that placement from the staged ELF and reports both the RFS1 boot path and the Limine destination.
 
 `store update` also stages a higher system version and then updates installed packages. `store install system` is rejected because the system package is built in. `store remove system` is rejected so the core system cannot be uninstalled.
 
-After staging, `store list` shows `pending=<version>` for `system`, and `store check` prints the pending version and staging path.
+After staging, `store list` shows `pending=<version>` for `system`, and `store check` prints the pending version, staging path, and `/boot/kernel.elf`.
 
 ---
 
@@ -586,6 +589,7 @@ Commands are grouped by purpose. The `help` command prints the full command list
 | `store check` | Check for a higher system version and newer installed package versions |
 | `store install <app>` | Download and install a package |
 | `store update [app]` | Update one package, stage `system` when requested, or update installed packages and stage a higher system version when no name is given |
+| `store apply` | Place the staged system ELF at `/boot/kernel.elf` before copying it to `boot():/boot/kernel.elf` |
 | `store remove <app>` | Remove an installed package, except the built-in `system` package |
 | `store unsigned [on\|off]` | Show or change whether unsigned packages may be installed |
 | `store policy [unsigned\|restrict\|signed] [on\|off]` | Show or change unsigned install policy, unsigned path restriction, and signed protected-path access |
@@ -727,6 +731,7 @@ store policy
 store exec clock read /pkg.clock
 store check
 store update system
+store apply
 store remove hello
 ```
 
@@ -738,7 +743,7 @@ This section describes the low-level pieces that support the features above.
 
 ### 11.1 Boot protocol
 
-Limine loads `boot():/boot/kernel.elf` as declared in `limine.conf`, with a 3-second timeout and the Limine protocol. The kernel consumes the framebuffer, memory map, and higher-half direct map requests. An unsupported Limine base revision halts the CPU.
+Limine loads `boot():/boot/kernel.elf` as declared in `limine.conf`, with a 3-second timeout and the Limine protocol. The kernel is linked at `0xffffffff80000000` and starts at `kmain`. The kernel consumes the framebuffer, memory map, and higher-half direct map requests. An unsupported Limine base revision halts the CPU. RFS1 lives on a separate AHCI block device, so a staged system ELF is written there first and then placed at `/boot/kernel.elf` for copying onto the Limine boot medium.
 
 The ISO layout copies the kernel to `/boot/kernel.elf`, installs Limine BIOS and UEFI CD images, and writes a hybrid BIOS/UEFI image.
 
@@ -833,8 +838,10 @@ The console uses a bitmap font on the Limine framebuffer, with a 16-pixel margin
 | RFS1 file size | 4096 bytes |
 | Store catalog size | 8 packages |
 | System version | 1 |
-| System staging payload | `/store/staging/system.pkg` |
+| System staging payload | `/store/staging/kernel.elf` |
 | System pending state | `/store/system.next` |
+| System boot image | `/boot/kernel.elf` |
+| Limine boot path | `boot():/boot/kernel.elf` |
 | Store package name | 19 characters |
 | Store payload | 2048 bytes |
 | Kernel heap | 64 pages |
