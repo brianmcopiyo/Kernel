@@ -3004,9 +3004,16 @@ static int execute_pipeline_stage(const char *stage_expr) {
 }
 
 int shell_execute_line(const char *line) {
-    spinlock_acquire(&shell_lock);
+    int shell_locked = 0;
+    if (!smp_dispatch_active()) {
+        spinlock_acquire(&shell_lock);
+        shell_locked = 1;
+    }
     if (line == 0 || *line == '\0') {
-        do { __typeof__(0) lock_rc = (0); spinlock_release(&shell_lock); return lock_rc; } while (0);
+        if (shell_locked) {
+            spinlock_release(&shell_lock);
+        }
+        return 0;
     }
 
     char expanded[SHELL_LINE_MAX];
@@ -3044,7 +3051,10 @@ int shell_execute_line(const char *line) {
         }
     }
 
-    do { __typeof__(last_status) lock_rc = (last_status); spinlock_release(&shell_lock); return lock_rc; } while (0);
+    if (shell_locked) {
+        spinlock_release(&shell_lock);
+    }
+    return last_status;
 }
 
 void shell_init(void) {
