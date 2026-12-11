@@ -49,6 +49,17 @@ AHCI DMA reads and writes 512-byte sectors. Registered disks appear as `sd*` dev
 
 The filesystem uses magic `RFS1` (`0x52465331`). The superblock occupies LBA 1 and holds up to 16 directory entries. File data starts at LBA 8. Names are at most 31 characters. Append rebuilds a file with its previous contents plus the new bytes and reallocates sectors when needed. An appended file cannot exceed 4096 bytes.
 
+Example session:
+
+```text
+write hello.txt Hello
+append hello.txt world
+cat hello.txt
+stat hello.txt
+ls
+rm hello.txt
+```
+
 ## Shell commands
 
 | Command | Description |
@@ -64,7 +75,6 @@ The filesystem uses magic `RFS1` (`0x52465331`). The superblock occupies LBA 1 a
 | `stat <filename>` | Print name, size, and starting sector |
 | `cat <filename>` | Print file contents |
 | `write <filename> <text>` | Create or replace a file |
+| `append <filename> <text>` | Append text to a file, creating it if needed |
 | `rm <filename>` | Delete a file |
 | `clear` | Clear the console |
-
-`vfs_append_file` can extend an existing file or create it when the name is new. The shell `append` command is added in the following integration step.
