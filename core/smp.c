@@ -26,6 +26,9 @@ static volatile uint32_t executing_cpu = 0;
 static volatile int dispatch_active = 0;
 static volatile int dispatch_depth = 0;
 static volatile uint32_t task_cancel[SMP_MAX_CPUS];
+static volatile uint32_t task_generation[SMP_MAX_CPUS];
+static volatile uint32_t task_running_generation[SMP_MAX_CPUS];
+static volatile uint32_t task_busy[SMP_MAX_CPUS];
 static int smp_ready = 0;
 
 static void text_copy(char *dst, size_t cap, const char *src);
@@ -249,37 +252,52 @@ void smp_ap_entry(struct limine_mp_info *info) {
     }
     for (;;) {
         if (idx >= 0 && task_pending[idx] != 0U) {
+            uint32_t generation;
+            char command_copy[SMP_TASK_CMD_CAP];
+            int cancelled;
             spinlock_acquire(&smp_lock);
             spinlock_acquire(&cpu_locks[idx]);
+            generation = task_generation[idx];
+            task_running_generation[idx] = generation;
+            if (queue_depth[idx] > 0U) {
+                text_copy(command_copy, sizeof(command_copy), cpu_queues[idx][queue_head[idx]]);
+            } else {
+                text_copy(command_copy, sizeof(command_copy), task_command[idx]);
+            }
             core_table[idx].state = CPU_STATE_RUNNING;
             core_table[idx].exec_status = 1;
             core_table[idx].ticks++;
+            task_busy[idx] = 1;
             spinlock_release(&cpu_locks[idx]);
             spinlock_release(&smp_lock);
             executing_cpu = core_table[idx].cpu_id;
             dispatch_active = 1;
             dispatch_depth++;
-            task_status[idx] = shell_execute_line(task_command[idx]);
+            task_status[idx] = shell_execute_line(command_copy);
             spinlock_acquire(&smp_lock);
             spinlock_acquire(&cpu_locks[idx]);
-            core_table[idx].last_status = task_status[idx];
-            core_table[idx].exec_status = 0;
-            if (task_cancel[idx] == 0U) {
-                core_table[idx].tasks_completed++;
-                core_table[idx].ticks++;
+            cancelled = task_cancel[idx] != 0U && task_running_generation[idx] == generation;
+            if (task_running_generation[idx] == generation) {
+                core_table[idx].last_status = cancelled ? -1 : task_status[idx];
+                core_table[idx].exec_status = 0;
+                if (!cancelled) {
+                    core_table[idx].tasks_completed++;
+                    core_table[idx].ticks++;
+                }
                 queue_pop_locked(idx);
-            }
-            task_cancel[idx] = 0;
-            if (dispatch_depth > 0) {
-                dispatch_depth--;
-            }
-            dispatch_active = dispatch_depth > 0 ? 1 : 0;
-            if (dispatch_depth == 0) {
-                executing_cpu = selected_cpu;
-            }
-            if (!core_table[idx].is_bsp && core_table[idx].cpu_id != selected_cpu) {
-                core_table[idx].state = CPU_STATE_IDLE;
-                core_table[idx].preemptions++;
+                task_cancel[idx] = 0;
+                task_busy[idx] = 0;
+                if (dispatch_depth > 0) {
+                    dispatch_depth--;
+                }
+                dispatch_active = dispatch_depth > 0 ? 1 : 0;
+                if (dispatch_depth == 0) {
+                    executing_cpu = selected_cpu;
+                }
+                if (!core_table[idx].is_bsp && core_table[idx].cpu_id != selected_cpu) {
+                    core_table[idx].state = CPU_STATE_IDLE;
+                    core_table[idx].preemptions++;
+                }
             }
             spinlock_release(&cpu_locks[idx]);
             spinlock_release(&smp_lock);
@@ -330,6 +348,9 @@ static void register_core(uint32_t cpu_id, uint32_t lapic_id, int is_bsp, cpu_st
     task_status[core_count] = 0;
     task_command[core_count][0] = '\0';
     task_cancel[core_count] = 0;
+    task_generation[core_count] = 0;
+    task_running_generation[core_count] = 0;
+    task_busy[core_count] = 0;
     queue_head[core_count] = 0;
     queue_tail[core_count] = 0;
     queue_depth[core_count] = 0;
@@ -543,12 +564,22 @@ int smp_dispatch_task(uint32_t target_cpu, const char *cmd) {
         spinlock_release(&smp_lock);
         return -1;
     }
-    if (task_pending[idx] != 0U || queue_push_locked(idx, cmd) != 0) {
+    if (task_pending[idx] != 0U || task_busy[idx] != 0U) {
         spinlock_release(&smp_lock);
         return -1;
     }
     spinlock_acquire(&cpu_locks[idx]);
+    if (queue_push_locked(idx, cmd) != 0) {
+        spinlock_release(&cpu_locks[idx]);
+        spinlock_release(&smp_lock);
+        return -1;
+    }
+    task_generation[idx]++;
+    if (task_generation[idx] == 0U) {
+        task_generation[idx] = 1U;
+    }
     task_cancel[idx] = 0;
+    task_busy[idx] = core->is_bsp ? 0U : 1U;
     prev = core->state;
     prev_exec = executing_cpu;
     if (!core->is_bsp && core->cpu_id != selected_cpu && prev == CPU_STATE_RUNNING) {
@@ -580,6 +611,7 @@ int smp_dispatch_task(uint32_t target_cpu, const char *cmd) {
         core->state = CPU_STATE_RUNNING;
         queue_pop_locked(idx);
         task_cancel[idx] = 0;
+        task_busy[idx] = 0;
         spinlock_release(&cpu_locks[idx]);
         spinlock_release(&smp_lock);
         return rc;
@@ -612,16 +644,33 @@ int smp_dispatch_task(uint32_t target_cpu, const char *cmd) {
     spinlock_acquire(&smp_lock);
     spinlock_acquire(&cpu_locks[idx]);
     task_cancel[idx] = 1;
-    task_pending[idx] = 0;
     core->last_status = -1;
     core->exec_status = 0;
-    core->state = CPU_STATE_IDLE;
-    queue_pop_locked(idx);
-    if (dispatch_depth > 0) {
-        dispatch_depth--;
+    core->preemptions++;
+    spinlock_release(&cpu_locks[idx]);
+    spinlock_release(&smp_lock);
+    for (spin = 0; spin < SMP_TASK_SPINS / 4U; spin++) {
+        if (__atomic_load_n(&task_done[idx], __ATOMIC_ACQUIRE) != 0U) {
+            break;
+        }
+        __asm__ volatile ("pause");
     }
-    dispatch_active = dispatch_depth > 0 ? 1 : 0;
-    executing_cpu = selected_cpu;
+    spinlock_acquire(&smp_lock);
+    spinlock_acquire(&cpu_locks[idx]);
+    if (__atomic_load_n(&task_done[idx], __ATOMIC_ACQUIRE) != 0U) {
+        task_pending[idx] = 0;
+        task_busy[idx] = 0;
+        task_cancel[idx] = 0;
+        core->state = CPU_STATE_IDLE;
+        if (dispatch_depth > 0 && dispatch_active == 0) {
+            dispatch_depth--;
+        }
+        dispatch_active = dispatch_depth > 0 ? 1 : 0;
+        executing_cpu = selected_cpu;
+    } else {
+        core->state = CPU_STATE_RUNNING;
+        core->exec_status = 1;
+    }
     spinlock_release(&cpu_locks[idx]);
     spinlock_release(&smp_lock);
     return -1;
