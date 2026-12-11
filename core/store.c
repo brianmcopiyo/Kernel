@@ -2,6 +2,7 @@
 #include <stdint.h>
 #include "../fs/vfs.h"
 #include "../net/net.h"
+#include "../drivers/console/console.h"
 #include "shell.h"
 
 #define STORE_REGISTRY_PATH "/packages.db"
@@ -37,6 +38,7 @@ struct package_image {
 static struct installed_package installed_table[STORE_CATALOG_MAX];
 static size_t installed_count = 0;
 static int unsigned_allowed = 1;
+static int session_active = 0;
 static char last_error[80];
 static char http_body[STORE_HTTP_MAX];
 
@@ -449,6 +451,11 @@ int store_list(struct store_catalog_entry *entries, size_t cap, size_t *out_coun
                 entries[count].pending_version = pending_version;
             }
         }
+        if (text_equal(entries[count].name, "store")) {
+            int store_idx = find_installed("store");
+            entries[count].installed = 1;
+            entries[count].installed_version = store_idx >= 0 ? installed_table[store_idx].version : STORE_APP_VERSION;
+        }
         count++;
     }
     int have_system = 0;
@@ -474,6 +481,27 @@ int store_list(struct store_catalog_entry *entries, size_t cap, size_t *out_coun
             entries[count].pending = 1;
             entries[count].pending_version = pending_version;
         }
+        count++;
+    }
+    int have_store = 0;
+    for (size_t s = 0; s < count; s++) {
+        if (text_equal(entries[s].name, "store")) {
+            have_store = 1;
+            break;
+        }
+    }
+    if (!have_store && cap > 0) {
+        if (count >= cap) {
+            count = cap - 1U;
+        }
+        copy_text(entries[count].name, "store", sizeof(entries[count].name));
+        entries[count].version = STORE_APP_VERSION;
+        entries[count].signed_package = 1;
+        entries[count].installed = 1;
+        int store_idx = find_installed("store");
+        entries[count].installed_version = store_idx >= 0 ? installed_table[store_idx].version : STORE_APP_VERSION;
+        entries[count].pending = 0;
+        entries[count].pending_version = 0;
         count++;
     }
     *out_count = count;
@@ -1194,6 +1222,10 @@ int store_install(const char *name, unsigned int *out_version, int *out_signed) 
         set_error("The system package is built in.");
         return -1;
     }
+    if (text_equal(name, "store")) {
+        set_error("Package already installed.");
+        return -1;
+    }
     if (find_installed(name) >= 0) {
         set_error("Package already installed.");
         return -1;
@@ -1282,6 +1314,46 @@ static void remove_owned_files(const char *name) {
     drop_sidecars(name);
 }
 
+static unsigned int store_app_local_version(void) {
+    int idx = find_installed("store");
+    if (idx >= 0) {
+        return installed_table[idx].version;
+    }
+    return STORE_APP_VERSION;
+}
+
+static int update_store_app(unsigned int *out_version, int *out_changed) {
+    unsigned int local = store_app_local_version();
+    struct package_image image;
+    if (download_package("store", &image) != 0) {
+        return -1;
+    }
+    if (image.version <= local) {
+        if (out_version != 0) {
+            *out_version = local;
+        }
+        if (out_changed != 0) {
+            *out_changed = 0;
+        }
+        return 0;
+    }
+    if (find_installed("store") >= 0) {
+        drop_sidecars("store");
+        if (write_installed("store", &image, 1) != 0) {
+            return -1;
+        }
+    } else if (write_installed("store", &image, 0) != 0) {
+        return -1;
+    }
+    if (out_version != 0) {
+        *out_version = image.version;
+    }
+    if (out_changed != 0) {
+        *out_changed = 1;
+    }
+    return 0;
+}
+
 static int update_one(const char *name, unsigned int *out_version, int *out_changed) {
     int idx = find_installed(name);
     if (idx < 0) {
@@ -1323,6 +1395,9 @@ int store_update(const char *name, unsigned int *out_version, int *out_changed) 
         if (text_equal(name, "system")) {
             return update_system(out_version, out_changed);
         }
+        if (text_equal(name, "store")) {
+            return update_store_app(out_version, out_changed);
+        }
         return update_one(name, out_version, out_changed);
     }
     int changed_any = 0;
@@ -1339,6 +1414,19 @@ int store_update(const char *name, unsigned int *out_version, int *out_changed) 
     if (system_changed) {
         changed_any = 1;
         last_version = system_version;
+    }
+    unsigned int store_version = 0;
+    int store_changed = 0;
+    if (update_store_app(&store_version, &store_changed) != 0) {
+        if (!text_equal(last_error, "Package not found.")) {
+            return -1;
+        }
+        last_error[0] = '\0';
+        store_changed = 0;
+    }
+    if (store_changed) {
+        changed_any = 1;
+        last_version = store_version;
     }
     if (installed_count == 0) {
         if (out_changed != 0) {
@@ -1639,4 +1727,437 @@ int store_app_command(const char *args, char *out, size_t cap, size_t *out_len) 
     }
     end_app();
     return rc;
+}
+
+void store_init(void) {
+    session_active = 0;
+    unsigned_allowed = 1;
+    last_error[0] = '\0';
+    vfs_set_unsigned_restrict(1);
+    vfs_set_signed_protect(0);
+    vfs_set_restricted(0);
+    vfs_set_app_policy(0, "");
+}
+
+int store_is_session_active(void) {
+    return session_active;
+}
+
+void store_set_session_active(int active) {
+    session_active = active ? 1 : 0;
+}
+
+int store_check_path_access(const char *app_name, const char *path, int is_write) {
+    if (app_name == 0 || path == 0 || app_name[0] == '\0' || path[0] == '\0') {
+        return 0;
+    }
+    if (load_registry() != 0) {
+        return 0;
+    }
+    int idx = find_installed(app_name);
+    char allow[96];
+    allow[0] = '\0';
+    int signed_package = 0;
+    if (idx >= 0) {
+        signed_package = installed_table[idx].signed_package;
+        load_allow(app_name, allow, sizeof(allow));
+    } else if (text_equal(app_name, "store") || text_equal(app_name, "system")) {
+        signed_package = 1;
+    } else {
+        return 0;
+    }
+    vfs_set_app_policy(signed_package, allow);
+    int allowed = vfs_path_allowed(path, is_write ? VFS_OP_WRITE : VFS_OP_READ);
+    vfs_set_app_policy(0, "");
+    return allowed;
+}
+
+static const char *next_store_token(const char *p, char *out, size_t cap) {
+    if (p == 0) {
+        out[0] = '\0';
+        return "";
+    }
+    while (*p == ' ') {
+        p++;
+    }
+    size_t n = 0;
+    while (*p != '\0' && *p != ' ') {
+        if (n + 1U < cap) {
+            out[n++] = *p;
+        }
+        p++;
+    }
+    out[n] = '\0';
+    return p;
+}
+
+static void store_emit_label(const char *s) {
+    if (!shell_is_capturing()) {
+        console_puts("\x1b[38;2;210;153;34m");
+    }
+    shell_emit_raw_puts(s);
+    if (!shell_is_capturing()) {
+        console_puts("\x1b[38;2;126;231;135m");
+    }
+}
+
+static void store_emit_data(const char *s) {
+    if (!shell_is_capturing()) {
+        console_puts("\x1b[38;2;126;231;135m");
+    }
+    shell_emit_raw_puts(s);
+}
+
+static void store_emit_dec(unsigned int value) {
+    if (!shell_is_capturing()) {
+        console_puts("\x1b[38;2;126;231;135m");
+    }
+    shell_emit_raw_put_dec(value);
+}
+
+static void store_print_error(void) {
+    store_emit_label("Store error: ");
+    store_emit_data(store_last_error());
+    store_emit_data("\n");
+}
+
+int store_execute_command(const char *args) {
+    char op[24];
+    char name[32];
+    const char *arg = args == 0 ? "" : args;
+    while (*arg == ' ') {
+        arg++;
+    }
+    if (arg[0] == 's' && arg[1] == 't' && arg[2] == 'o' && arg[3] == 'r' && arg[4] == 'e' &&
+        (arg[5] == ' ' || arg[5] == '\0')) {
+        arg += 5;
+        while (*arg == ' ') {
+            arg++;
+        }
+    }
+    const char *rest = next_store_token(arg, op, sizeof(op));
+    (void)next_store_token(rest, name, sizeof(name));
+    if (op[0] == '\0') {
+        store_emit_label("Usage: list|check|install|update|apply|remove|unsigned|policy|acl|exec\n");
+        return -1;
+    }
+    if (text_equal(op, "list")) {
+        struct store_catalog_entry entries[STORE_CATALOG_MAX];
+        size_t count = 0;
+        if (store_list(entries, STORE_CATALOG_MAX, &count) != 0) {
+            store_print_error();
+            return -1;
+        }
+        store_emit_label("Catalog: ");
+        store_emit_dec((unsigned int)count);
+        store_emit_data("\n");
+        for (size_t i = 0; i < count; i++) {
+            store_emit_data("  ");
+            store_emit_data(entries[i].name);
+            store_emit_label(" version=");
+            store_emit_dec(entries[i].version);
+            store_emit_label(entries[i].signed_package ? " signed" : " unsigned");
+            store_emit_label(" installed=");
+            store_emit_dec((unsigned int)entries[i].installed);
+            if (entries[i].installed) {
+                store_emit_label(" local=");
+                store_emit_dec(entries[i].installed_version);
+            }
+            if (entries[i].pending) {
+                store_emit_label(" pending=");
+                store_emit_dec(entries[i].pending_version);
+            }
+            if ((text_equal(entries[i].name, "system") || text_equal(entries[i].name, "store")) &&
+                entries[i].version > entries[i].installed_version) {
+                store_emit_label(" available=");
+                store_emit_dec(entries[i].version);
+            }
+            store_emit_data("\n");
+        }
+        return 0;
+    }
+    if (text_equal(op, "check")) {
+        struct store_system_status status;
+        if (store_check(&status) != 0) {
+            store_print_error();
+            return -1;
+        }
+        store_emit_data("system");
+        store_emit_label(" current=");
+        store_emit_dec(status.current_version);
+        store_emit_label(" available=");
+        store_emit_dec(status.available_version);
+        store_emit_label(" status=");
+        store_emit_data(status.update_available ? "available" : "current");
+        store_emit_data("\n");
+        if (status.pending) {
+            store_emit_label("pending=");
+            store_emit_dec(status.pending_version);
+            store_emit_label(" path=");
+            store_emit_data(STORE_SYSTEM_STAGE_PATH);
+            store_emit_label(" boot=");
+            store_emit_data(STORE_SYSTEM_BOOT_PATH);
+            store_emit_data("\n");
+        }
+        struct store_catalog_entry entries[STORE_CATALOG_MAX];
+        size_t count = 0;
+        if (store_list(entries, STORE_CATALOG_MAX, &count) != 0) {
+            store_print_error();
+            return -1;
+        }
+        unsigned int store_local = STORE_APP_VERSION;
+        unsigned int store_available = STORE_APP_VERSION;
+        int store_seen = 0;
+        for (size_t i = 0; i < count; i++) {
+            if (text_equal(entries[i].name, "store")) {
+                store_local = entries[i].installed_version;
+                store_available = entries[i].version;
+                store_seen = 1;
+            }
+        }
+        if (!store_seen) {
+            store_local = store_app_local_version();
+            store_available = store_local;
+        }
+        store_emit_data("store");
+        store_emit_label(" current=");
+        store_emit_dec(store_local);
+        store_emit_label(" available=");
+        store_emit_dec(store_available);
+        store_emit_label(" status=");
+        store_emit_data(store_available > store_local ? "available" : "current");
+        store_emit_data("\n");
+        for (size_t i = 0; i < count; i++) {
+            if (text_equal(entries[i].name, "system") || text_equal(entries[i].name, "store")) {
+                continue;
+            }
+            if (entries[i].installed && entries[i].version > entries[i].installed_version) {
+                store_emit_data(entries[i].name);
+                store_emit_label(" current=");
+                store_emit_dec(entries[i].installed_version);
+                store_emit_label(" available=");
+                store_emit_dec(entries[i].version);
+                store_emit_label(" status=");
+                store_emit_data("available");
+                store_emit_data("\n");
+            }
+        }
+        return 0;
+    }
+    if (text_equal(op, "install")) {
+        if (name[0] == '\0') {
+            store_emit_label("Usage: install <app>\n");
+            return -1;
+        }
+        unsigned int version = 0;
+        int signed_package = 0;
+        if (store_install(name, &version, &signed_package) != 0) {
+            store_print_error();
+            return -1;
+        }
+        store_emit_label("Installed ");
+        store_emit_data(name);
+        store_emit_label(" version=");
+        store_emit_dec(version);
+        store_emit_label(signed_package ? " signed" : " unsigned");
+        store_emit_data("\n");
+        return 0;
+    }
+    if (text_equal(op, "update")) {
+        unsigned int version = 0;
+        int changed = 0;
+        if (store_update(name, &version, &changed) != 0) {
+            store_print_error();
+            return -1;
+        }
+        if (!changed) {
+            if (text_equal(name, "system") || name[0] == '\0') {
+                store_emit_label("System is up to date");
+                store_emit_label(" version=");
+                store_emit_dec(name[0] == '\0' ? store_system_version() : version);
+                store_emit_data("\n");
+                if (name[0] != '\0') {
+                    return 0;
+                }
+            }
+            store_emit_label("Already current");
+            if (name[0] != '\0') {
+                store_emit_data(" ");
+                store_emit_data(name);
+                store_emit_label(" version=");
+                store_emit_dec(version);
+            }
+            store_emit_data("\n");
+            return 0;
+        }
+        if (text_equal(name, "system")) {
+            store_emit_label("Staged ");
+            store_emit_data("system");
+            store_emit_label(" version=");
+            store_emit_dec(version);
+            store_emit_label(" path=");
+            store_emit_data(STORE_SYSTEM_STAGE_PATH);
+            store_emit_label(" boot=");
+            store_emit_data(STORE_SYSTEM_BOOT_PATH);
+            store_emit_label(" pending=");
+            store_emit_data("reboot");
+            store_emit_data("\n");
+            store_emit_label("Place ");
+            store_emit_data(STORE_SYSTEM_BOOT_PATH);
+            store_emit_label(" at ");
+            store_emit_data(STORE_SYSTEM_LIMINE_PATH);
+            store_emit_label(" before reboot");
+            store_emit_data("\n");
+            return 0;
+        }
+        store_emit_label("Updated ");
+        if (name[0] != '\0') {
+            store_emit_data(name);
+            store_emit_label(" version=");
+            store_emit_dec(version);
+        } else {
+            store_emit_data("packages");
+        }
+        store_emit_data("\n");
+        if (name[0] == '\0') {
+            unsigned int pending_version = 0;
+            char pending_path[64];
+            if (store_system_pending(&pending_version, pending_path, sizeof(pending_path)) &&
+                pending_version > store_system_version()) {
+                store_emit_label("Staged ");
+                store_emit_data("system");
+                store_emit_label(" version=");
+                store_emit_dec(pending_version);
+                store_emit_label(" path=");
+                store_emit_data(pending_path);
+                store_emit_label(" boot=");
+                store_emit_data(STORE_SYSTEM_BOOT_PATH);
+                store_emit_label(" pending=");
+                store_emit_data("reboot");
+                store_emit_data("\n");
+                store_emit_label("Place ");
+                store_emit_data(STORE_SYSTEM_BOOT_PATH);
+                store_emit_label(" at ");
+                store_emit_data(STORE_SYSTEM_LIMINE_PATH);
+                store_emit_label(" before reboot");
+                store_emit_data("\n");
+            }
+        }
+        return 0;
+    }
+    if (text_equal(op, "apply")) {
+        unsigned int version = 0;
+        if (store_apply(&version) != 0) {
+            store_print_error();
+            return -1;
+        }
+        store_emit_label("Prepared ");
+        store_emit_data("system");
+        store_emit_label(" version=");
+        store_emit_dec(version);
+        store_emit_label(" path=");
+        store_emit_data(STORE_SYSTEM_BOOT_PATH);
+        store_emit_label(" source=");
+        store_emit_data(STORE_SYSTEM_STAGE_PATH);
+        store_emit_data("\n");
+        store_emit_label("Place ");
+        store_emit_data(STORE_SYSTEM_BOOT_PATH);
+        store_emit_label(" at ");
+        store_emit_data(STORE_SYSTEM_LIMINE_PATH);
+        store_emit_label(" before reboot");
+        store_emit_data("\n");
+        return 0;
+    }
+    if (text_equal(op, "remove")) {
+        if (name[0] == '\0') {
+            store_emit_label("Usage: remove <app>\n");
+            return -1;
+        }
+        if (store_remove(name) != 0) {
+            store_print_error();
+            return -1;
+        }
+        store_emit_label("Removed ");
+        store_emit_data(name);
+        store_emit_data("\n");
+        return 0;
+    }
+    if (text_equal(op, "unsigned")) {
+        if (text_equal(name, "on")) {
+            store_set_unsigned_allowed(1);
+        } else if (text_equal(name, "off")) {
+            store_set_unsigned_allowed(0);
+        }
+        store_emit_label("Unsigned packages: ");
+        store_emit_data(store_unsigned_allowed() ? "allowed" : "blocked");
+        store_emit_data("\n");
+        return 0;
+    }
+    if (text_equal(op, "policy") || text_equal(op, "acl")) {
+        char action[24];
+        char value[16];
+        const char *tail = next_store_token(rest, action, sizeof(action));
+        (void)next_store_token(tail, value, sizeof(value));
+        if (text_equal(action, "unsigned")) {
+            if (text_equal(value, "on")) {
+                store_set_unsigned_allowed(1);
+            } else if (text_equal(value, "off")) {
+                store_set_unsigned_allowed(0);
+            }
+        } else if (text_equal(action, "restrict")) {
+            if (text_equal(value, "on")) {
+                store_set_unsigned_restrict(1);
+            } else if (text_equal(value, "off")) {
+                store_set_unsigned_restrict(0);
+            }
+        } else if (text_equal(action, "signed")) {
+            if (text_equal(value, "on")) {
+                store_set_signed_protect(1);
+            } else if (text_equal(value, "off")) {
+                store_set_signed_protect(0);
+            }
+        } else if (action[0] != '\0') {
+            store_emit_label("Usage: policy [unsigned|restrict|signed] [on|off]\n");
+            return -1;
+        }
+        store_emit_label("Unsigned packages: ");
+        store_emit_data(store_unsigned_allowed() ? "allowed" : "blocked");
+        store_emit_data("\n");
+        store_emit_label("Unsigned path restriction: ");
+        store_emit_data(store_unsigned_restrict() ? "enforced" : "relaxed");
+        store_emit_data("\n");
+        store_emit_label("Signed protected access: ");
+        store_emit_data(store_signed_protect() ? "permitted" : "blocked");
+        store_emit_data("\n");
+        store_emit_label("Protected paths: ");
+        store_emit_dec((unsigned int)vfs_protected_count());
+        store_emit_data("\n");
+        for (size_t i = 0; i < vfs_protected_count(); i++) {
+            store_emit_data("  ");
+            store_emit_data(vfs_protected_name(i));
+            store_emit_data("\n");
+        }
+        return 0;
+    }
+    if (text_equal(op, "exec")) {
+        char out[STORE_PAYLOAD_MAX];
+        size_t out_len = 0;
+        if (store_app_command(rest, out, sizeof(out), &out_len) != 0) {
+            store_print_error();
+            return -1;
+        }
+        store_emit_label("App result: ");
+        if (out_len > 0) {
+            store_emit_data(out);
+            if (out[out_len - 1U] != '\n') {
+                store_emit_data("\n");
+            }
+        } else {
+            store_emit_data("ok");
+            store_emit_data("\n");
+        }
+        return 0;
+    }
+    store_emit_label("Usage: list|check|install|update|apply|remove|unsigned|policy|acl|exec\n");
+    return -1;
 }

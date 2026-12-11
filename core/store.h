@@ -3,11 +3,18 @@
 
 #include <stddef.h>
 
+void store_init(void);
+int store_execute_command(const char *args);
+int store_is_session_active(void);
+void store_set_session_active(int active);
+int store_check_path_access(const char *app_name, const char *path, int is_write);
+
 #define STORE_NAME_MAX 20U
 #define STORE_VERSION_MAX 12U
 #define STORE_CATALOG_MAX 8U
 #define STORE_PAYLOAD_MAX 2048U
 #define STORE_SYSTEM_VERSION 1U
+#define STORE_APP_VERSION 1U
 #define STORE_SYSTEM_STAGE_PATH "/store/staging/kernel.elf"
 #define STORE_SYSTEM_PENDING_PATH "/store/system.next"
 #define STORE_SYSTEM_BOOT_PATH "/boot/kernel.elf"
