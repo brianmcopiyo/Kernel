@@ -8,32 +8,19 @@ LIMINE_DIR ?= /usr/local/share/limine
 CFLAGS := -std=gnu11 -ffreestanding -fno-stack-protector -fno-pic -mno-red-zone -mcmodel=kernel -mgeneral-regs-only -Wall -Wextra -Werror -I.
 LDFLAGS := -nostdlib -z max-page-size=0x1000 -T arch/64bit/linker.ld
 
-SHARED_SRCS := \
+SAFE_SHARED_SRCS := \
 	arch/x86_64/gdt.c \
 	arch/x86_64/idt.c \
 	arch/x86_64/pic.c \
 	arch/x86_64/pit.c \
 	block/block.c \
 	boot/requests.c \
-	core/kmain.c \
-	core/shell.c \
 	core/store.c \
 	core/store/db.c \
 	core/store/stage.c \
 	core/auth.c \
 	core/auth/db.c \
 	core/auth/cmd.c \
-	core/smp.c \
-	core/smp/lock.c \
-	core/smp/dispatch.c \
-	core/smp/cmd.c \
-	core/memory.c \
-	core/memory/pool.c \
-	core/memory/map.c \
-	core/memory/cmd.c \
-	core/gpu.c \
-	core/gpu/surface.c \
-	core/gpu/cmd.c \
 	drivers/net/e1000.c \
 	net/net.c \
 	drivers/serial/uart16550.c \
@@ -49,15 +36,46 @@ SHARED_SRCS := \
 	mm/heap.c \
 	mm/runtime.c
 
-SRCS := $(SHARED_SRCS) arch/64bit/boot.c arch/64bit/longmode.c
+BIT64_CORE_SRCS := \
+	core/kmain.c \
+	core/shell.c \
+	core/smp.c \
+	core/smp/lock.c \
+	core/smp/dispatch.c \
+	core/smp/cmd.c \
+	core/memory.c \
+	core/memory/pool.c \
+	core/memory/map.c \
+	core/memory/cmd.c \
+	core/gpu.c \
+	core/gpu/surface.c \
+	core/gpu/cmd.c \
+	arch/64bit/boot.c \
+	arch/64bit/longmode.c \
+	arch/64bit/kernel64.c
 
+NARROW_SAFE_SRCS := \
+	boot/requests.c \
+	drivers/serial/uart16550.c \
+	drivers/gpu/framebuffer.c \
+	drivers/gpu/font.c \
+	drivers/console/console.c \
+	mm/runtime.c
+
+SRCS := $(SAFE_SHARED_SRCS) $(BIT64_CORE_SRCS)
 OBJS := $(patsubst %.c,build/%.o,$(SRCS))
 TARGET := build/kernel.elf
 ISO := build/kernel.iso
-VARIANT_8BIT_OBJS := $(patsubst %.c,build/8bit/%.o,$(SHARED_SRCS)) build/8bit/arch/8bit/boot.o build/8bit/arch/8bit/bus.o
-VARIANT_16BIT_OBJS := $(patsubst %.c,build/16bit/%.o,$(SHARED_SRCS)) build/16bit/arch/16bit/boot.o build/16bit/arch/16bit/segment.o
-VARIANT_32BIT_OBJS := $(patsubst %.c,build/32bit/%.o,$(SHARED_SRCS)) build/32bit/arch/32bit/boot.o build/32bit/arch/32bit/page.o
-VARIANT_64BIT_OBJS := $(patsubst %.c,build/64bit/%.o,$(SHARED_SRCS)) build/64bit/arch/64bit/boot.o build/64bit/arch/64bit/longmode.o
+
+ARCH_8BIT_SRCS := $(NARROW_SAFE_SRCS) arch/8bit/boot.c arch/8bit/bus.c arch/8bit/kernel8.c
+ARCH_16BIT_SRCS := $(NARROW_SAFE_SRCS) arch/16bit/boot.c arch/16bit/segment.c arch/16bit/kernel16.c
+ARCH_32BIT_SRCS := $(NARROW_SAFE_SRCS) arch/32bit/boot.c arch/32bit/page.c arch/32bit/kernel32.c
+ARCH_64BIT_SRCS := $(SAFE_SHARED_SRCS) $(BIT64_CORE_SRCS)
+
+VARIANT_8BIT_OBJS := $(patsubst %.c,build/8bit/%.o,$(ARCH_8BIT_SRCS))
+VARIANT_16BIT_OBJS := $(patsubst %.c,build/16bit/%.o,$(ARCH_16BIT_SRCS))
+VARIANT_32BIT_OBJS := $(patsubst %.c,build/32bit/%.o,$(ARCH_32BIT_SRCS))
+VARIANT_64BIT_OBJS := $(patsubst %.c,build/64bit/%.o,$(ARCH_64BIT_SRCS))
 
 .PHONY: all iso run clean 8bit 16bit 32bit 64bit variants
 
@@ -81,7 +99,7 @@ build/64bit/arch/64bit/%.o: arch/64bit/%.c arch/64bit/width.h arch/variant.h
 	mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -DARCH_VARIANT_64BIT -c $< -o $@
 
-build/64bit/kernel.elf: $(VARIANT_64BIT_OBJS) arch/64bit/linker.ld arch/64bit/longmode.c
+build/64bit/kernel.elf: $(VARIANT_64BIT_OBJS) arch/64bit/linker.ld arch/64bit/longmode.c arch/64bit/kernel64.c
 	mkdir -p $(dir $@)
 	$(LD) -nostdlib -z max-page-size=0x1000 -T arch/64bit/linker.ld $(VARIANT_64BIT_OBJS) -o $@
 
@@ -93,7 +111,7 @@ build/32bit/arch/32bit/%.o: arch/32bit/%.c arch/32bit/width.h arch/variant.h
 	mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -DARCH_VARIANT_32BIT -c $< -o $@
 
-build/32bit/kernel.elf: $(VARIANT_32BIT_OBJS) arch/32bit/linker.ld arch/32bit/page.c
+build/32bit/kernel.elf: $(VARIANT_32BIT_OBJS) arch/32bit/linker.ld arch/32bit/page.c arch/32bit/kernel32.c
 	mkdir -p $(dir $@)
 	$(LD) -nostdlib -z max-page-size=0x1000 -T arch/32bit/linker.ld $(VARIANT_32BIT_OBJS) -o $@
 
@@ -105,7 +123,7 @@ build/16bit/arch/16bit/%.o: arch/16bit/%.c arch/16bit/width.h arch/variant.h
 	mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -DARCH_VARIANT_16BIT -c $< -o $@
 
-build/16bit/kernel.elf: $(VARIANT_16BIT_OBJS) arch/16bit/linker.ld arch/16bit/segment.c
+build/16bit/kernel.elf: $(VARIANT_16BIT_OBJS) arch/16bit/linker.ld arch/16bit/segment.c arch/16bit/kernel16.c
 	mkdir -p $(dir $@)
 	$(LD) -nostdlib -z max-page-size=0x1000 -T arch/16bit/linker.ld $(VARIANT_16BIT_OBJS) -o $@
 
@@ -117,11 +135,11 @@ build/8bit/arch/8bit/%.o: arch/8bit/%.c arch/8bit/width.h arch/variant.h
 	mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -DARCH_VARIANT_8BIT -c $< -o $@
 
-build/8bit/kernel.elf: $(VARIANT_8BIT_OBJS) arch/8bit/linker.ld arch/8bit/bus.c
+build/8bit/kernel.elf: $(VARIANT_8BIT_OBJS) arch/8bit/linker.ld arch/8bit/bus.c arch/8bit/kernel8.c
 	mkdir -p $(dir $@)
 	$(LD) -nostdlib -z max-page-size=0x1000 -T arch/8bit/linker.ld $(VARIANT_8BIT_OBJS) -o $@
 
-$(TARGET): $(OBJS) linker.ld arch/64bit/linker.ld arch/64bit/longmode.c
+$(TARGET): $(OBJS) linker.ld arch/64bit/linker.ld arch/64bit/longmode.c arch/64bit/kernel64.c
 	mkdir -p $(dir $@)
 	$(LD) $(LDFLAGS) $(OBJS) -o $@
 

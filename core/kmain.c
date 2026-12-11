@@ -24,6 +24,9 @@
 #include "gpu.h"
 #include "../arch/variant.h"
 
+extern void arch_x86_64_simd_enable(void);
+extern int kernel64_profile_ready(void);
+
 #define KERNEL_HEAP_PAGES 64
 #define PIT_TICK_HZ 100U
 
@@ -114,11 +117,12 @@ static void console_print_variant(void) {
 }
 
 void kmain(void) {
-    cpu_enable_simd();
+    arch_x86_64_simd_enable();
     uart16550_init(COM1_BASE_PORT);
     uart16550_puts(COM1_BASE_PORT, "Kernel initialized.\n");
     variant_boot_init();
     (void)variant_self_check_ok();
+    (void)kernel64_profile_ready();
     uart_print_variant();
 
     if (LIMINE_BASE_REVISION_SUPPORTED(limine_base_revision) == 0) {

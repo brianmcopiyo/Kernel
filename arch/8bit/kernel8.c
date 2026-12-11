@@ -1,0 +1,257 @@
+#include "width.h"
+#include "../variant.h"
+#include "../../core/shell.h"
+#include "../../drivers/serial/uart16550.h"
+#include "../../drivers/console/console.h"
+#include <stddef.h>
+
+static uint8_t g_reg8_accum = 0u;
+static uint8_t g_reg8_bank = 0u;
+static uint8_t g_reg8_sp = 0xFFu;
+static uint8_t g_reg8_flags = 0u;
+static uint8_t g_ram8[256];
+static char g_line8[128];
+static size_t g_len8 = 0;
+static int g_store8_session = 0;
+
+static int eq8(const char *a, const char *b) {
+    size_t i = 0;
+    while (a && b && a[i] && b[i]) {
+        if (a[i] != b[i]) {
+            return 0;
+        }
+        i++;
+    }
+    return (a && b) ? (a[i] == b[i]) : 0;
+}
+
+static int starts8(const char *s, const char *p) {
+    size_t i = 0;
+    while (s && p && p[i]) {
+        if (s[i] != p[i]) {
+            return 0;
+        }
+        i++;
+    }
+    return p && p[i] == '\0';
+}
+
+static void emit8_u8(uint8_t v) {
+    console_put_dec((unsigned long long)v);
+}
+
+static void print_ident8(void) {
+    console_puts("arch ");
+    console_puts(variant_name());
+    console_puts(" label ");
+    console_puts(variant_label());
+    console_puts(" profile ");
+    console_puts(variant_profile());
+    console_puts(" width ");
+    console_put_dec(variant_width_bits());
+    console_puts(" word ");
+    console_put_dec(variant_word_bits());
+    console_puts(" addr ");
+    console_put_dec(variant_addr_bits());
+    console_puts(" linked-width ");
+    console_put_dec(variant_link_width());
+    console_puts(" base ");
+    console_put_dec(variant_kernel_base());
+    console_puts(" self-ok ");
+    console_puts(variant_self_check_ok() ? "yes" : "no");
+    console_putc('\n');
+}
+
+static void init8_state(void) {
+    g_reg8_accum = 0u;
+    g_reg8_bank = 0u;
+    g_reg8_sp = 0xFFu;
+    g_reg8_flags = 0u;
+    g_len8 = 0;
+    g_store8_session = 0;
+    for (size_t i = 0; i < sizeof(g_ram8); i++) {
+        g_ram8[i] = 0u;
+    }
+}
+
+static int auth8_execute(const char *line) {
+    if (eq8(line, "whoami") || eq8(line, "id")) {
+        console_puts("root\n");
+        return 0;
+    }
+    return -1;
+}
+
+static int store8_execute(const char *line) {
+    if (eq8(line, "exit") || eq8(line, "quit")) {
+        g_store8_session = 0;
+        return 0;
+    }
+    if (eq8(line, "list") || eq8(line, "check")) {
+        console_puts("store8 idle\n");
+        return 0;
+    }
+    (void)line;
+    return -1;
+}
+
+static int builtin8_dispatch(const char *line) {
+    if (eq8(line, "help")) {
+        console_puts("arch width regs8 load8 add8 bank8 store\n");
+        return 0;
+    }
+    (void)line;
+    return -1;
+}
+
+void shell_init(void) {
+    init8_state();
+    print_ident8();
+    console_puts("> ");
+}
+
+int shell_set_var(const char *name, const char *value) {
+    (void)name;
+    (void)value;
+    return -1;
+}
+
+const char *shell_get_var(const char *name) {
+    (void)name;
+    return "";
+}
+
+int shell_set_alias(const char *name, const char *expansion) {
+    (void)name;
+    (void)expansion;
+    return -1;
+}
+
+const char *shell_get_alias(const char *name) {
+    (void)name;
+    return NULL;
+}
+
+int shell_source_script(const char *path) {
+    (void)path;
+    return -1;
+}
+
+void shell_emit_raw_putc(char c) {
+    console_putc(c);
+}
+
+void shell_emit_raw_puts(const char *s) {
+    console_puts(s);
+}
+
+void shell_emit_raw_put_dec(unsigned long long val) {
+    console_put_dec(val);
+}
+
+int shell_is_capturing(void) {
+    return 0;
+}
+
+int shell_execute_line(const char *line) {
+    if (!line) {
+        return 0;
+    }
+    while (*line == ' ') {
+        line++;
+    }
+    if (!*line) {
+        return 0;
+    }
+    if (eq8(line, "arch") || eq8(line, "width")) {
+        print_ident8();
+        return 0;
+    }
+    if (eq8(line, "regs8")) {
+        console_puts("a=");
+        emit8_u8(g_reg8_accum);
+        console_puts(" bank=");
+        emit8_u8(g_reg8_bank);
+        console_puts(" sp=");
+        emit8_u8(g_reg8_sp);
+        console_puts(" flags=");
+        emit8_u8(g_reg8_flags);
+        console_putc('\n');
+        return 0;
+    }
+    if (starts8(line, "load8 ")) {
+        uint8_t v = variant_word_narrow((uint16_t)(unsigned char)line[6]);
+        g_reg8_accum = v;
+        g_ram8[variant_zero_page_offset(g_reg8_accum)] = v;
+        g_reg8_flags = (g_reg8_accum == 0u) ? 1u : 0u;
+        return 0;
+    }
+    if (starts8(line, "add8 ")) {
+        uint8_t v = variant_word_narrow((uint16_t)(unsigned char)(line[5] ? line[5] : 1));
+        g_reg8_accum = variant_byte_add_wrap(g_reg8_accum, v);
+        g_reg8_flags = (g_reg8_accum == 0u) ? 1u : 0u;
+        return 0;
+    }
+    if (starts8(line, "bank8 ")) {
+        g_reg8_bank = variant_mask8((uint16_t)(unsigned char)(line[6] ? line[6] : 0));
+        return 0;
+    }
+    if (g_store8_session) {
+        if (eq8(line, "whoami") || eq8(line, "id") || starts8(line, "su ")) {
+            return auth8_execute(line);
+        }
+        return store8_execute(line);
+    }
+    if (eq8(line, "whoami") || eq8(line, "id") || eq8(line, "user") ||
+        starts8(line, "su ") || starts8(line, "user ") ||
+        starts8(line, "chown ") || starts8(line, "chmod ")) {
+        return auth8_execute(line);
+    }
+    if (eq8(line, "store") || eq8(line, "app store")) {
+        g_store8_session = 1;
+        return 0;
+    }
+    if (starts8(line, "store ")) {
+        g_store8_session = 1;
+        return store8_execute(line + 6);
+    }
+    return builtin8_dispatch(line);
+}
+
+void shell_handle_char(char c) {
+    if (c == '\r' || c == '\n') {
+        console_putc('\n');
+        g_line8[g_len8] = '\0';
+        shell_execute_line(g_line8);
+        g_len8 = 0;
+        console_puts(g_store8_session ? "store> " : "> ");
+        return;
+    }
+    if (c == '\b' || c == 127) {
+        if (g_len8 > 0) {
+            g_len8--;
+            console_puts("\b \b");
+        }
+        return;
+    }
+    if (g_len8 + 1 < sizeof(g_line8)) {
+        g_line8[g_len8++] = c;
+        console_putc(c);
+    }
+}
+
+void kmain(void) {
+    uart16550_init(COM1_BASE_PORT);
+    variant_boot_init();
+    (void)variant_self_check_ok();
+    uart16550_puts(COM1_BASE_PORT, "boot8: ");
+    uart16550_puts(COM1_BASE_PORT, variant_name());
+    uart16550_puts(COM1_BASE_PORT, " (");
+    uart16550_puts(COM1_BASE_PORT, variant_profile());
+    uart16550_puts(COM1_BASE_PORT, ")\n");
+    console_init(0xE6EDF3U, 0x141820U);
+    shell_init();
+    for (;;) {
+        __asm__ volatile("hlt");
+    }
+}
