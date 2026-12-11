@@ -4,9 +4,11 @@
 #include "../drivers/console/console.h"
 #include "../drivers/pci/pci.h"
 #include "../drivers/storage/ahci.h"
+#include "../fs/vfs.h"
 #include "../mm/pmm.h"
 
 #define SHELL_LINE_MAX 128U
+#define SHELL_CAT_BUF_MAX 1024U
 
 static char line_buffer[SHELL_LINE_MAX];
 static unsigned int line_length = 0;
@@ -20,6 +22,17 @@ static int str_equals(const char *a, const char *b) {
         b++;
     }
     return *a == '\0' && *b == '\0';
+}
+
+static int str_starts_with(const char *str, const char *prefix) {
+    while (*prefix != '\0') {
+        if (*str != *prefix) {
+            return 0;
+        }
+        str++;
+        prefix++;
+    }
+    return 1;
 }
 
 static void print_prompt(void) {
@@ -107,13 +120,65 @@ static void run_readtest(void) {
     console_puts("\n");
 }
 
+static void run_ls(void) {
+    if (!vfs_is_mounted()) {
+        console_puts("Filesystem not mounted.\n");
+        return;
+    }
+
+    size_t count = vfs_entry_count();
+    console_puts("Files: ");
+    console_put_dec(count);
+    console_puts("\n");
+
+    for (size_t i = 0; i < count; i++) {
+        struct vfs_file_info info;
+        if (vfs_get_entry(i, &info) == 0) {
+            console_puts("  ");
+            console_puts(info.name);
+            console_puts(" ");
+            console_put_dec(info.size);
+            console_puts("B\n");
+        }
+    }
+}
+
+static void run_cat(const char *arg) {
+    while (*arg == ' ') {
+        arg++;
+    }
+    if (*arg == '\0') {
+        console_puts("Usage: cat <filename>\n");
+        return;
+    }
+    if (!vfs_is_mounted()) {
+        console_puts("Filesystem not mounted.\n");
+        return;
+    }
+
+    char buf[SHELL_CAT_BUF_MAX];
+    size_t read_bytes = 0;
+    if (vfs_read_file(arg, buf, SHELL_CAT_BUF_MAX - 1U, &read_bytes) != 0) {
+        console_puts("File not found: ");
+        console_puts(arg);
+        console_puts("\n");
+        return;
+    }
+
+    buf[read_bytes] = '\0';
+    console_puts(buf);
+    if (read_bytes == 0 || buf[read_bytes - 1U] != '\n') {
+        console_puts("\n");
+    }
+}
+
 static void execute_command(const char *cmd) {
     if (*cmd == '\0') {
         return;
     }
 
     if (str_equals(cmd, "help")) {
-        console_puts("Commands: help, uptime, ticks, meminfo, pci, disks, readtest, clear\n");
+        console_puts("Commands: help, uptime, ticks, meminfo, pci, disks, readtest, ls, cat, clear\n");
     } else if (str_equals(cmd, "uptime")) {
         uint64_t ticks = pit_get_ticks();
         uint32_t freq = pit_get_frequency();
@@ -136,6 +201,10 @@ static void execute_command(const char *cmd) {
         print_disks();
     } else if (str_equals(cmd, "readtest")) {
         run_readtest();
+    } else if (str_equals(cmd, "ls")) {
+        run_ls();
+    } else if (str_starts_with(cmd, "cat")) {
+        run_cat(cmd + 3);
     } else if (str_equals(cmd, "clear")) {
         console_init(0xE6EDF3U, 0x141820U);
     } else {

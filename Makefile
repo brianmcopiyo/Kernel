@@ -24,6 +24,7 @@ SRCS := \
 	drivers/input/ps2_keyboard.c \
 	drivers/pci/pci.c \
 	drivers/storage/ahci.c \
+	fs/vfs.c \
 	mm/pmm.c \
 	mm/vmm.c \
 	mm/heap.c
