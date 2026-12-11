@@ -78,8 +78,8 @@ This section covers the tools, compile flags, and commands needed to produce a b
 
 The Makefile compiles with:
 
-    -std=gnu11 -ffreestanding -fno-stack-protector -fno-pic -mno-red-zone
-    -mcmodel=kernel -mgeneral-regs-only -Wall -Wextra -Werror
+- `-std=gnu11 -ffreestanding -fno-stack-protector -fno-pic -mno-red-zone`
+- `-mcmodel=kernel -mgeneral-regs-only -Wall -Wextra -Werror`
 
 
 Linking uses `-nostdlib -z max-page-size=0x1000` and `linker.ld`, which places the image at `0xffffffff80000000`.
@@ -95,13 +95,13 @@ Linking uses `-nostdlib -z max-page-size=0x1000` and `linker.ld`, which places t
 
 Typical build:
 
-    make clean && make
-    make iso
+- `make clean && make`
+- `make iso`
 
 
 Equivalent build with the host compiler:
 
-    make CC=gcc LD=ld clean all
+- `make CC=gcc LD=ld clean all`
 
 
 Useful Make variables:
@@ -121,7 +121,7 @@ Useful Make variables:
 
 ### 3.1 Local boot
 
-    make run
+- `make run`
 
 
 This starts QEMU with `-M q35`, boots the ISO, and connects COM1 to the terminal. Serial output is also mirrored on the framebuffer console. `make iso` places the newly built kernel at `boot():/boot/kernel.elf` on the Limine boot medium. A staged system update is kept on the RFS1 volume at `/store/staging/kernel.elf`, copied to `/boot/kernel.elf`, and recorded in `/store/system.next`. Those RFS1 images match the staged payload, and the staged image is placed at `boot():/boot/kernel.elf` before the next boot.
@@ -130,10 +130,7 @@ This starts QEMU with `-M q35`, boots the ISO, and connects COM1 to the terminal
 
 AHCI needs a SATA disk. Attach a raw image as an IDE/SATA drive:
 
-    qemu-system-x86_64 -M q35 -cdrom build/kernel.iso \
-      -drive file=disk.img,if=none,id=hd0,format=raw \
-      -device ide-hd,drive=hd0 \
-      -serial stdio -no-reboot
+- `qemu-system-x86_64 -M q35 -cdrom build/kernel.iso -drive file=disk.img,if=none,id=hd0,format=raw -device ide-hd,drive=hd0 -serial stdio -no-reboot`
 
 
 The kernel scans PCI, initializes the AHCI controller at class `1/6`, registers ATA disks as block devices, and mounts block device 0 when an `RFS1` superblock is present at LBA 1.
@@ -142,16 +139,12 @@ The kernel scans PCI, initializes the AHCI controller at class `1/6`, registers 
 
 Networking uses an Intel e1000-family adapter. A QEMU session that also exposes a disk and a user-mode NIC looks like this:
 
-    qemu-system-x86_64 -M q35 -cdrom build/kernel.iso \
-      -drive file=disk.img,if=none,id=hd0,format=raw \
-      -device ide-hd,drive=hd0 \
-      -device e1000,netdev=n0 -netdev user,id=n0 \
-      -serial stdio -no-reboot
+- `qemu-system-x86_64 -M q35 -cdrom build/kernel.iso -drive file=disk.img,if=none,id=hd0,format=raw -device ide-hd,drive=hd0 -device e1000,netdev=n0 -netdev user,id=n0 -serial stdio -no-reboot`
 
 
 The guest uses the static address `10.0.2.15`. QEMU user networking presents the host as `10.0.2.2`, which is the default store server address. Start the host catalog server before using store commands:
 
-    python3 tools/app_server.py --host 0.0.0.0 --port 8080
+- `python3 tools/app_server.py --host 0.0.0.0 --port 8080`
 
 
 ### 3.4 Startup sequence
@@ -648,133 +641,133 @@ The following session assumes a mounted RFS1 volume. Commands are grouped by the
 
 ### 10.1 Files, directories, and compression
 
-    write hello.txt Hello
-    append hello.txt world
-    cat hello.txt
-    truncate hello.txt 5
-    stat hello.txt
-    mkdir docs
-    cd docs
-    pwd
-    write note.txt saved
-    ls --type=file --sort=name --prefix=n
-    find --name=note --type=file --sort=name --prefix=n
-    cd ..
-    cat docs/note.txt
-    mv docs/note.txt docs/readme.txt
-    mv docs/readme.txt docs
-    cat docs/readme.txt
-    cp docs/readme.txt docs/copy.txt
-    compress docs/copy.txt docs/copy.rz
-    decompress docs/copy.rz docs/copy.out
-    cat docs/copy.out
-    df
+- `write hello.txt Hello`
+- `append hello.txt world`
+- `cat hello.txt`
+- `truncate hello.txt 5`
+- `stat hello.txt`
+- `mkdir docs`
+- `cd docs`
+- `pwd`
+- `write note.txt saved`
+- `ls --type=file --sort=name --prefix=n`
+- `find --name=note --type=file --sort=name --prefix=n`
+- `cd ..`
+- `cat docs/note.txt`
+- `mv docs/note.txt docs/readme.txt`
+- `mv docs/readme.txt docs`
+- `cat docs/readme.txt`
+- `cp docs/readme.txt docs/copy.txt`
+- `compress docs/copy.txt docs/copy.rz`
+- `decompress docs/copy.rz docs/copy.out`
+- `cat docs/copy.out`
+- `df`
 
 
 ### 10.2 Chaining, variables, history, and aliases
 
-    write hello.txt Hello && cat hello.txt
-    repeat --count=2 pwd
-    set GREETING hello
-    set FILE hello.txt
-    write $FILE $GREETING
-    cat $FILE
-    env
-    history
-    history run 1
-    alias where=pwd
-    where
-    alias
-    source boot.sh
-    unalias where
+- `write hello.txt Hello && cat hello.txt`
+- `repeat --count=2 pwd`
+- `set GREETING hello`
+- `set FILE hello.txt`
+- `write $FILE $GREETING`
+- `cat $FILE`
+- `env`
+- `history`
+- `history run 1`
+- `alias where=pwd`
+- `where`
+- `alias`
+- `source boot.sh`
+- `unalias where`
 
 
 ### 10.3 Redirection, pipes, wildcards, and quotes
 
-    pwd > cwd.txt
-    pwd >> cwd.txt
-    cat cwd.txt
-    ls --sort=name > listing.txt ; cat listing.txt
-    pwd | cat
-    ls | cat
-    pwd | write piped.txt
-    cat piped.txt
-    write alpha.txt one
-    write alpine.txt two
-    write beta.log three
-    cat a*.txt
-    cat alpine.tx?
-    stat alpha.txt
-    write quote.txt "hello world"
-    cat quote.txt
-    write quote.txt 'literal $FILE'
-    cat quote.txt
+- `pwd > cwd.txt`
+- `pwd >> cwd.txt`
+- `cat cwd.txt`
+- `ls --sort=name > listing.txt ; cat listing.txt`
+- `pwd | cat`
+- `ls | cat`
+- `pwd | write piped.txt`
+- `cat piped.txt`
+- `write alpha.txt one`
+- `write alpine.txt two`
+- `write beta.log three`
+- `cat a*.txt`
+- `cat alpine.tx?`
+- `stat alpha.txt`
+- `write quote.txt "hello world"`
+- `cat quote.txt`
+- `write quote.txt 'literal $FILE'`
+- `cat quote.txt`
 
 
 ### 10.4 Text tools
 
-    write lines.txt alpha
-    append lines.txt beta
-    grep alpha lines.txt
-    grep -i ALPHA lines.txt
-    grep -n alpha lines.txt
-    head -n 1 lines.txt
-    tail -n 1 lines.txt
-    wc lines.txt
-    sort lines.txt
-    sort -r lines.txt
-    uniq lines.txt
-    uniq -c lines.txt
-    cat lines.txt | grep -i BETA
-    cat lines.txt | sort
-    cat lines.txt | uniq
-    cat lines.txt | wc
+- `write lines.txt alpha`
+- `append lines.txt beta`
+- `grep alpha lines.txt`
+- `grep -i ALPHA lines.txt`
+- `grep -n alpha lines.txt`
+- `head -n 1 lines.txt`
+- `tail -n 1 lines.txt`
+- `wc lines.txt`
+- `sort lines.txt`
+- `sort -r lines.txt`
+- `uniq lines.txt`
+- `uniq -c lines.txt`
+- `cat lines.txt | grep -i BETA`
+- `cat lines.txt | sort`
+- `cat lines.txt | uniq`
+- `cat lines.txt | wc`
 
 
 ### 10.5 Cleanup
 
-    rm docs/readme.txt
-    rm docs/copy.txt
-    rm docs/copy.rz
-    rm docs/copy.out
-    rmdir docs
-    mkdir tree
-    write tree/leaf.txt data
-    rm -r tree
-    ls
-    rm hello.txt
+- `rm docs/readme.txt`
+- `rm docs/copy.txt`
+- `rm docs/copy.rz`
+- `rm docs/copy.out`
+- `rmdir docs`
+- `mkdir tree`
+- `write tree/leaf.txt data`
+- `rm -r tree`
+- `ls`
+- `rm hello.txt`
 
 
 ### 10.6 Network and store
 
 These commands need a working NIC, a mounted volume, and the host catalog server.
 
-    net
-    store list
-    store install clock
-    store install hello
-    store update hello
-    store unsigned off
-    store policy
-    store exec clock read /pkg.clock
-    store check
-    store update system
-    store apply
-    store update store
-    store
-    list
-    check
-    policy
-    exit
-    app hello
-    store uninstall hello
-    ls apps
-    whoami
-    id
-    user list
-    user add alice
-    su alice
-    su root
+- `net`
+- `store list`
+- `store install clock`
+- `store install hello`
+- `store update hello`
+- `store unsigned off`
+- `store policy`
+- `store exec clock read /pkg.clock`
+- `store check`
+- `store update system`
+- `store apply`
+- `store update store`
+- `store`
+- `list`
+- `check`
+- `policy`
+- `exit`
+- `app hello`
+- `store uninstall hello`
+- `ls apps`
+- `whoami`
+- `id`
+- `user list`
+- `user add alice`
+- `su alice`
+- `su root`
 
 
 ---
