@@ -1,5 +1,19 @@
-#include <stddef.h>
-#include <stdint.h>
+#include "runtime.h"
+
+void runtime_enable_fpu(void) {
+    uint64_t cr0;
+    uint64_t cr4;
+    __asm__ volatile("mov %%cr0, %0" : "=r"(cr0));
+    cr0 &= ~(1ULL << 2);
+    cr0 |= (1ULL << 1);
+    cr0 &= ~(1ULL << 3);
+    __asm__ volatile("mov %0, %%cr0" : : "r"(cr0) : "memory");
+    __asm__ volatile("mov %%cr4, %0" : "=r"(cr4));
+    cr4 |= (1ULL << 9);
+    cr4 |= (1ULL << 10);
+    __asm__ volatile("mov %0, %%cr4" : : "r"(cr4) : "memory");
+    __asm__ volatile("fninit");
+}
 
 void *memcpy(void *dst, const void *src, size_t n) {
     uint8_t *out = (uint8_t *)dst;

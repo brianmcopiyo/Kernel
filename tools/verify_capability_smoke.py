@@ -9,8 +9,12 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-WORK = Path("/tmp/kernel-verify-smoke")
-SERIAL_PORT = 45556
+WORK = ROOT / "build" / "capability_smoke"
+SERIAL_PORTS = {
+    "8bit": 45556,
+    "16bit": 45557,
+    "32bit": 45558,
+}
 LIMINE_DIR = Path(os.environ.get(
     "LIMINE_DIR",
     "/usr/local/share/limine",
@@ -208,6 +212,10 @@ def check_symbols(label, path, required, forbidden):
           str(len(forbidden)) + " forbidden)")
 
 
+def rel_from_root(path):
+    return qemu_path(path.resolve().relative_to(ROOT.resolve()))
+
+
 def build_smoke_iso(kernel_elf, iso_path):
     root = WORK / ("iso_" + iso_path.stem)
     if root.exists():
@@ -231,7 +239,9 @@ def build_smoke_iso(kernel_elf, iso_path):
         iso_path.unlink()
     xorriso = which("xorriso")
     limine = which("limine")
-    subprocess.check_call([
+    root_arg = rel_from_root(root)
+    iso_arg = rel_from_root(iso_path)
+    proc = subprocess.run([
         xorriso, "-as", "mkisofs",
         "-b", "boot/limine-bios-cd.bin",
         "-no-emul-boot",
@@ -241,27 +251,30 @@ def build_smoke_iso(kernel_elf, iso_path):
         "-efi-boot-part",
         "--efi-boot-image",
         "--protective-msdos-label",
-        qemu_path(root),
-        "-o", qemu_path(iso_path),
-    ], cwd=str(ROOT), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    subprocess.check_call([limine, "bios-install", qemu_path(iso_path)],
+        root_arg,
+        "-o", iso_arg,
+    ], cwd=str(ROOT), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout or "").strip()
+        raise Failure("xorriso failed for " + iso_path.name + "\n" + detail[-800:])
+    subprocess.check_call([limine, "bios-install", iso_arg],
                           cwd=str(ROOT), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-def serial_connect(timeout=12.0):
+def serial_connect(port, timeout=12.0):
     deadline = time.time() + timeout
     last_err = None
     while time.time() < deadline:
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         try:
-            sock.connect(("127.0.0.1", SERIAL_PORT))
+            sock.connect(("127.0.0.1", port))
             sock.settimeout(1.0)
             return sock
         except OSError as exc:
             last_err = exc
             sock.close()
             time.sleep(0.1)
-    raise Failure("serial TCP connect failed: " + str(last_err))
+    raise Failure("serial TCP connect failed on " + str(port) + ": " + str(last_err))
 
 
 def serial_read_all(sock, buf):
@@ -271,6 +284,8 @@ def serial_read_all(sock, buf):
             buf.append(chunk.decode("latin1", errors="replace"))
     except socket.timeout:
         pass
+    except (ConnectionResetError, ConnectionAbortedError, BrokenPipeError) as exc:
+        raise Failure("serial connection closed\n" + "".join(buf)[-800:]) from exc
     return "".join(buf)
 
 
@@ -305,19 +320,19 @@ def run_command(sock, buf, line, expect, pause=0.35):
     return out
 
 
-def start_qemu(iso_path):
+def start_qemu(iso_path, port):
     cmd = [
         which("qemu-system-x86_64"),
         "-M", "q35",
         "-smp", "1",
         "-m", "128",
-        "-cdrom", qemu_path(iso_path),
+        "-cdrom", qemu_path(iso_path.resolve()),
         "-device", "virtio-gpu-pci",
-        "-serial", "tcp:127.0.0.1:" + str(SERIAL_PORT) + ",server,nowait",
+        "-serial", "tcp:127.0.0.1:" + str(port) + ",server,nowait",
         "-display", "none",
         "-no-reboot",
     ]
-    return subprocess.Popen(cmd, cwd=str(ROOT), stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    return subprocess.Popen(cmd, cwd=str(ROOT), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
 
 def stop_proc(proc):
@@ -326,10 +341,21 @@ def stop_proc(proc):
     if proc.poll() is None:
         proc.terminate()
         try:
-            proc.wait(timeout=5)
+            proc.wait(timeout=3)
         except subprocess.TimeoutExpired:
             proc.kill()
-            proc.wait(timeout=5)
+            try:
+                proc.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                pass
+    if os.name == "nt":
+        subprocess.run(
+            ["taskkill", "/F", "/IM", "qemu-system-x86_64.exe"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+    time.sleep(0.3)
 
 
 def smoke_variant(name, kernel, required, forbidden, boot_marker, checks):
@@ -339,11 +365,18 @@ def smoke_variant(name, kernel, required, forbidden, boot_marker, checks):
     check_symbols(name, kernel, required, forbidden)
     iso_path = WORK / (name + ".iso")
     build_smoke_iso(kernel, iso_path)
+    port = SERIAL_PORTS[name]
     qemu = None
     sock = None
     try:
-        qemu = start_qemu(iso_path)
-        sock = serial_connect()
+        qemu = start_qemu(iso_path, port)
+        time.sleep(0.4)
+        if qemu.poll() is not None:
+            err = b""
+            if qemu.stderr is not None:
+                err = qemu.stderr.read()
+            raise Failure(name + " QEMU exited early: " + err.decode("latin1", errors="replace")[-800:])
+        sock = serial_connect(port)
         buf = []
         boot = wait_serial(sock, buf, boot_marker, timeout=25.0)
         if "self-ok yes" not in boot:

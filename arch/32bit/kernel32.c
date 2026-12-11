@@ -3,6 +3,7 @@
 #include "../../core/shell.h"
 #include "../../drivers/serial/uart16550.h"
 #include "../../drivers/console/console.h"
+#include "../../mm/runtime.h"
 #include <stddef.h>
 
 static uint32_t g_reg32_cr3 = 0xC0000000u;
@@ -228,6 +229,7 @@ void shell_handle_char(char c) {
 }
 
 void kmain(void) {
+    runtime_enable_fpu();
     uart16550_init(COM1_BASE_PORT);
     variant_boot_init();
     (void)variant_self_check_ok();
