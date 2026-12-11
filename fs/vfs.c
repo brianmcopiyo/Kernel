@@ -217,7 +217,7 @@ int vfs_read_file(const char *name, void *buf, size_t max_len, size_t *out_read)
 }
 
 int vfs_write_file(const char *name, const void *buf, size_t len) {
-    if (!mounted || name == 0 || *name == '\0' || (buf == 0 && len > 0)) {
+    if (!mounted || name == 0 || *name == '\0' || (buf == 0 && len > 0) || len > VFS_MAX_FILE_BYTES) {
         return -1;
     }
 
@@ -304,6 +304,32 @@ int vfs_append_file(const char *name, const void *buf, size_t len) {
     }
 
     return vfs_write_file(name, combined, read_bytes + len);
+}
+
+int vfs_truncate_file(const char *name, size_t new_size) {
+    if (!mounted || name == 0 || *name == '\0' || new_size > VFS_MAX_FILE_BYTES) {
+        return -1;
+    }
+
+    struct vfs_file_info existing;
+    if (vfs_find_file(name, &existing) != 0) {
+        return -1;
+    }
+
+    uint8_t buffer[VFS_MAX_FILE_BYTES];
+    for (size_t i = 0; i < VFS_MAX_FILE_BYTES; i++) {
+        buffer[i] = 0;
+    }
+
+    size_t copy_len = (new_size < (size_t)existing.size) ? new_size : (size_t)existing.size;
+    size_t read_bytes = 0;
+    if (copy_len > 0) {
+        if (vfs_read_file(name, buffer, copy_len, &read_bytes) != 0) {
+            return -1;
+        }
+    }
+
+    return vfs_write_file(name, buffer, new_size);
 }
 
 int vfs_delete_file(const char *name) {
