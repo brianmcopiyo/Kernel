@@ -3,6 +3,7 @@
 
 #define VFS_SUPERBLOCK_LBA 1ULL
 #define VFS_DATA_START_LBA 8U
+#define VFS_MAX_FILE_BYTES 4096U
 
 struct __attribute__((packed)) vfs_disk_entry {
     char name[VFS_NAME_MAX];
@@ -273,6 +274,36 @@ int vfs_write_file(const char *name, const void *buf, size_t len) {
     }
 
     return persist_superblock();
+}
+
+int vfs_append_file(const char *name, const void *buf, size_t len) {
+    if (!mounted || name == 0 || *name == '\0' || (buf == 0 && len > 0)) {
+        return -1;
+    }
+
+    struct vfs_file_info existing;
+    if (vfs_find_file(name, &existing) != 0) {
+        return vfs_write_file(name, buf, len);
+    }
+
+    if ((size_t)existing.size + len > VFS_MAX_FILE_BYTES) {
+        return -1;
+    }
+
+    uint8_t combined[VFS_MAX_FILE_BYTES];
+    size_t read_bytes = 0;
+    if (existing.size > 0) {
+        if (vfs_read_file(name, combined, (size_t)existing.size, &read_bytes) != 0) {
+            return -1;
+        }
+    }
+
+    const uint8_t *add_src = (const uint8_t *)buf;
+    for (size_t i = 0; i < len; i++) {
+        combined[read_bytes + i] = add_src[i];
+    }
+
+    return vfs_write_file(name, combined, read_bytes + len);
 }
 
 int vfs_delete_file(const char *name) {
