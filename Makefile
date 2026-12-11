@@ -51,10 +51,21 @@ SRCS := \
 OBJS := $(patsubst %.c,build/%.o,$(SRCS))
 TARGET := build/kernel.elf
 ISO := build/kernel.iso
+VARIANT_8BIT_OBJS := $(patsubst %.c,build/8bit/%.o,$(SRCS)) build/8bit/arch/8bit/boot.o
 
-.PHONY: all iso run clean
+.PHONY: all iso run clean 8bit
 
-all: $(TARGET)
+all: $(TARGET) build/8bit/kernel.elf
+
+8bit: build/8bit/kernel.elf
+
+build/8bit/%.o: %.c
+	mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -DARCH_VARIANT_8BIT -Iarch/8bit -c $< -o $@
+
+build/8bit/kernel.elf: $(VARIANT_8BIT_OBJS) arch/8bit/linker.ld
+	mkdir -p $(dir $@)
+	$(LD) -nostdlib -z max-page-size=0x1000 -T arch/8bit/linker.ld $(VARIANT_8BIT_OBJS) -o $@
 
 $(TARGET): $(OBJS) linker.ld
 	mkdir -p $(dir $@)

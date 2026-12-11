@@ -53,6 +53,7 @@ The kernel is a small educational operating-system core. It runs as a 64-bit ELF
 | `core/store/` | Package and application registry persistence and staged kernel updates |
 | `boot/` | Limine requests and boot protocol headers |
 | `arch/x86_64/` | GDT, IDT, PIC, PIT, and port I/O |
+| `arch/8bit/` | 8-bit data and word width traits, register and port helpers, and bounded narrow extents |
 | `mm/` | Physical memory, virtual memory, and heap |
 | `drivers/` | Serial, framebuffer, console, keyboard, PCI, AHCI, and e1000 |
 | `block/` | Generic block-device registry |
@@ -94,7 +95,8 @@ Linking uses `-nostdlib -z max-page-size=0x1000` and `linker.ld`, which places t
 
 | Target | Result |
 | --- | --- |
-| `make` or `make all` | Builds `build/kernel.elf` |
+| `make` or `make all` | Builds `build/kernel.elf` and the available architecture width variants |
+| `make 8bit` | Builds `build/8bit/kernel.elf` for the 8-bit width variant |
 | `make iso` | Creates `build/kernel.iso` and installs the Limine BIOS stages |
 | `make run` | Builds the ISO, starts QEMU on the q35 machine, and attaches COM1 to the terminal |
 | `make clean` | Removes the `build/` directory |
