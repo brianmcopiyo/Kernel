@@ -100,6 +100,7 @@ static int queue_push_locked(int idx, const char *cmd) {
     }
     slot = queue_tail[idx];
     text_copy(cpu_queues[idx][slot], SMP_TASK_CMD_CAP, cmd);
+    text_copy(core_table[idx].queue[slot], SMP_TASK_CMD_CAP, cmd);
     queue_tail[idx] = (slot + 1U) % SMP_QUEUE_CAP;
     queue_depth[idx]++;
     core_table[idx].queue_depth = queue_depth[idx];
@@ -111,6 +112,7 @@ static void queue_pop_locked(int idx) {
         return;
     }
     cpu_queues[idx][queue_head[idx]][0] = '\0';
+    core_table[idx].queue[queue_head[idx]][0] = '\0';
     queue_head[idx] = (queue_head[idx] + 1U) % SMP_QUEUE_CAP;
     queue_depth[idx]--;
     core_table[idx].queue_depth = queue_depth[idx];
@@ -318,6 +320,10 @@ static void register_core(uint32_t cpu_id, uint32_t lapic_id, int is_bsp, cpu_st
     core->exec_status = is_bsp ? 1 : 0;
     core->queue_depth = 0;
     core->last_cmd[0] = '\0';
+    for (uint32_t q = 0; q < SMP_QUEUE_CAP; q++) {
+        core->queue[q][0] = '\0';
+        cpu_queues[core_count][q][0] = '\0';
+    }
     started_flags[core_count] = is_bsp ? 1U : 0U;
     task_pending[core_count] = 0;
     task_done[core_count] = 0;
@@ -441,13 +447,17 @@ int smp_select_cpu(uint32_t cpu_id) {
     for (i = 0; i < core_count; i++) {
         if (core_table[i].cpu_id == selected_cpu && !core_table[i].is_bsp &&
             core_table[i].state == CPU_STATE_RUNNING) {
+            spinlock_acquire(&cpu_locks[i]);
             core_table[i].state = CPU_STATE_IDLE;
             core_table[i].preemptions++;
+            spinlock_release(&cpu_locks[i]);
         }
     }
+    spinlock_acquire(&cpu_locks[found]);
     selected_cpu = cpu_id;
     core_table[found].state = CPU_STATE_RUNNING;
     core_table[found].ticks++;
+    spinlock_release(&cpu_locks[found]);
     spinlock_release(&smp_lock);
     return 0;
 }
@@ -537,14 +547,19 @@ int smp_dispatch_task(uint32_t target_cpu, const char *cmd) {
         spinlock_release(&smp_lock);
         return -1;
     }
+    spinlock_acquire(&cpu_locks[idx]);
     task_cancel[idx] = 0;
     prev = core->state;
     prev_exec = executing_cpu;
+    if (!core->is_bsp && core->cpu_id != selected_cpu && prev == CPU_STATE_RUNNING) {
+        core->preemptions++;
+    }
     core->state = CPU_STATE_RUNNING;
     core->exec_status = 1;
     core->tasks_dispatched++;
     core->ticks++;
     text_copy(core->last_cmd, sizeof(core->last_cmd), cmd);
+    spinlock_release(&cpu_locks[idx]);
     if (core->is_bsp) {
         executing_cpu = core->cpu_id;
         dispatch_active = 1;
@@ -552,6 +567,7 @@ int smp_dispatch_task(uint32_t target_cpu, const char *cmd) {
         spinlock_release(&smp_lock);
         rc = shell_execute_line(cmd);
         spinlock_acquire(&smp_lock);
+        spinlock_acquire(&cpu_locks[idx]);
         if (dispatch_depth > 0) {
             dispatch_depth--;
         }
@@ -564,6 +580,7 @@ int smp_dispatch_task(uint32_t target_cpu, const char *cmd) {
         core->state = CPU_STATE_RUNNING;
         queue_pop_locked(idx);
         task_cancel[idx] = 0;
+        spinlock_release(&cpu_locks[idx]);
         spinlock_release(&smp_lock);
         return rc;
     }
@@ -576,18 +593,24 @@ int smp_dispatch_task(uint32_t target_cpu, const char *cmd) {
         if (__atomic_load_n(&task_done[idx], __ATOMIC_ACQUIRE) != 0U) {
             rc = task_status[idx];
             spinlock_acquire(&smp_lock);
+            spinlock_acquire(&cpu_locks[idx]);
             core->last_status = rc;
-            core->exec_status = rc;
             if (core->cpu_id != selected_cpu) {
                 core->state = (prev == CPU_STATE_HALTED) ? CPU_STATE_HALTED : CPU_STATE_IDLE;
             }
             core->exec_status = 0;
+            if (dispatch_depth == 0) {
+                dispatch_active = 0;
+                executing_cpu = selected_cpu;
+            }
+            spinlock_release(&cpu_locks[idx]);
             spinlock_release(&smp_lock);
             return rc;
         }
         __asm__ volatile ("pause");
     }
     spinlock_acquire(&smp_lock);
+    spinlock_acquire(&cpu_locks[idx]);
     task_cancel[idx] = 1;
     task_pending[idx] = 0;
     core->last_status = -1;
@@ -599,6 +622,7 @@ int smp_dispatch_task(uint32_t target_cpu, const char *cmd) {
     }
     dispatch_active = dispatch_depth > 0 ? 1 : 0;
     executing_cpu = selected_cpu;
+    spinlock_release(&cpu_locks[idx]);
     spinlock_release(&smp_lock);
     return -1;
 }

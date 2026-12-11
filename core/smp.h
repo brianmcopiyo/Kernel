@@ -6,7 +6,7 @@
 
 #define SMP_MAX_CPUS 128
 #define SMP_TASK_CMD_CAP 128
-#define SMP_QUEUE_CAP 8
+#define SMP_QUEUE_CAP 16
 
 typedef struct {
     volatile uint32_t locked;
@@ -34,6 +34,7 @@ typedef struct {
     int exec_status;
     uint32_t queue_depth;
     char last_cmd[SMP_TASK_CMD_CAP];
+    char queue[SMP_QUEUE_CAP][SMP_TASK_CMD_CAP];
 } cpu_core_t;
 
 void spinlock_init(spinlock_t *lock);
