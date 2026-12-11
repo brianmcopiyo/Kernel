@@ -35,6 +35,14 @@ static int str_starts_with(const char *str, const char *prefix) {
     return 1;
 }
 
+static size_t str_len(const char *s) {
+    size_t n = 0;
+    while (s[n] != '\0') {
+        n++;
+    }
+    return n;
+}
+
 static void print_prompt(void) {
     console_puts("> ");
 }
@@ -143,6 +151,36 @@ static void run_ls(void) {
     }
 }
 
+static void run_stat(const char *arg) {
+    while (*arg == ' ') {
+        arg++;
+    }
+    if (*arg == '\0') {
+        console_puts("Usage: stat <filename>\n");
+        return;
+    }
+    if (!vfs_is_mounted()) {
+        console_puts("Filesystem not mounted.\n");
+        return;
+    }
+
+    struct vfs_file_info info;
+    if (vfs_stat(arg, &info) != 0) {
+        console_puts("File not found: ");
+        console_puts(arg);
+        console_puts("\n");
+        return;
+    }
+
+    console_puts("name=");
+    console_puts(info.name);
+    console_puts(" size=");
+    console_put_dec(info.size);
+    console_puts(" sector=");
+    console_put_dec(info.start_sector);
+    console_puts("\n");
+}
+
 static void run_cat(const char *arg) {
     while (*arg == ' ') {
         arg++;
@@ -172,13 +210,55 @@ static void run_cat(const char *arg) {
     }
 }
 
+static void run_write(const char *arg) {
+    while (*arg == ' ') {
+        arg++;
+    }
+    if (*arg == '\0') {
+        console_puts("Usage: write <filename> <text>\n");
+        return;
+    }
+    if (!vfs_is_mounted()) {
+        console_puts("Filesystem not mounted.\n");
+        return;
+    }
+
+    char filename[VFS_NAME_MAX];
+    size_t fn_len = 0;
+    while (*arg != '\0' && *arg != ' ') {
+        if (fn_len + 1U < VFS_NAME_MAX) {
+            filename[fn_len++] = *arg;
+        }
+        arg++;
+    }
+    filename[fn_len] = '\0';
+
+    while (*arg == ' ') {
+        arg++;
+    }
+
+    size_t content_len = str_len(arg);
+    if (vfs_write_file(filename, arg, content_len) != 0) {
+        console_puts("Write failed: ");
+        console_puts(filename);
+        console_puts("\n");
+        return;
+    }
+
+    console_puts("Wrote ");
+    console_put_dec(content_len);
+    console_puts("B to ");
+    console_puts(filename);
+    console_puts("\n");
+}
+
 static void execute_command(const char *cmd) {
     if (*cmd == '\0') {
         return;
     }
 
     if (str_equals(cmd, "help")) {
-        console_puts("Commands: help, uptime, ticks, meminfo, pci, disks, readtest, ls, cat, clear\n");
+        console_puts("Commands: help, uptime, ticks, meminfo, pci, disks, readtest, ls, stat, cat, write, clear\n");
     } else if (str_equals(cmd, "uptime")) {
         uint64_t ticks = pit_get_ticks();
         uint32_t freq = pit_get_frequency();
@@ -203,8 +283,12 @@ static void execute_command(const char *cmd) {
         run_readtest();
     } else if (str_equals(cmd, "ls")) {
         run_ls();
+    } else if (str_starts_with(cmd, "stat")) {
+        run_stat(cmd + 4);
     } else if (str_starts_with(cmd, "cat")) {
         run_cat(cmd + 3);
+    } else if (str_starts_with(cmd, "write")) {
+        run_write(cmd + 5);
     } else if (str_equals(cmd, "clear")) {
         console_init(0xE6EDF3U, 0x141820U);
     } else {
