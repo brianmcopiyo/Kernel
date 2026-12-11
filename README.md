@@ -1,55 +1,564 @@
 # Kernel
 
-A freestanding x86_64 kernel booted by Limine. It initializes the serial console, framebuffer console, memory managers, PCI bus, AHCI storage, and a small RFS1 filesystem, then starts an interactive shell.
+A freestanding x86_64 kernel booted by Limine. After startup it brings up serial and framebuffer consoles, memory managers, PCI devices, AHCI storage, an optional e1000 network stack, and the RFS1 filesystem, then starts an interactive shell.
 
-## Requirements
+This document is organized from high-level usage down to low-level internals. Numbered sections match the table of contents.
 
-- `x86_64-elf-gcc` and `x86_64-elf-ld`, or a host `gcc`/`ld` that can produce freestanding x86_64 objects
-- GNU Make
-- `xorriso`
-- Limine installed so its BIOS and UEFI boot files are available under `LIMINE_DIR` (default `/usr/local/share/limine`)
-- `qemu-system-x86_64` for local boot
+## Contents
 
-Compile flags are `-std=gnu11 -ffreestanding -fno-stack-protector -fno-pic -mno-red-zone -mcmodel=kernel -mgeneral-regs-only -Wall -Wextra -Werror`.
+1. [Overview](#1-overview)
+2. [Getting started](#2-getting-started)
+3. [Boot and runtime](#3-boot-and-runtime)
+4. [Console and keyboard](#4-console-and-keyboard)
+5. [Interactive shell](#5-interactive-shell)
+6. [Filesystem and storage](#6-filesystem-and-storage)
+7. [Networking](#7-networking)
+8. [Application store](#8-application-store)
+9. [Command reference](#9-command-reference)
+10. [Example session](#10-example-session)
+11. [Architecture and internals](#11-architecture-and-internals)
+12. [Limits and constants](#12-limits-and-constants)
 
-## Build
+---
+
+## 1. Overview
+
+The kernel is a small educational operating-system core. It runs as a 64-bit ELF image, uses Limine as the bootloader, and exposes a Unix-like shell over the framebuffer and COM1 serial console.
+
+### 1.1 What the kernel provides
+
+| Area | Capability |
+| --- | --- |
+| Boot | Limine BIOS and UEFI boot of `build/kernel.elf` |
+| Consoles | UART serial output plus a graphical framebuffer console |
+| Input | PS/2 keyboard with Shift, arrows, Backspace, and Tab |
+| Memory | Physical page allocator, virtual memory mapping, and a kernel heap |
+| Hardware | PCI enumeration, AHCI SATA disks, Intel e1000-family NICs |
+| Storage | 512-byte sector block devices registered as `sd*` |
+| Filesystem | RFS1 volume with files, directories, copy, move, and compression |
+| Shell | Commands, history, aliases, scripts, pipes, redirection, and wildcards |
+| Network | Static IPv4 address, ARP, ICMP ping, UDP send, and HTTP GET |
+| Store | Catalog listing, install, update, and removal of packages over HTTP |
+
+### 1.2 Source layout
+
+| Path | Role |
+| --- | --- |
+| `core/` | Kernel entry, interactive shell, and package store |
+| `boot/` | Limine requests and boot protocol headers |
+| `arch/x86_64/` | GDT, IDT, PIC, PIT, and port I/O |
+| `mm/` | Physical memory, virtual memory, and heap |
+| `drivers/` | Serial, framebuffer, console, keyboard, PCI, AHCI, and e1000 |
+| `block/` | Generic block-device registry |
+| `fs/` | RFS1 virtual filesystem |
+| `net/` | Ethernet, ARP, IPv4, ICMP, UDP, and TCP/HTTP helpers |
+| `tools/` | Host-side application server used by the store |
+| `Makefile` | Build, ISO, QEMU run, and clean targets |
+
+---
+
+## 2. Getting started
+
+This section covers the tools, compile flags, and commands needed to produce a bootable image.
+
+### 2.1 Requirements
+
+| Tool | Purpose |
+| --- | --- |
+| `x86_64-elf-gcc` and `x86_64-elf-ld` | Default cross compiler and linker for freestanding x86_64 objects |
+| Host `gcc` and `ld` | Alternative toolchain when it can emit freestanding x86_64 objects |
+| GNU Make | Drives the build, ISO creation, and QEMU launch |
+| `xorriso` | Builds the hybrid ISO image |
+| Limine | Supplies BIOS and UEFI boot files under `LIMINE_DIR` |
+| `qemu-system-x86_64` | Local boot and serial console |
+
+`LIMINE_DIR` defaults to `/usr/local/share/limine`. Override it on the Make command line when Limine lives elsewhere.
+
+### 2.2 Compile flags
+
+The Makefile compiles with:
+
+```text
+-std=gnu11 -ffreestanding -fno-stack-protector -fno-pic -mno-red-zone
+-mcmodel=kernel -mgeneral-regs-only -Wall -Wextra -Werror
+```
+
+Linking uses `-nostdlib -z max-page-size=0x1000` and `linker.ld`, which places the image at `0xffffffff80000000`.
+
+### 2.3 Build targets
+
+| Target | Result |
+| --- | --- |
+| `make` or `make all` | Builds `build/kernel.elf` |
+| `make iso` | Creates `build/kernel.iso` and installs the Limine BIOS stages |
+| `make run` | Builds the ISO, starts QEMU on the q35 machine, and attaches COM1 to the terminal |
+| `make clean` | Removes the `build/` directory |
+
+Typical build:
 
 ```sh
 make clean && make
 make iso
 ```
 
-`make` builds `build/kernel.elf`. `make iso` creates `build/kernel.iso` and installs the Limine BIOS stages.
-
-An equivalent build with the host compiler is:
+Equivalent build with the host compiler:
 
 ```sh
 make CC=gcc LD=ld clean all
 ```
 
-## Boot
+Useful Make variables:
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `CC` | `x86_64-elf-gcc` | C compiler |
+| `LD` | `x86_64-elf-ld` | Linker |
+| `QEMU` | `qemu-system-x86_64` | Emulator used by `make run` |
+| `XORRISO` | `xorriso` | ISO writer |
+| `LIMINE` | `limine` | Limine installer tool |
+| `LIMINE_DIR` | `/usr/local/share/limine` | Directory that holds Limine boot files |
+
+---
+
+## 3. Boot and runtime
+
+### 3.1 Local boot
 
 ```sh
 make run
 ```
 
-This starts QEMU with `-M q35`, boots the ISO, and connects COM1 to the terminal. The framebuffer console mirrors serial output, renders ANSI RGB and 256-color sequences, and accepts PS/2 keyboard input. Shift produces uppercase letters and symbols, including `&` for conditional command chains, `|` for pipes, `*` and `?` for wildcards, `>` for output redirection, `"` for double quotes, and `?` is produced with Shift plus `/`. Single quotes and backslash escapes are typed directly. Left and right arrows move the input cursor, Backspace deletes the character before the cursor, and Up and Down arrows navigate command history. Tab completes a unique command name, alias, or current-directory RFS1 entry.
+This starts QEMU with `-M q35`, boots the ISO, and connects COM1 to the terminal. Serial output is also mirrored on the framebuffer console.
 
-To expose a SATA disk to the AHCI controller, attach a raw image as an IDE/SATA drive, for example:
+### 3.2 Disk attachment
+
+AHCI needs a SATA disk. Attach a raw image as an IDE/SATA drive:
 
 ```sh
-qemu-system-x86_64 -M q35 -cdrom build/kernel.iso -drive file=disk.img,if=none,id=hd0,format=raw -device ide-hd,drive=hd0 -serial stdio -no-reboot
+qemu-system-x86_64 -M q35 -cdrom build/kernel.iso \
+  -drive file=disk.img,if=none,id=hd0,format=raw \
+  -device ide-hd,drive=hd0 \
+  -serial stdio -no-reboot
 ```
 
 The kernel scans PCI, initializes the AHCI controller at class `1/6`, registers ATA disks as block devices, and mounts block device 0 when an `RFS1` superblock is present at LBA 1.
 
-## Filesystem and storage
+### 3.3 Network and store attachment
 
-AHCI DMA reads and writes 512-byte sectors. Registered disks appear as `sd*` devices. `disks` lists active AHCI ports and registered block devices. `readtest` reads sector 0 of the first block device and prints its first 16 bytes in hexadecimal.
+Networking uses an Intel e1000-family adapter. A QEMU session that also exposes a disk and a user-mode NIC looks like this:
 
-The filesystem uses magic `RFS1` (`0x52465331`). The superblock occupies LBA 1 and holds up to 32 entries. Each entry is a file or a directory and records its parent directory. The root directory is the starting working directory. File data starts at LBA 8. Names are at most 31 characters, and paths may be absolute or relative, including `.` and `..`. `mkdir` creates an empty folder under the resolved parent. `rmdir` removes an empty directory that is not the current working directory. `rmdir -r` deletes a directory together with its files and nested directories. `cp` copies a file. `df` reports filesystem capacity. `compress` writes a compressed copy, and `decompress` restores the original bytes. File copy duplicates stored bytes and preserves the compression flag. Capacity reporting counts used entries, allocated file sectors, and stored file bytes. Compression stores a lossless run-length encoding of a file and marks it compressed. Decompression restores the original bytes into an uncompressed file. `cd` changes the current directory, and `pwd` prints its path. `ls` lists the current directory and marks folders with a trailing slash. `mv` renames an entry or moves it into another directory. Append rebuilds a file with its previous contents plus the new bytes and reallocates sectors when needed. An appended file cannot exceed 4096 bytes. Truncation keeps the leading bytes of a file, or extends it with zero bytes, then rewrites the file and persists the superblock. A truncated file cannot exceed 4096 bytes. Directory changes and folder updates persist through the superblock. Rename updates an entry name, and a move also updates the parent directory. If the destination path names an existing directory, the entry is placed inside that directory under its current name. A destination name that already exists in the target directory is rejected. A directory cannot be moved into itself or into one of its descendants. These updates persist through the superblock. Moving a directory keeps its descendants attached and refreshes their parent links. A line may chain commands with `;`, which always runs the next command, or with `&&`, which runs the next command only when the previous command returned success. `repeat --count=<1..32> <command>` runs a command multiple times. `find --name=<str> --type=file|dir|all --sort=name|size|none --prefix=<str>` lists matching entries in the current directory, using the same flag style as `ls`. `--name=` keeps entries whose names contain the given substring, `--type=` limits results to files, directories, or both, `--prefix=` keeps names that start with the given text, and `--sort=` orders matches by name or size. `ls --type=file|dir|all --sort=name|size --prefix=<str>` filters and sorts the current directory listing. Command output uses distinct colors: command names are blue, flags and metadata labels are amber, and command data is green. Pipes, `>`, and `>>` capture plain text without color sequences. The shell keeps the latest 16 commands. `history` lists them, and `history run <index>` executes a stored command. Up and Down arrows load history entries into the current input line for editing. `set <NAME> <VALUE>` stores an environment variable, and `env` lists the stored variables. `$VAR` expands to the variable value during line and command execution. An unset variable expands to an empty string. `alias <name>=<command>` or `alias <name> <command>` defines an alias, `alias` lists aliases, and `unalias <name>` removes an alias. Aliases persist in `/aliases.cfg` on the mounted RFS1 volume and are restored at shell startup. `source <script>` runs a script file from the mounted volume, including script names that end in `.sh`, and a command ending in `.sh` also runs as a script. Script lines may use aliases, variables, command chaining, pipes, and wildcard expansion. `>` writes command output to a file on the mounted RFS1 volume, and `>>` appends command output to a file. Redirection works for a single command and for commands inside `;` and `&&` chains. `|` sends captured output from the left-hand command to the right-hand command. A pipeline may contain up to four stages, and redirection may be used on a pipeline stage. `cat` with no filename prints the piped input. `write <filename>` and `append <filename>` with no following text write or append the piped input. `*` matches any sequence of characters and `?` matches one character in current-directory RFS1 entry names. A wildcard token expands to the matching entry names before the command runs. If no entry matches, the original token is kept. Tab completes a unique command name or alias, and completes a unique current-directory file or directory name used as a path argument. Tab also completes the command after a `|`. Double quotes group text and still expand `$VAR`. Single quotes group text and keep `$`, `*`, and `?` literal. A backslash escapes the next character outside single quotes. Quoted spaces stay inside one argument, and quoted `;`, `&&`, `|`, and `>` are treated as ordinary text. `grep [-i] [-n] <pattern> [filename]` prints lines that contain the pattern, reading a file or piped input. `-i` matches without regard to letter case, and `-n` prefixes each matching line with its 1-based line number. `sort [-r] [filename]` prints lines in ASCII order, and `-r` reverses that order. `uniq [-c] [filename]` collapses adjacent duplicate lines, and `-c` prefixes each remaining line with its repeat count. `head [-n <count>] [filename]` prints the first lines, defaulting to 10. `tail [-n <count>] [filename]` prints the last lines, defaulting to 10. `wc [filename]` prints line, word, and byte counts.
+```sh
+qemu-system-x86_64 -M q35 -cdrom build/kernel.iso \
+  -drive file=disk.img,if=none,id=hd0,format=raw \
+  -device ide-hd,drive=hd0 \
+  -device e1000,netdev=n0 -netdev user,id=n0 \
+  -serial stdio -no-reboot
+```
 
-Example session:
+The guest uses the static address `10.0.2.15`. QEMU user networking presents the host as `10.0.2.2`, which is the default store server address. Start the host catalog server before using store commands:
+
+```sh
+python3 tools/app_server.py --host 0.0.0.0 --port 8080
+```
+
+### 3.4 Startup sequence
+
+On entry, `kmain` initializes subsystems in this order:
+
+1. COM1 serial console
+2. Limine base-revision check
+3. GDT and IDT
+4. Physical memory manager, virtual memory, and a 64-page kernel heap
+5. Framebuffer and text console
+6. PCI bus scan
+7. Network stack, when an e1000-family NIC is present
+8. AHCI controller and SATA block devices
+9. RFS1 mount of block device 0, when the superblock is present
+10. PIC, PIT at 100 Hz, PS/2 keyboard, and interrupts
+11. Interactive shell, including restore of `/aliases.cfg` when the volume is mounted
+
+---
+
+## 4. Console and keyboard
+
+The framebuffer console mirrors serial output, renders ANSI RGB and 256-color sequences, and accepts PS/2 keyboard input. Default text is light gray on a dark background. The console wraps, scrolls by one glyph row when the cursor reaches the bottom, and can be reset with `clear`.
+
+### 4.1 Keyboard mapping
+
+Shift produces uppercase letters and symbols. The shell depends on several of those symbols.
+
+| Input | Character | Typical shell use |
+| --- | --- | --- |
+| Shift + letter | Uppercase letter | Names and text |
+| Shift + `7` | `&` | Conditional command chains with `&&` |
+| Shift + `\` | `\|` | Pipes |
+| Shift + `8` | `*` | Wildcard matching any sequence |
+| Shift + `/` | `?` | Wildcard matching one character |
+| Shift + `.` | `>` | Output redirection |
+| Shift + `'` | `"` | Double quotes |
+| `'` | `'` | Single quotes, typed directly |
+| `\` | `\` | Backslash escapes, typed directly |
+
+### 4.2 Line editing keys
+
+| Key | Action |
+| --- | --- |
+| Left / Right | Move the input cursor |
+| Backspace | Delete the character before the cursor |
+| Up / Down | Load previous or next history entries into the input line |
+| Tab | Complete a unique command name, alias, or current-directory RFS1 entry |
+| Enter | Execute the current line |
+
+Tab also completes the command after a `|`. A unique directory completion appends `/`. Completion of a unique command or alias appends a trailing space.
+
+### 4.3 Output colors
+
+| Role | Color | Used for |
+| --- | --- | --- |
+| Command names | Blue | Command identifiers in listings such as `help` |
+| Flags and metadata | Amber | Labels, usage text, and field names |
+| Command data | Green | Values, file contents, and other results |
+
+Pipes, `>`, and `>>` capture plain text without color sequences.
+
+---
+
+## 5. Interactive shell
+
+The shell reads one line at a time, expands variables and wildcards, records history, then runs chained commands and pipelines.
+
+### 5.1 Parsing order
+
+A submitted line is processed as follows:
+
+1. `$VAR` expansion
+2. Wildcard expansion against current-directory entry names
+3. History recording of the expanded line
+4. Splitting on `;` and `&&`
+5. Pipeline execution of up to four stages
+6. Optional redirection of captured output to an RFS1 file
+
+### 5.2 Quoting and escaping
+
+| Syntax | Behavior |
+| --- | --- |
+| `"..."` | Groups text and still expands `$VAR` |
+| `'...'` | Groups text and keeps `$`, `*`, and `?` literal |
+| `\` | Escapes the next character outside single quotes |
+| Quoted spaces | Stay inside one argument |
+| Quoted `;`, `&&`, `\|`, and `>` | Treated as ordinary text |
+
+### 5.3 Variables
+
+`set <NAME> <VALUE>` stores or replaces an environment variable. `env` lists the stored variables. `$VAR` expands to the variable value during line and command execution. An unset variable expands to an empty string.
+
+Variable names use letters, digits, and `_`, and they cannot start with a digit. The shell keeps up to 16 variables. Names may be up to 31 characters, and values may be up to 63 characters.
+
+`STORE_HOST` and `STORE_PORT` override the default store server address and port when they are set.
+
+### 5.4 Command chaining
+
+| Operator | Behavior |
+| --- | --- |
+| `;` | Always runs the next command |
+| `&&` | Runs the next command only when the previous command returned success |
+| `repeat --count=<1..32> <command>` | Runs a command multiple times |
+
+### 5.5 Pipes and redirection
+
+| Syntax | Behavior |
+| --- | --- |
+| `<command> > <file>` | Writes command output to a file on the mounted RFS1 volume |
+| `<command> >> <file>` | Appends command output to a file |
+| `<command> \| <command>` | Sends captured output from the left-hand command to the right-hand command |
+
+Redirection works for a single command, for commands inside `;` and `&&` chains, and on a pipeline stage. A pipeline may contain up to four stages.
+
+`cat` with no filename prints the piped input. `write <filename>` and `append <filename>` with no following text write or append the piped input. Text filters such as `grep`, `sort`, `uniq`, `head`, `tail`, and `wc` also read piped input when no filename is given.
+
+### 5.6 Wildcards
+
+| Pattern | Meaning |
+| --- | --- |
+| `*` | Matches any sequence of characters in current-directory RFS1 entry names |
+| `?` | Matches one character in current-directory RFS1 entry names |
+
+A wildcard token expands to the matching entry names before the command runs. If no entry matches, the original token is kept. Quoted wildcards stay literal.
+
+### 5.7 History
+
+The shell keeps the latest 16 commands. `history` lists them with 1-based indexes. `history run <index>` executes a stored command. Up and Down arrows load history entries into the current input line for editing.
+
+### 5.8 Aliases
+
+| Form | Behavior |
+| --- | --- |
+| `alias <name>=<command>` | Defines an alias |
+| `alias <name> <command>` | Defines an alias with a space separator |
+| `alias` | Lists aliases |
+| `unalias <name>` | Removes an alias |
+
+Aliases persist in `/aliases.cfg` on the mounted RFS1 volume and are restored at shell startup. The shell keeps up to 16 aliases. Alias names may be up to 23 characters, and expansions may be up to 79 characters.
+
+### 5.9 Scripts
+
+`source <script>` runs a script file from the mounted volume, including script names that end in `.sh`. A command ending in `.sh` also runs as a script.
+
+Script lines may use aliases, variables, command chaining, pipes, and wildcard expansion. Nested scripts may run up to four levels deep.
+
+### 5.10 Listing and search flags
+
+`ls` and `find` share a flag style.
+
+| Flag | `ls` | `find` | Meaning |
+| --- | --- | --- | --- |
+| `--type=file\|dir\|all` | Yes | Yes | Limits results to files, directories, or both |
+| `--sort=name\|size` | Yes | Yes | Orders matches by name or size |
+| `--sort=none` | No | Yes | Leaves matches in directory order |
+| `--prefix=<str>` | Yes | Yes | Keeps names that start with the given text |
+| `--name=<str>` | No | Yes | Keeps entries whose names contain the given substring |
+
+`ls` lists the current directory and marks folders with a trailing slash.
+
+### 5.11 Text tools
+
+| Command | Behavior |
+| --- | --- |
+| `grep [-i] [-n] <pattern> [filename]` | Prints lines that contain the pattern |
+| `sort [-r] [filename]` | Prints lines in ASCII order; `-r` reverses that order |
+| `uniq [-c] [filename]` | Collapses adjacent duplicate lines; `-c` prefixes each remaining line with its repeat count |
+| `head [-n <count>] [filename]` | Prints the first lines, defaulting to 10 |
+| `tail [-n <count>] [filename]` | Prints the last lines, defaulting to 10 |
+| `wc [filename]` | Prints line, word, and byte counts |
+
+`grep -i` matches without regard to letter case. `grep -n` prefixes each matching line with its 1-based line number. These commands read a file or piped input.
+
+---
+
+## 6. Filesystem and storage
+
+### 6.1 Block devices
+
+AHCI DMA reads and writes 512-byte sectors. Registered disks appear as `sd*` devices, named from the AHCI port number. Up to 16 block devices may be registered.
+
+| Command | Behavior |
+| --- | --- |
+| `disks` | Lists active AHCI ports and registered block devices |
+| `readtest` | Reads sector 0 of the first block device and prints its first 16 bytes in hexadecimal |
+| `pci` | Lists enumerated PCI devices |
+
+### 6.2 RFS1 layout
+
+The filesystem uses magic `RFS1` (`0x52465331`).
+
+| Item | Value |
+| --- | --- |
+| Superblock location | LBA 1 |
+| Maximum entries | 32 |
+| Entry kinds | File or directory, each with a parent directory |
+| Starting directory | Root |
+| File data start | LBA 8 |
+| Maximum name length | 31 characters |
+| Path length | Up to 127 characters |
+| Maximum file size | 4096 bytes |
+| Path forms | Absolute or relative, including `.` and `..` |
+
+Each directory change and metadata update persists through the superblock.
+
+### 6.3 Directories and navigation
+
+| Command | Behavior |
+| --- | --- |
+| `mkdir <path>` | Creates an empty folder under the resolved parent |
+| `rmdir <path>` | Removes an empty directory that is not the current working directory |
+| `rmdir -r <path>` | Deletes a directory together with its files and nested directories |
+| `cd <path>` | Changes the current directory |
+| `pwd` | Prints the current directory path |
+| `ls` | Lists the current directory and marks folders with a trailing slash |
+| `df` | Reports used entries, allocated file sectors, and stored file bytes |
+
+### 6.4 Files
+
+| Command | Behavior |
+| --- | --- |
+| `write <filename> <text>` | Creates or replaces a file, or writes piped input when no text is given |
+| `append <filename> <text>` | Rebuilds a file with its previous contents plus the new bytes and reallocates sectors when needed |
+| `truncate <filename> <size>` | Keeps the leading bytes of a file, or extends it with zero bytes, then rewrites the file |
+| `cat <filename>` | Prints file contents, or prints piped input when no filename is given |
+| `stat <filename>` | Prints name, size, starting sector, type, and compression state |
+| `cp <src> <dst>` | Copies a file, duplicating stored bytes and preserving the compression flag |
+| `rm <name>` | Deletes a file |
+| `rm -r <name>` | Removes a directory tree |
+
+An appended or truncated file cannot exceed 4096 bytes.
+
+### 6.5 Rename and move
+
+`mv <old> <new>` renames an entry or moves it into another directory.
+
+- Rename updates an entry name.
+- A move also updates the parent directory.
+- If the destination path names an existing directory, the entry is placed inside that directory under its current name.
+- A destination name that already exists in the target directory is rejected.
+- A directory cannot be moved into itself or into one of its descendants.
+- Moving a directory keeps its descendants attached and refreshes their parent links.
+- These updates persist through the superblock.
+
+### 6.6 Compression
+
+`compress <src> <dst>` writes a compressed copy of a file. Compression stores a lossless run-length encoding and marks the destination compressed.
+
+`decompress <src> <dst>` restores the original bytes into an uncompressed file.
+
+---
+
+## 7. Networking
+
+The network stack initializes an Intel e1000 or e1000e adapter found on PCI class `2/0`. When the NIC is ready, the guest uses:
+
+| Setting | Value |
+| --- | --- |
+| Address | `10.0.2.15` |
+| Mask | `255.255.255.0` |
+| Gateway | `10.0.2.2` |
+| MAC address | Read from the NIC |
+
+The stack supports Ethernet frames, ARP resolution with an 8-entry cache, IPv4, ICMP echo, UDP send, and a TCP client used for HTTP GET.
+
+`net` prints the MAC address and IPv4 address, pings the gateway, and sends a UDP probe. A successful run reports `ping=ok` and `udp=sent`. If the network is unavailable, the command reports that state and returns failure.
+
+---
+
+## 8. Application store
+
+The store downloads packages from an HTTP catalog server. By default it contacts `10.0.2.2` on port `8080`. `STORE_HOST` and `STORE_PORT` change that destination.
+
+Installed packages are recorded in `/packages.db`. Each package payload is written as `/pkg.<name>`. The catalog holds up to 8 packages, names may be up to 19 characters, and payloads may be up to 2048 bytes.
+
+The sample server in `tools/app_server.py` publishes:
+
+| Package | Version | Signature |
+| --- | --- | --- |
+| `hello` | 1 by default, or `--hello-version` | Unsigned |
+| `clock` | 1 | Signed |
+| `notes` | 2 | Signed |
+
+Signed packages carry an FNV-style signature over the name, version, and payload. Unsigned packages install while unsigned installs are allowed, which is the default.
+
+| Command | Behavior |
+| --- | --- |
+| `store list` | Fetches `/catalog` and prints name, version, signature state, and local install state |
+| `store install <app>` | Downloads `/package/<app>` and installs it when it is not already present |
+| `store update <app>` | Replaces an installed package when the catalog version is newer |
+| `store update` | Updates every installed package |
+| `store remove <app>` | Deletes the package file and updates the registry |
+| `store unsigned` | Reports whether unsigned packages are allowed |
+| `store unsigned on` | Allows unsigned packages |
+| `store unsigned off` | Blocks unsigned packages |
+
+Package names may contain letters, digits, `_`, and `-`.
+
+---
+
+## 9. Command reference
+
+Commands are grouped by purpose. The `help` command prints the full command list.
+
+### 9.1 System
+
+| Command | Description |
+| --- | --- |
+| `help` | List available commands |
+| `uptime` | Print seconds since the PIT started |
+| `ticks` | Print the PIT tick count |
+| `meminfo` | Print total and free physical pages |
+| `pci` | List enumerated PCI devices |
+| `disks` | List AHCI ports and block devices |
+| `readtest` | Read sector 0 and print the first 16 bytes |
+| `clear` | Clear the console |
+| `net` | Print network identity, ping the gateway, and send a UDP probe |
+
+### 9.2 Files and directories
+
+| Command | Description |
+| --- | --- |
+| `ls [--type=file\|dir\|all] [--sort=name\|size] [--prefix=<str>]` | List the current directory, optionally filtered and sorted |
+| `find [--name=<str>] [--type=file\|dir\|all] [--sort=name\|size\|none] [--prefix=<str>]` | Find current-directory entries by name substring, type, prefix, and sort order |
+| `stat <filename>` | Print name, size, starting sector, type, and compression state |
+| `cat <filename>` | Print file contents, or print piped input when no filename is given |
+| `write <filename> <text>` | Create or replace a file, or write piped input when no text is given |
+| `append <filename> <text>` | Append text to a file, creating it if needed, or append piped input when no text is given |
+| `truncate <filename> <size>` | Set a file size, keeping leading bytes or extending with zeros |
+| `rm [-r] <name>` | Delete a file, or remove a directory tree with `-r` |
+| `cp <src> <dst>` | Copy a file |
+| `mv <old> <new>` | Rename or move a file or directory |
+| `mkdir <path>` | Create a directory |
+| `rmdir [-r] <path>` | Remove an empty directory, or remove a directory tree with `-r` |
+| `cd <path>` | Change the current directory |
+| `pwd` | Print the current directory path |
+| `df` | Print entry usage, allocated sectors, and stored file bytes |
+| `compress <src> <dst>` | Write a lossless compressed copy of a file |
+| `decompress <src> <dst>` | Restore a compressed file into an uncompressed file |
+
+### 9.3 Text processing
+
+| Command | Description |
+| --- | --- |
+| `grep [-i] [-n] <pattern> [filename]` | Print lines containing a pattern, optionally ignoring case or showing line numbers |
+| `sort [-r] [filename]` | Print lines from a file or piped input in ASCII order, or in reverse with `-r` |
+| `uniq [-c] [filename]` | Collapse adjacent duplicate lines, optionally prefixing repeat counts |
+| `head [-n <count>] [filename]` | Print the first lines of a file or piped input |
+| `tail [-n <count>] [filename]` | Print the last lines of a file or piped input |
+| `wc [filename]` | Print line, word, and byte counts for a file or piped input |
+
+### 9.4 Shell control
+
+| Command | Description |
+| --- | --- |
+| `repeat --count=<1..32> <command>` | Run a command repeatedly |
+| `history` | List the latest stored commands, up to 16 entries |
+| `history run <index>` | Execute history entry `index` |
+| `set <NAME> <VALUE>` | Store or replace an environment variable |
+| `env` | List environment variables |
+| `$VAR` | Expand an environment variable during command execution |
+| `alias [<name>=<command>]` | List aliases, or define an alias and persist it |
+| `unalias <name>` | Remove an alias and update the persisted alias file |
+| `source <script>` | Run a script from the mounted RFS1 volume |
+| `<command> ; <command>` | Run commands in sequence |
+| `<command> && <command>` | Run the next command only if the previous command succeeded |
+| `<command> > <file>` | Write command output to a file |
+| `<command> >> <file>` | Append command output to a file |
+| `<command> \| <command>` | Send captured output from the left command to the right command |
+| `*` and `?` | Expand wildcards against current-directory RFS1 entry names |
+| `"..."`, `'...'`, and `\` | Group text, keep quoted operators literal, and escape the next character |
+
+### 9.5 Store
+
+| Command | Description |
+| --- | --- |
+| `store list` | List catalog packages and local install state |
+| `store install <app>` | Download and install a package |
+| `store update [app]` | Update one package, or every installed package when no name is given |
+| `store remove <app>` | Remove an installed package |
+| `store unsigned [on\|off]` | Show or change whether unsigned packages may be installed |
+
+### 9.6 Editing keys
+
+| Input | Description |
+| --- | --- |
+| Up / Down | Load previous or next history entries into the input line |
+| Left / Right | Move the input cursor |
+| Backspace | Delete the character before the cursor |
+| Tab | Complete a unique command, alias, or current-directory path |
+| Command colors | Show command names in blue, flags and metadata in amber, and data in green |
+
+---
+
+## 10. Example session
+
+The following session assumes a mounted RFS1 volume. Commands are grouped by the feature they exercise.
+
+### 10.1 Files, directories, and compression
 
 ```text
 write hello.txt Hello
@@ -73,6 +582,11 @@ compress docs/copy.txt docs/copy.rz
 decompress docs/copy.rz docs/copy.out
 cat docs/copy.out
 df
+```
+
+### 10.2 Chaining, variables, history, and aliases
+
+```text
 write hello.txt Hello && cat hello.txt
 repeat --count=2 pwd
 set GREETING hello
@@ -87,6 +601,11 @@ where
 alias
 source boot.sh
 unalias where
+```
+
+### 10.3 Redirection, pipes, wildcards, and quotes
+
+```text
 pwd > cwd.txt
 pwd >> cwd.txt
 cat cwd.txt
@@ -105,6 +624,11 @@ write quote.txt "hello world"
 cat quote.txt
 write quote.txt 'literal $FILE'
 cat quote.txt
+```
+
+### 10.4 Text tools
+
+```text
 write lines.txt alpha
 append lines.txt beta
 grep alpha lines.txt
@@ -121,6 +645,11 @@ cat lines.txt | grep -i BETA
 cat lines.txt | sort
 cat lines.txt | uniq
 cat lines.txt | wc
+```
+
+### 10.5 Cleanup
+
+```text
 rm docs/readme.txt
 rm docs/copy.txt
 rm docs/copy.rz
@@ -133,59 +662,124 @@ ls
 rm hello.txt
 ```
 
-## Shell commands
+### 10.6 Network and store
 
-| Command | Description |
+These commands need a working NIC, a mounted volume, and the host catalog server.
+
+```text
+net
+store list
+store install clock
+store install hello
+store update hello
+store unsigned off
+store remove hello
+```
+
+---
+
+## 11. Architecture and internals
+
+This section describes the low-level pieces that support the features above.
+
+### 11.1 Boot protocol
+
+Limine loads `boot():/boot/kernel.elf` as declared in `limine.conf`, with a 3-second timeout and the Limine protocol. The kernel consumes the framebuffer, memory map, and higher-half direct map requests. An unsupported Limine base revision halts the CPU.
+
+The ISO layout copies the kernel to `/boot/kernel.elf`, installs Limine BIOS and UEFI CD images, and writes a hybrid BIOS/UEFI image.
+
+### 11.2 CPU and interrupts
+
+| Component | Role |
 | --- | --- |
-| `help` | List available commands |
-| `uptime` | Print seconds since the PIT started |
-| `ticks` | Print the PIT tick count |
-| `meminfo` | Print total and free physical pages |
-| `pci` | List enumerated PCI devices |
-| `disks` | List AHCI ports and block devices |
-| `readtest` | Read sector 0 and print the first 16 bytes |
-| `ls [--type=file\|dir\|all] [--sort=name\|size] [--prefix=<str>]` | List the current directory, optionally filtered and sorted |
-| `find [--name=<str>] [--type=file\|dir\|all] [--sort=name\|size\|none] [--prefix=<str>]` | Find current-directory entries by name substring, type, prefix, and sort order |
-| command colors | Show command names in blue, flags and metadata in amber, and data in green |
-| `repeat --count=<1..32> <command>` | Run a command repeatedly |
-| `history` | List the latest stored commands, up to 16 entries |
-| `history run <index>` | Execute history entry `index` |
-| Up / Down | Load previous or next history entries into the input line |
-| Left / Right | Move the input cursor |
-| Backspace | Delete the character before the cursor |
-| Tab | Complete a unique command, alias, or current-directory path |
-| `set <NAME> <VALUE>` | Store or replace an environment variable |
-| `env` | List environment variables |
-| `<command> > <file>` | Write command output to a file |
-| `<command> >> <file>` | Append command output to a file |
-| `<command> \| <command>` | Send captured output from the left command to the right command |
-| `*` and `?` | Expand wildcards against current-directory RFS1 entry names |
-| `"..."`, `'...'`, and `\` | Group text, keep quoted operators literal, and escape the next character |
-| `grep [-i] [-n] <pattern> [filename]` | Print lines containing a pattern, optionally ignoring case or showing line numbers |
-| `sort [-r] [filename]` | Print lines from a file or piped input in ASCII order, or in reverse with `-r` |
-| `uniq [-c] [filename]` | Collapse adjacent duplicate lines, optionally prefixing repeat counts |
-| `head [-n <count>] [filename]` | Print the first lines of a file or piped input |
-| `tail [-n <count>] [filename]` | Print the last lines of a file or piped input |
-| `wc [filename]` | Print line, word, and byte counts for a file or piped input |
-| `$VAR` | Expand an environment variable during command execution |
-| `alias [<name>=<command>]` | List aliases, or define an alias and persist it |
-| `unalias <name>` | Remove an alias and update the persisted alias file |
-| `source <script>` | Run a script from the mounted RFS1 volume |
-| `stat <filename>` | Print name, size, starting sector, type, and compression state |
-| `cat <filename>` | Print file contents, or print piped input when no filename is given |
-| `write <filename> <text>` | Create or replace a file, or write piped input when no text is given |
-| `append <filename> <text>` | Append text to a file, creating it if needed, or append piped input when no text is given |
-| `truncate <filename> <size>` | Set a file size, keeping leading bytes or extending with zeros |
-| `rm [-r] <name>` | Delete a file, or remove a directory tree with `-r` |
-| `<command> ; <command>` | Run commands in sequence |
-| `<command> && <command>` | Run the next command only if the previous command succeeded |
-| `cp <src> <dst>` | Copy a file |
-| `mv <old> <new>` | Rename or move a file or directory |
-| `mkdir <path>` | Create a directory |
-| `rmdir [-r] <path>` | Remove an empty directory, or remove a directory tree with `-r` |
-| `cd <path>` | Change the current directory |
-| `pwd` | Print the current directory path |
-| `df` | Print entry usage, allocated sectors, and stored file bytes |
-| `compress <src> <dst>` | Write a lossless compressed copy of a file |
-| `decompress <src> <dst>` | Restore a compressed file into an uncompressed file |
-| `clear` | Clear the console |
+| GDT | Sets up the kernel code and data segments |
+| IDT | Installs interrupt and exception gates |
+| PIC | Remaps and masks legacy IRQs |
+| PIT | Runs at 100 Hz and supplies `ticks` and `uptime` |
+| PS/2 keyboard | IRQ-driven scancode set 1 input delivered to the shell |
+
+The idle loop enables interrupts and halts until the next event.
+
+### 11.3 Memory
+
+| Component | Role |
+| --- | --- |
+| Physical memory manager | Tracks 4096-byte pages from the Limine memory map |
+| Virtual memory manager | Maps physical pages through the higher-half direct map |
+| Kernel heap | Starts from 64 freshly allocated pages and supports allocate, zeroed allocate, resize, and free |
+
+AHCI and e1000 register spaces are mapped into high canonical addresses before MMIO access.
+
+### 11.4 PCI
+
+PCI configuration space is accessed through ports `0xCF8` and `0xCFC`. The scan records up to 64 functions, including bus, slot, function, vendor, device, class, subclass, programming interface, header type, IRQ line, and six BARs.
+
+AHCI is located by class `1` and subclass `6`. Ethernet adapters are located by class `2` and subclass `0`.
+
+### 11.5 AHCI
+
+The driver enables PCI memory space and bus mastering, maps ABAR from BAR5, turns on AHCI mode, and inspects implemented ports. A port is active when a device is present and the interface power state is active. ATA devices with signature `0x00000101` receive DMA command lists and are registered as block devices.
+
+Transfers use READ DMA EXT (`0x25`) and WRITE DMA EXT (`0x35`) through a single command slot, with a PRDT that covers the requested byte count.
+
+### 11.6 Block layer
+
+The block layer stores name, sector count, sector size, read and write callbacks, and a driver context pointer. Callers address devices by registry index. Sector size defaults to 512 bytes.
+
+### 11.7 RFS1 on disk
+
+The packed superblock stores magic, version, entry count, and 32 directory records. Each record stores a name, start sector, size, type, parent index, and flags. The compressed flag is `0x01`.
+
+Run-length encoding uses marker `0xE5` and runs of up to 255 bytes. Compression writes a new file rather than rewriting the source in place.
+
+### 11.8 e1000 driver
+
+The driver accepts Intel vendor `0x8086` Ethernet devices, maps BAR0, resets the controller, reads the MAC address, and programs legacy receive and transmit rings. e1000e device IDs also enable the receive and transmit queues before traffic starts.
+
+### 11.9 Network protocols
+
+Frames larger than the 1518-byte maximum are rejected by the sender. ARP requests resolve the next hop, using the gateway when the destination is off-link. ICMP echo uses identifier `0x4B52`. TCP receive buffering holds up to 8192 bytes and is used by HTTP GET for the store client.
+
+### 11.10 Console rendering
+
+The console uses a bitmap font on the Limine framebuffer, with a 16-pixel margin. ANSI CSI sequences can set 256-color and truecolor foreground values. Serial output receives the same character stream.
+
+### 11.11 Shell internals
+
+| Mechanism | Behavior |
+| --- | --- |
+| Line buffer | Holds up to 127 characters |
+| Capture buffer | Holds up to 4096 bytes for pipes and redirection |
+| Stage buffer | Holds up to 127 characters per pipeline or chain stage |
+| Alias expansion | Replaces the first token of a stage, except for `unalias` |
+| Script reader | Loads a script into the 4096-byte file buffer and executes it line by line |
+| Text tools | Split input into at most 64 lines of up to 159 characters |
+
+---
+
+## 12. Limits and constants
+
+| Limit | Value |
+| --- | --- |
+| Shell line length | 127 characters |
+| Shell history entries | 16 |
+| Environment variables | 16 |
+| Aliases | 16 |
+| Pipeline stages | 4 |
+| Repeat count | 1 to 32 |
+| Script nesting | 4 levels |
+| Capture and pipe buffers | 4096 bytes |
+| PCI devices recorded | 64 |
+| AHCI ports scanned | 32 |
+| Block devices | 16 |
+| Block sector size | 512 bytes |
+| RFS1 entries | 32 |
+| RFS1 name length | 31 characters |
+| RFS1 path length | 127 characters |
+| RFS1 file size | 4096 bytes |
+| Store catalog size | 8 packages |
+| Store package name | 19 characters |
+| Store payload | 2048 bytes |
+| Kernel heap | 64 pages |
+| Page size | 4096 bytes |
+| PIT frequency | 100 Hz |
