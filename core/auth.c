@@ -124,21 +124,27 @@ static int persist_checked(const char *path, const char *data, size_t len) {
     char check[4096];
     size_t got = 0;
     size_t i;
+    int attempt;
     if (path == 0 || data == 0 || len >= sizeof(check)) {
         return -1;
     }
-    if (vfs_write_file(path, data, len) != 0) {
-        return -1;
-    }
-    if (vfs_read_file(path, check, sizeof(check), &got) != 0 || got != len) {
-        return -1;
-    }
-    for (i = 0; i < len; i++) {
-        if (check[i] != data[i]) {
-            return -1;
+    for (attempt = 0; attempt < 2; attempt++) {
+        if (vfs_write_file(path, data, len) != 0) {
+            continue;
+        }
+        if (vfs_read_file(path, check, sizeof(check), &got) != 0 || got != len) {
+            continue;
+        }
+        for (i = 0; i < len; i++) {
+            if (check[i] != data[i]) {
+                break;
+            }
+        }
+        if (i == len) {
+            return 0;
         }
     }
-    return 0;
+    return -1;
 }
 
 static int database_path(const char *norm) {

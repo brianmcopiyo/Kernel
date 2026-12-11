@@ -54,7 +54,11 @@ static const char *const protected_paths[] = {
     "/store/registry.db",
     "/apps/registry.db",
     "/etc/users.db",
-    "/etc/perms.db"
+    "/etc/perms.db",
+    "/boot/kernel.elf",
+    "/store/staging/kernel.elf",
+    "/store/system.next",
+    "/store/staging"
 };
 
 static char path_lower(char c) {

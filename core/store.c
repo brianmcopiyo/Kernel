@@ -1488,6 +1488,22 @@ static int stage_system(const struct package_image *image) {
         set_error("System staging write failed.");
         return -1;
     }
+    {
+        char staged[STORE_PAYLOAD_MAX];
+        size_t staged_len = 0;
+        size_t k;
+        if (vfs_read_file(STORE_SYSTEM_STAGE_PATH, staged, sizeof(staged), &staged_len) != 0 ||
+            staged_len != image->payload_len) {
+            set_error("System staging read-back failed.");
+            return -1;
+        }
+        for (k = 0; k < staged_len; k++) {
+            if (staged[k] != image->payload[k]) {
+                set_error("System staging read-back failed.");
+                return -1;
+            }
+        }
+    }
     if (place_boot_image() != 0) {
         (void)vfs_delete_file(STORE_SYSTEM_STAGE_PATH);
         return -1;
@@ -1508,6 +1524,27 @@ static int stage_system(const struct package_image *image) {
         (void)vfs_delete_file(STORE_SYSTEM_BOOT_PATH);
         set_error("System pending state write failed.");
         return -1;
+    }
+    {
+        char check[192];
+        size_t got = 0;
+        size_t k;
+        if (vfs_read_file(STORE_SYSTEM_PENDING_PATH, check, sizeof(check), &got) != 0 || got != pos) {
+            (void)vfs_delete_file(STORE_SYSTEM_STAGE_PATH);
+            (void)vfs_delete_file(STORE_SYSTEM_BOOT_PATH);
+            (void)vfs_delete_file(STORE_SYSTEM_PENDING_PATH);
+            set_error("System pending state read-back failed.");
+            return -1;
+        }
+        for (k = 0; k < pos; k++) {
+            if (check[k] != pending[k]) {
+                (void)vfs_delete_file(STORE_SYSTEM_STAGE_PATH);
+                (void)vfs_delete_file(STORE_SYSTEM_BOOT_PATH);
+                (void)vfs_delete_file(STORE_SYSTEM_PENDING_PATH);
+                set_error("System pending state read-back failed.");
+                return -1;
+            }
+        }
     }
     if (verify_pending_state() != 0) {
         (void)vfs_delete_file(STORE_SYSTEM_STAGE_PATH);
