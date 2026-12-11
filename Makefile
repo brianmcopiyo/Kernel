@@ -17,6 +17,8 @@ SRCS := \
 	boot/requests.c \
 	core/kmain.c \
 	core/shell.c \
+	drivers/net/e1000.c \
+	net/net.c \
 	drivers/serial/uart16550.c \
 	drivers/gpu/framebuffer.c \
 	drivers/gpu/font.c \

@@ -14,6 +14,7 @@
 #include "../drivers/pci/pci.h"
 #include "../drivers/storage/ahci.h"
 #include "../fs/vfs.h"
+#include "../net/net.h"
 #include "../mm/pmm.h"
 #include "../mm/vmm.h"
 #include "../mm/heap.h"
@@ -57,6 +58,10 @@ void kmain(void) {
 
     pci_init();
     uart16550_puts(COM1_BASE_PORT, "PCI bus scanned.\n");
+
+    if (net_init() == 0) {
+        uart16550_puts(COM1_BASE_PORT, "Network initialized.\n");
+    }
 
     if (ahci_init() == 0) {
         uart16550_puts(COM1_BASE_PORT, "AHCI initialized.\n");
