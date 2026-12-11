@@ -61,8 +61,7 @@ The kernel is a small educational operating-system core. It runs as a 64-bit ELF
 | `arch/8bit/` | 8-bit accumulator profile with byte-wide bus transfers, zero-page and banked `0xFF` windows, wrapping and saturating byte arithmetic, and narrow port helpers |
 | `arch/16bit/` | 16-bit segmented profile with `CS:IP` and `DS:SI` linear translation, 16-bit offset wrap, word alignment, and 16-bit port accessors |
 | `arch/32bit/` | 32-bit protected-mode profile with flat addressing, 4 KiB page-directory and page-table indexing, segment and gate descriptor packing, and 32-bit register and port helpers |
-| `arch/64bit/` | 64-bit x86_64 long-mode profile with canonical higher-half addresses, kernel base `0xffffffff80000000`, HHDM floor `0xffff800000000000`, page alignment, low-memory DMA bounds below 16 MiB, and Limine entry `kmain` |
-| `arch/32_64/` | Hybrid 32-bit and 64-bit compatibility bridge with explicit truncation and widening checks, compatibility windows, and native higher-half boundary checks |
+| `arch/64bit/` | Canonical 64-bit x86_64 long-mode profile with canonical higher-half addresses, kernel base `0xffffffff80000000`, HHDM floor `0xffff800000000000`, page alignment, low-memory DMA bounds below 16 MiB, and Limine entry `kmain` |
 | `mm/` | Physical memory, virtual memory, and heap |
 | `drivers/` | Serial, framebuffer, console, keyboard, PCI, AHCI, and e1000 |
 | `block/` | Generic block-device registry |
@@ -104,12 +103,11 @@ Linking uses `-nostdlib -z max-page-size=0x1000`. The default image links with `
 
 | Target | Result |
 | --- | --- |
-| `make` or `make all` | Builds the default 64-bit `build/kernel.elf` and the `8bit`, `16bit`, `32bit`, `64bit`, and `32_64` images under `build/` |
+| `make` or `make all` | Builds the default 64-bit `build/kernel.elf` and the `8bit`, `16bit`, `32bit`, and `64bit` images under `build/` |
 | `make 8bit` | Builds `build/8bit/kernel.elf` for the 8-bit width variant |
 | `make 16bit` | Builds `build/16bit/kernel.elf` for the 16-bit width variant |
 | `make 32bit` | Builds `build/32bit/kernel.elf` for the 32-bit width variant |
-| `make 64bit` | Builds `build/64bit/kernel.elf` for the 64-bit x86_64 long-mode variant |
-| `make 32_64` | Builds `build/32_64/kernel.elf` for the hybrid compatibility-to-long-mode variant |
+| `make 64bit` | Builds `build/64bit/kernel.elf` for the canonical 64-bit x86_64 long-mode variant |
 | `make iso` | Creates `build/kernel.iso` and installs the Limine BIOS stages |
 | `make run` | Builds the ISO, starts QEMU on the q35 machine, and attaches COM1 to the terminal |
 | `make clean` | Removes the `build/` directory |
@@ -823,7 +821,7 @@ This section describes the low-level pieces that support the features above.
 
 ### 11.1 Boot protocol
 
-Limine loads `boot():/boot/kernel.elf` as declared in `limine.conf`, with a 3-second timeout and the Limine protocol. The kernel is linked at `0xffffffff80000000` and starts at `kmain`. Width-specific traits stay in `arch/8bit/`, `arch/16bit/`, `arch/32bit/`, `arch/64bit/`, and `arch/32_64/`. The 64-bit x86_64 architecture is the native long-mode implementation used by the default Limine image. The hybrid variant bridges 32-bit compatibility values with 64-bit native addresses and descriptors. Portable kernel behavior stays in the shared subsystems, including `core/smp/`, `core/memory/`, `core/gpu/`, `core/auth/`, `core/store/`, `core/shell.c`, and `fs/vfs.c`. The kernel consumes the framebuffer, memory map, and higher-half direct map requests. An unsupported Limine base revision halts the CPU. RFS1 lives on a separate AHCI block device, so a staged system ELF is written there first and then placed at `/boot/kernel.elf` for copying onto the Limine boot medium.
+Limine loads `boot():/boot/kernel.elf` as declared in `limine.conf`, with a 3-second timeout and the Limine protocol. The kernel is linked at `0xffffffff80000000` and starts at `kmain`. Width-specific traits stay in `arch/8bit/`, `arch/16bit/`, `arch/32bit/`, and `arch/64bit/`. The canonical 64-bit variant is `arch/64bit/`, used with the `arch/x86_64/` machine support and by the default Limine image. Portable kernel behavior stays in the shared subsystems, including `core/smp/`, `core/memory/`, `core/gpu/`, `core/auth/`, `core/store/`, `core/shell.c`, and `fs/vfs.c`. The kernel consumes the framebuffer, memory map, and higher-half direct map requests. An unsupported Limine base revision halts the CPU. RFS1 lives on a separate AHCI block device, so a staged system ELF is written there first and then placed at `/boot/kernel.elf` for copying onto the Limine boot medium.
 
 The ISO layout copies the kernel to `/boot/kernel.elf`, installs Limine BIOS and UEFI CD images, and writes a hybrid BIOS/UEFI image.
 
