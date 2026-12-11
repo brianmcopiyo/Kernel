@@ -466,7 +466,7 @@ Signed packages carry an FNV-style signature over the name, version, and payload
 | `store policy unsigned on\|off` | Allows or blocks unsigned package installs |
 | `store policy restrict on\|off` | Enforces or relaxes unsigned protected-path reads |
 | `store policy signed on\|off` | Permits or blocks signed packages from protected paths named in `allow=` |
-| `store exec <app> <op> <path>` | Runs a file operation as an installed app under the path policy |
+| `store exec <app> <op> <path>` | Runs a file operation as an installed app under the path policy, including `read`, `write`, `append`, `stat`, and `rm` |
 
 Package names may contain letters, digits, `_`, and `-`.
 
@@ -491,7 +491,9 @@ Signed packages can access a protected path only when `store policy signed on` i
 
 Install and update inspect the manifest `path=`, `files=`, archive entries, and path tokens in the payload before writing files. A package that targets a protected path without permission is rejected with `Package targets a protected path.` and leaves the previous install state unchanged. App file operations through `store exec` run in the restricted caller context and report `Protected path rejected.` when a check fails.
 
-`store exec` operations are `read`, `write`, `append`, `truncate`, `remove`, `rename`, `copy`, `mkdir`, and `rmdir`.
+`store exec` operations are `read`, `write`, `append`, `stat`, `rm`, `truncate`, `remove`, `rename`, `copy`, `mkdir`, and `rmdir`. `stat` uses the protected-path read policy, and `rm` uses the protected-path write policy.
+
+Package removal applies the same normalized checks before deleting files the package owns. A protected path is removed only when the package is allowed to modify it. Unauthorized protected files stay in place, and the package record is still removed.
 
 Shell commands typed by the console operator can still manage protected files.
 
@@ -594,7 +596,7 @@ Commands are grouped by purpose. The `help` command prints the full command list
 | `store unsigned [on\|off]` | Show or change whether unsigned packages may be installed |
 | `store policy [unsigned\|restrict\|signed] [on\|off]` | Show or change unsigned install policy, unsigned path restriction, and signed protected-path access |
 | `store acl` | Show the store path policy and protected paths |
-| `store exec <app> <op> <path>` | Run a restricted app file operation |
+| `store exec <app> <op> <path>` | Run a restricted app file operation, including `read`, `write`, `append`, `stat`, and `rm` |
 
 ### 9.6 Editing keys
 
