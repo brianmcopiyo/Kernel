@@ -437,7 +437,9 @@ Launch the interactive store app with `store` or `app store`. The session uses t
 
 Store status and policy labels are amber. Package names, versions, paths, and data are green. Captured pipeline and redirection output stays free of ANSI escape sequences.
 
-Installed packages are recorded in `/packages.db`. Each package payload is written as `/pkg.<name>`. The catalog holds up to 8 packages, names may be up to 19 characters, and payloads may be up to 2048 bytes.
+Installed packages are recorded in `/packages.db` and `/apps/registry.db`. Each package payload is written as `/pkg.<name>`, and each installed app also lives in its own `/apps/<name>/` directory with `manifest.cfg` and `app.bin`. The catalog holds up to 8 packages, names may be up to 19 characters, and payloads may be up to 2048 bytes.
+
+`app <name>` launches a registered app from `/apps/<name>/manifest.cfg`. If the manifest has no `exec=` command, the launch reports the app directory. Uninstalling an app removes `/apps/<name>/`, `/pkg.<name>`, and the matching registry entries.
 
 The sample server in `tools/app_server.py` publishes:
 
@@ -451,7 +453,7 @@ The sample server in `tools/app_server.py` publishes:
 
 The running system is a built-in package named `system`. Its current version is compiled as `1`. `store list` always shows that entry as installed, with the compiled version as the local version. When the catalog offers a higher system version, the listing also shows the available version. The sample server publishes `system` as a signed 64-bit x86_64 ELF image.
 
-The store app is also an installed package named `store`, with compiled version `1` until a higher catalog version is installed. `list` shows `store` as installed. `check` compares `system`, `store`, and other installed packages with the catalog. `update store` downloads a higher `store` version, writes the payload to `/pkg.store`, and records the installed version in `/packages.db`.
+The store app is also an installed package named `store`, with compiled version `1` until a higher catalog version is installed. `list` shows `store` as installed. `check` compares `system`, `store`, and other installed packages with the catalog. `update store` downloads a higher `store` version, writes the payload to `/pkg.store` and `/apps/store/app.bin`, and records the installed version in `/packages.db` and `/apps/registry.db`.
 
 Signed packages carry an FNV-style signature over the name, version, and payload. Unsigned packages install while unsigned installs are allowed, which is the default. System updates always require a signed package and a valid signature.
 
@@ -752,7 +754,9 @@ list
 check
 policy
 exit
+app hello
 store uninstall hello
+ls apps
 ```
 
 ---
@@ -859,6 +863,8 @@ The console uses a bitmap font on the Limine framebuffer, with a 16-pixel margin
 | Store catalog size | 8 packages |
 | System version | 1 |
 | Store app version | 1 |
+| App directories | `/apps/<name>/` |
+| App registry | `/apps/registry.db` |
 | System staging payload | `/store/staging/kernel.elf` |
 | System pending state | `/store/system.next` |
 | System boot image | `/boot/kernel.elf` |
