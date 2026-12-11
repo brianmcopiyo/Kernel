@@ -27,6 +27,7 @@ typedef struct {
     int is_bsp;
     cpu_state_t state;
     uint64_t ticks;
+    uint64_t preemptions;
     uint64_t tasks_dispatched;
     uint64_t tasks_completed;
     int last_status;
@@ -45,6 +46,7 @@ int smp_select_cpu(uint32_t cpu_id);
 uint32_t smp_least_loaded_cpu(void);
 uint32_t smp_select_target_cpu(int prefer_ap);
 void smp_record_dispatch(uint32_t cpu_id);
+void smp_note_command(uint32_t cpu_id, const char *cmd);
 int smp_dispatch_task(uint32_t target_cpu, const char *cmd);
 int smp_dispatch_active(void);
 uint32_t smp_executing_cpu(void);

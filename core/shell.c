@@ -2672,8 +2672,10 @@ static int dispatch_single_command(const char *cmd);
 static int execute_single_command(const char *cmd) {
     if (!smp_dispatch_active()) {
         smp_record_dispatch(smp_current_cpu());
+        smp_note_command(smp_current_cpu(), cmd);
     } else {
         smp_record_dispatch(smp_executing_cpu());
+        smp_note_command(smp_executing_cpu(), cmd);
     }
     shell_set_color_role(COLOR_DATA);
     int status = dispatch_single_command(cmd);

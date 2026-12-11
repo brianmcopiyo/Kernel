@@ -25,9 +25,17 @@ static uint32_t queue_depth[SMP_MAX_CPUS];
 static volatile uint32_t executing_cpu = 0;
 static volatile int dispatch_active = 0;
 static volatile int dispatch_depth = 0;
+static volatile uint32_t task_cancel[SMP_MAX_CPUS];
 static int smp_ready = 0;
 
 static void text_copy(char *dst, size_t cap, const char *src);
+
+static uint32_t current_lock_owner(void) {
+    if (dispatch_active) {
+        return 0x10000U + executing_cpu + 1U;
+    }
+    return selected_cpu + 1U;
+}
 
 void spinlock_init(spinlock_t *lock) {
     if (lock == 0) {
@@ -43,12 +51,19 @@ void spinlock_acquire(spinlock_t *lock) {
     if (lock == 0) {
         return;
     }
-    me = executing_cpu + 1U;
+    me = current_lock_owner();
+    if (me == 0U) {
+        me = 1U;
+    }
     if (lock->locked != 0U && lock->owner == me && lock->depth > 0U) {
         lock->depth++;
         return;
     }
     while (__atomic_test_and_set(&lock->locked, __ATOMIC_ACQUIRE)) {
+        if (lock->owner == me && lock->depth > 0U) {
+            lock->depth++;
+            return;
+        }
         __asm__ volatile ("pause");
     }
     lock->owner = me;
@@ -56,7 +71,7 @@ void spinlock_acquire(spinlock_t *lock) {
 }
 
 void spinlock_release(spinlock_t *lock) {
-    if (lock == 0) {
+    if (lock == 0 || lock->locked == 0U) {
         return;
     }
     if (lock->depth > 1U) {
@@ -232,10 +247,13 @@ void smp_ap_entry(struct limine_mp_info *info) {
     }
     for (;;) {
         if (idx >= 0 && task_pending[idx] != 0U) {
+            spinlock_acquire(&smp_lock);
             spinlock_acquire(&cpu_locks[idx]);
             core_table[idx].state = CPU_STATE_RUNNING;
             core_table[idx].exec_status = 1;
+            core_table[idx].ticks++;
             spinlock_release(&cpu_locks[idx]);
+            spinlock_release(&smp_lock);
             executing_cpu = core_table[idx].cpu_id;
             dispatch_active = 1;
             dispatch_depth++;
@@ -243,16 +261,23 @@ void smp_ap_entry(struct limine_mp_info *info) {
             spinlock_acquire(&smp_lock);
             spinlock_acquire(&cpu_locks[idx]);
             core_table[idx].last_status = task_status[idx];
-            core_table[idx].exec_status = task_status[idx];
-            core_table[idx].tasks_completed++;
-            core_table[idx].ticks++;
-            queue_pop_locked(idx);
+            core_table[idx].exec_status = 0;
+            if (task_cancel[idx] == 0U) {
+                core_table[idx].tasks_completed++;
+                core_table[idx].ticks++;
+                queue_pop_locked(idx);
+            }
+            task_cancel[idx] = 0;
             if (dispatch_depth > 0) {
                 dispatch_depth--;
             }
             dispatch_active = dispatch_depth > 0 ? 1 : 0;
+            if (dispatch_depth == 0) {
+                executing_cpu = selected_cpu;
+            }
             if (!core_table[idx].is_bsp && core_table[idx].cpu_id != selected_cpu) {
                 core_table[idx].state = CPU_STATE_IDLE;
+                core_table[idx].preemptions++;
             }
             spinlock_release(&cpu_locks[idx]);
             spinlock_release(&smp_lock);
@@ -286,6 +311,7 @@ static void register_core(uint32_t cpu_id, uint32_t lapic_id, int is_bsp, cpu_st
     core->is_bsp = is_bsp ? 1 : 0;
     core->state = state;
     core->ticks = 0;
+    core->preemptions = 0;
     core->tasks_dispatched = 0;
     core->tasks_completed = 0;
     core->last_status = 0;
@@ -297,6 +323,7 @@ static void register_core(uint32_t cpu_id, uint32_t lapic_id, int is_bsp, cpu_st
     task_done[core_count] = 0;
     task_status[core_count] = 0;
     task_command[core_count][0] = '\0';
+    task_cancel[core_count] = 0;
     queue_head[core_count] = 0;
     queue_tail[core_count] = 0;
     queue_depth[core_count] = 0;
@@ -415,10 +442,12 @@ int smp_select_cpu(uint32_t cpu_id) {
         if (core_table[i].cpu_id == selected_cpu && !core_table[i].is_bsp &&
             core_table[i].state == CPU_STATE_RUNNING) {
             core_table[i].state = CPU_STATE_IDLE;
+            core_table[i].preemptions++;
         }
     }
     selected_cpu = cpu_id;
     core_table[found].state = CPU_STATE_RUNNING;
+    core_table[found].ticks++;
     spinlock_release(&smp_lock);
     return 0;
 }
@@ -508,6 +537,7 @@ int smp_dispatch_task(uint32_t target_cpu, const char *cmd) {
         spinlock_release(&smp_lock);
         return -1;
     }
+    task_cancel[idx] = 0;
     prev = core->state;
     prev_exec = executing_cpu;
     core->state = CPU_STATE_RUNNING;
@@ -528,11 +558,12 @@ int smp_dispatch_task(uint32_t target_cpu, const char *cmd) {
         dispatch_active = dispatch_depth > 0 ? 1 : 0;
         executing_cpu = dispatch_depth > 0 ? prev_exec : selected_cpu;
         core->last_status = rc;
-        core->exec_status = rc;
+        core->exec_status = 0;
         core->tasks_completed++;
         core->ticks++;
         core->state = CPU_STATE_RUNNING;
         queue_pop_locked(idx);
+        task_cancel[idx] = 0;
         spinlock_release(&smp_lock);
         return rc;
     }
@@ -550,17 +581,24 @@ int smp_dispatch_task(uint32_t target_cpu, const char *cmd) {
             if (core->cpu_id != selected_cpu) {
                 core->state = (prev == CPU_STATE_HALTED) ? CPU_STATE_HALTED : CPU_STATE_IDLE;
             }
+            core->exec_status = 0;
             spinlock_release(&smp_lock);
             return rc;
         }
         __asm__ volatile ("pause");
     }
     spinlock_acquire(&smp_lock);
+    task_cancel[idx] = 1;
     task_pending[idx] = 0;
     core->last_status = -1;
-    core->exec_status = -1;
+    core->exec_status = 0;
     core->state = CPU_STATE_IDLE;
     queue_pop_locked(idx);
+    if (dispatch_depth > 0) {
+        dispatch_depth--;
+    }
+    dispatch_active = dispatch_depth > 0 ? 1 : 0;
+    executing_cpu = selected_cpu;
     spinlock_release(&smp_lock);
     return -1;
 }
@@ -570,8 +608,28 @@ void smp_record_dispatch(uint32_t cpu_id) {
     spinlock_acquire(&smp_lock);
     idx = find_core_idx_locked(cpu_id);
     if (idx >= 0) {
+        spinlock_acquire(&cpu_locks[idx]);
         core_table[idx].tasks_dispatched++;
         core_table[idx].ticks++;
+        spinlock_release(&cpu_locks[idx]);
+    }
+    spinlock_release(&smp_lock);
+}
+
+void smp_note_command(uint32_t cpu_id, const char *cmd) {
+    int idx;
+    if (cmd == 0 || cmd[0] == '\0') {
+        return;
+    }
+    spinlock_acquire(&smp_lock);
+    idx = find_core_idx_locked(cpu_id);
+    if (idx >= 0) {
+        spinlock_acquire(&cpu_locks[idx]);
+        text_copy(core_table[idx].last_cmd, sizeof(core_table[idx].last_cmd), cmd);
+        if (dispatch_active) {
+            core_table[idx].exec_status = 1;
+        }
+        spinlock_release(&cpu_locks[idx]);
     }
     spinlock_release(&smp_lock);
 }
@@ -595,7 +653,9 @@ static void print_cpu_list(void) {
     for (i = 0; i < count; i++) {
         cpu_core_t core;
         spinlock_acquire(&smp_lock);
+        spinlock_acquire(&cpu_locks[i]);
         core = core_table[i];
+        spinlock_release(&cpu_locks[i]);
         spinlock_release(&smp_lock);
         emit_amber("cpu ");
         emit_green_u64(core.cpu_id);
@@ -611,16 +671,16 @@ static void print_cpu_list(void) {
         emit_green_u64(core.tasks_completed);
         emit_amber(" ticks ");
         emit_green_u64(core.ticks);
+        emit_amber(" preempt ");
+        emit_green_u64(core.preemptions);
         emit_amber(" status ");
         emit_green_u64((uint64_t)(core.last_status < 0 ? 0 : core.last_status));
         emit_amber(" queue ");
         emit_green_u64(core.queue_depth);
         emit_amber(" exec ");
         emit_green_u64((uint64_t)(core.exec_status < 0 ? 0 : core.exec_status));
-        if (core.last_cmd[0] != '\0') {
-            emit_amber(" cmd ");
-            emit_green(core.last_cmd);
-        }
+        emit_amber(" cmd ");
+        emit_green(core.last_cmd[0] != '\0' ? core.last_cmd : "none");
         if (core.cpu_id == selected) {
             emit_amber(" selected ");
             emit_green("yes");
@@ -668,6 +728,12 @@ static void print_cpu_info(void) {
         emit_green(state_name(core.state));
         emit_amber(" lapic ");
         emit_green_u64(core.lapic_id);
+        emit_amber(" ticks ");
+        emit_green_u64(core.ticks);
+        emit_amber(" preempt ");
+        emit_green_u64(core.preemptions);
+        emit_amber(" status ");
+        emit_green_u64((uint64_t)(core.last_status < 0 ? 0 : core.last_status));
     }
     emit_newline();
 }
