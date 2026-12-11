@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #define SMP_MAX_CPUS 64
+#define SMP_TASK_CMD_CAP 128
 
 typedef enum {
     CPU_STATE_OFFLINE = 0,
@@ -20,6 +21,9 @@ typedef struct {
     cpu_state_t state;
     uint64_t ticks;
     uint64_t tasks_dispatched;
+    uint64_t tasks_completed;
+    int last_status;
+    char last_cmd[SMP_TASK_CMD_CAP];
 } cpu_core_t;
 
 void smp_init(void);
@@ -27,8 +31,11 @@ uint32_t smp_cpu_count(void);
 uint32_t smp_current_cpu(void);
 int smp_select_cpu(uint32_t cpu_id);
 uint32_t smp_least_loaded_cpu(void);
-uint32_t smp_select_target_cpu(void);
+uint32_t smp_select_target_cpu(int prefer_ap);
 void smp_record_dispatch(uint32_t cpu_id);
+int smp_dispatch_task(uint32_t target_cpu, const char *cmd);
+int smp_dispatch_active(void);
+uint32_t smp_executing_cpu(void);
 const cpu_core_t *smp_get_core(uint32_t idx);
 int smp_execute_command(const char *line);
 

@@ -548,7 +548,8 @@ Commands are grouped by purpose. The `help` command prints the full command list
 | `cpu info` | Print core count, online cores, the active CPU selection, and the least-loaded target |
 | `cpu list` | List processor IDs, local APIC IDs, roles, states, and dispatch counters |
 | `cpu select <id>` | Make the selected processor the active CPU for later diagnostics |
-| `smp stats` | Print per-CPU state, task counters, and the current selection |
+| `smp stats` | Print per-CPU state, task counters, completion counts, and the current selection |
+| `cpu dispatch <cpu_id\|auto> <cmd>` | Run a command on the named processor or on the least-loaded application processor |
 | `pci` | List enumerated PCI devices |
 | `gpu list` | List display adapters with index, identity, framebuffer, resolution, pitch, and active state |
 | `gpu info` | Print adapter count, the selected GPU, and the console display route |
@@ -810,7 +811,7 @@ The ISO layout copies the kernel to `/boot/kernel.elf`, installs Limine BIOS and
 
 The idle loop enables interrupts and halts until the next event.
 
-Processor bring-up reads the Limine multiprocessor response, records the bootstrap processor and each application processor, and starts application processors on private stacks. Each core tracks offline, idle, running, and halted state plus tick and task counters. `cpu select <id>` keeps the active processor selection consistent for later `cpu info`, `cpu list`, and `smp stats` output. Load balancing chooses the online core with the fewest dispatched tasks.
+Processor bring-up reads the Limine multiprocessor response, records the bootstrap processor and each application processor, and starts application processors on private stacks. Each core tracks offline, idle, running, and halted state plus tick and task counters. `cpu select <id>` keeps the active processor selection consistent for later `cpu info`, `cpu list`, and `smp stats` output. Load balancing chooses the online core with the fewest dispatched tasks. `cpu dispatch <cpu_id|auto> <cmd>` places the command on the named core or on the least-loaded application processor, executes it on that core, and records dispatched tasks, completed tasks, ticks, last command, and execution status. Application processors wait for mailbox work and run the dispatched command on their own stacks.
 
 ### 11.3 Memory
 

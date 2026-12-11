@@ -2670,7 +2670,11 @@ static int run_app(const char *arg) {
 static int dispatch_single_command(const char *cmd);
 
 static int execute_single_command(const char *cmd) {
-    smp_record_dispatch(smp_current_cpu());
+    if (!smp_dispatch_active()) {
+        smp_record_dispatch(smp_current_cpu());
+    } else {
+        smp_record_dispatch(smp_executing_cpu());
+    }
     shell_set_color_role(COLOR_DATA);
     int status = dispatch_single_command(cmd);
     shell_reset_color_role();
