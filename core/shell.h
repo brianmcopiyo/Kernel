@@ -9,5 +9,9 @@ const char *shell_get_var(const char *name);
 int shell_set_alias(const char *name, const char *expansion);
 const char *shell_get_alias(const char *name);
 int shell_source_script(const char *path);
+void shell_emit_raw_putc(char c);
+void shell_emit_raw_puts(const char *s);
+void shell_emit_raw_put_dec(unsigned long long val);
+int shell_is_capturing(void);
 
 #endif

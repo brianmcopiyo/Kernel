@@ -148,6 +148,7 @@ static const char *const shell_command_names[] = {
     "uniq",
     "net",
     "store",
+    "app",
     "clear"
 };
 
@@ -175,6 +176,46 @@ static void shell_set_color_role(enum shell_color_role role) {
 
 static void shell_reset_color_role(void) {
     shell_set_color_role(COLOR_DEFAULT);
+}
+
+void shell_emit_raw_putc(char c) {
+    if (capture_active) {
+        if (capture_length + 1U < sizeof(capture_buffer)) {
+            capture_buffer[capture_length++] = c;
+            capture_buffer[capture_length] = '\0';
+        }
+        return;
+    }
+    console_putc(c);
+}
+
+void shell_emit_raw_puts(const char *s) {
+    if (s == 0) {
+        return;
+    }
+    while (*s != '\0') {
+        shell_emit_raw_putc(*s++);
+    }
+}
+
+void shell_emit_raw_put_dec(unsigned long long val) {
+    char tmp[32];
+    size_t pos = 0;
+    if (val == 0) {
+        shell_emit_raw_putc('0');
+        return;
+    }
+    while (val > 0 && pos < sizeof(tmp)) {
+        tmp[pos++] = (char)('0' + (val % 10ULL));
+        val /= 10ULL;
+    }
+    while (pos > 0) {
+        shell_emit_raw_putc(tmp[--pos]);
+    }
+}
+
+int shell_is_capturing(void) {
+    return capture_active;
 }
 
 static void shell_emit_putc(char c) {
@@ -871,7 +912,11 @@ static void split_redirection(const char *stage, char *out_cmd, size_t cmd_cap, 
 
 static void print_prompt(void) {
     shell_set_color_role(COLOR_COMMAND);
-    console_puts("> ");
+    if (store_is_session_active()) {
+        console_puts("store> ");
+    } else {
+        console_puts("> ");
+    }
     shell_reset_color_role();
 }
 
@@ -2569,316 +2614,25 @@ static int run_net(void) {
     return 0;
 }
 
-static void store_print_error(void) {
-    shell_emit_flag_puts("Store error: ");
-    shell_emit_puts(store_last_error());
-    shell_emit_puts("\n");
+static int run_store(const char *arg) {
+    while (arg != 0 && *arg == ' ') {
+        arg++;
+    }
+    if (arg == 0 || arg[0] == '\0') {
+        store_set_session_active(1);
+        return 0;
+    }
+    return store_execute_command(arg);
 }
 
-static int run_store(const char *arg) {
-    char op[24];
+static int run_app(const char *arg) {
     char name[32];
-    const char *rest = next_token(arg, op, sizeof(op));
-    (void)next_token(rest, name, sizeof(name));
-    if (op[0] == '\0') {
-        shell_emit_flag_puts("Usage: store list|check|install|update|apply|remove|unsigned|policy|acl|exec\n");
-        return -1;
-    }
-    if (str_equals(op, "list")) {
-        struct store_catalog_entry entries[STORE_CATALOG_MAX];
-        size_t count = 0;
-        if (store_list(entries, STORE_CATALOG_MAX, &count) != 0) {
-            store_print_error();
-            return -1;
-        }
-        shell_emit_flag_puts("Catalog: ");
-        shell_emit_put_dec(count);
-        shell_emit_puts("\n");
-        for (size_t i = 0; i < count; i++) {
-            shell_emit_puts("  ");
-            shell_emit_puts(entries[i].name);
-            shell_emit_flag_puts(" version=");
-            shell_emit_put_dec(entries[i].version);
-            shell_emit_flag_puts(entries[i].signed_package ? " signed" : " unsigned");
-            shell_emit_flag_puts(" installed=");
-            shell_emit_put_dec((uint64_t)entries[i].installed);
-            if (entries[i].installed) {
-                shell_emit_flag_puts(" local=");
-                shell_emit_put_dec(entries[i].installed_version);
-            }
-            if (entries[i].pending) {
-                shell_emit_flag_puts(" pending=");
-                shell_emit_put_dec(entries[i].pending_version);
-            }
-            if (str_equals(entries[i].name, "system") && entries[i].version > entries[i].installed_version) {
-                shell_emit_flag_puts(" available=");
-                shell_emit_put_dec(entries[i].version);
-            }
-            shell_emit_puts("\n");
-        }
+    (void)next_token(arg, name, sizeof(name));
+    if (str_equals(name, "store")) {
+        store_set_session_active(1);
         return 0;
     }
-    if (str_equals(op, "check")) {
-        struct store_system_status status;
-        if (store_check(&status) != 0) {
-            store_print_error();
-            return -1;
-        }
-        shell_emit_puts("system");
-        shell_emit_flag_puts(" current=");
-        shell_emit_put_dec(status.current_version);
-        shell_emit_flag_puts(" available=");
-        shell_emit_put_dec(status.available_version);
-        shell_emit_flag_puts(" status=");
-        shell_emit_puts(status.update_available ? "available" : "current");
-        shell_emit_puts("\n");
-        if (status.pending) {
-            shell_emit_flag_puts("pending=");
-            shell_emit_put_dec(status.pending_version);
-            shell_emit_flag_puts(" path=");
-            shell_emit_puts(STORE_SYSTEM_STAGE_PATH);
-            shell_emit_flag_puts(" boot=");
-            shell_emit_puts(STORE_SYSTEM_BOOT_PATH);
-            shell_emit_puts("\n");
-        }
-        struct store_catalog_entry entries[STORE_CATALOG_MAX];
-        size_t count = 0;
-        if (store_list(entries, STORE_CATALOG_MAX, &count) != 0) {
-            store_print_error();
-            return -1;
-        }
-        for (size_t i = 0; i < count; i++) {
-            if (str_equals(entries[i].name, "system")) {
-                continue;
-            }
-            if (entries[i].installed && entries[i].version > entries[i].installed_version) {
-                shell_emit_puts(entries[i].name);
-                shell_emit_flag_puts(" current=");
-                shell_emit_put_dec(entries[i].installed_version);
-                shell_emit_flag_puts(" available=");
-                shell_emit_put_dec(entries[i].version);
-                shell_emit_flag_puts(" status=");
-                shell_emit_puts("available");
-                shell_emit_puts("\n");
-            }
-        }
-        return 0;
-    }
-    if (str_equals(op, "install")) {
-        if (name[0] == '\0') {
-            shell_emit_flag_puts("Usage: store install <app>\n");
-            return -1;
-        }
-        unsigned int version = 0;
-        int signed_package = 0;
-        if (store_install(name, &version, &signed_package) != 0) {
-            store_print_error();
-            return -1;
-        }
-        shell_emit_flag_puts("Installed ");
-        shell_emit_puts(name);
-        shell_emit_flag_puts(" version=");
-        shell_emit_put_dec(version);
-        shell_emit_flag_puts(signed_package ? " signed" : " unsigned");
-        shell_emit_puts("\n");
-        return 0;
-    }
-    if (str_equals(op, "update")) {
-        unsigned int version = 0;
-        int changed = 0;
-        if (store_update(name, &version, &changed) != 0) {
-            store_print_error();
-            return -1;
-        }
-        if (!changed) {
-            if (str_equals(name, "system") || name[0] == '\0') {
-                shell_emit_flag_puts("System is up to date");
-                shell_emit_flag_puts(" version=");
-                shell_emit_put_dec(name[0] == '\0' ? store_system_version() : version);
-                shell_emit_puts("\n");
-                if (name[0] != '\0') {
-                    return 0;
-                }
-            }
-            shell_emit_flag_puts("Already current");
-            if (name[0] != '\0') {
-                shell_emit_puts(" ");
-                shell_emit_puts(name);
-                shell_emit_flag_puts(" version=");
-                shell_emit_put_dec(version);
-            }
-            shell_emit_puts("\n");
-            return 0;
-        }
-        if (str_equals(name, "system")) {
-            shell_emit_flag_puts("Staged ");
-            shell_emit_puts("system");
-            shell_emit_flag_puts(" version=");
-            shell_emit_put_dec(version);
-            shell_emit_flag_puts(" path=");
-            shell_emit_puts(STORE_SYSTEM_STAGE_PATH);
-            shell_emit_flag_puts(" boot=");
-            shell_emit_puts(STORE_SYSTEM_BOOT_PATH);
-            shell_emit_flag_puts(" pending=");
-            shell_emit_puts("reboot");
-            shell_emit_puts("\n");
-            shell_emit_flag_puts("Place ");
-            shell_emit_puts(STORE_SYSTEM_BOOT_PATH);
-            shell_emit_flag_puts(" at ");
-            shell_emit_puts(STORE_SYSTEM_LIMINE_PATH);
-            shell_emit_flag_puts(" before reboot");
-            shell_emit_puts("\n");
-            return 0;
-        }
-        shell_emit_flag_puts("Updated ");
-        if (name[0] != '\0') {
-            shell_emit_puts(name);
-            shell_emit_flag_puts(" version=");
-            shell_emit_put_dec(version);
-        } else {
-            shell_emit_puts("packages");
-        }
-        shell_emit_puts("\n");
-        if (name[0] == '\0') {
-            unsigned int pending_version = 0;
-            char pending_path[64];
-            if (store_system_pending(&pending_version, pending_path, sizeof(pending_path)) &&
-                pending_version > store_system_version()) {
-                shell_emit_flag_puts("Staged ");
-                shell_emit_puts("system");
-                shell_emit_flag_puts(" version=");
-                shell_emit_put_dec(pending_version);
-                shell_emit_flag_puts(" path=");
-                shell_emit_puts(pending_path);
-                shell_emit_flag_puts(" boot=");
-                shell_emit_puts(STORE_SYSTEM_BOOT_PATH);
-                shell_emit_flag_puts(" pending=");
-                shell_emit_puts("reboot");
-                shell_emit_puts("\n");
-                shell_emit_flag_puts("Place ");
-                shell_emit_puts(STORE_SYSTEM_BOOT_PATH);
-                shell_emit_flag_puts(" at ");
-                shell_emit_puts(STORE_SYSTEM_LIMINE_PATH);
-                shell_emit_flag_puts(" before reboot");
-                shell_emit_puts("\n");
-            }
-        }
-        return 0;
-    }
-    if (str_equals(op, "apply")) {
-        unsigned int version = 0;
-        if (store_apply(&version) != 0) {
-            store_print_error();
-            return -1;
-        }
-        shell_emit_flag_puts("Prepared ");
-        shell_emit_puts("system");
-        shell_emit_flag_puts(" version=");
-        shell_emit_put_dec(version);
-        shell_emit_flag_puts(" path=");
-        shell_emit_puts(STORE_SYSTEM_BOOT_PATH);
-        shell_emit_flag_puts(" source=");
-        shell_emit_puts(STORE_SYSTEM_STAGE_PATH);
-        shell_emit_puts("\n");
-        shell_emit_flag_puts("Place ");
-        shell_emit_puts(STORE_SYSTEM_BOOT_PATH);
-        shell_emit_flag_puts(" at ");
-        shell_emit_puts(STORE_SYSTEM_LIMINE_PATH);
-        shell_emit_flag_puts(" before reboot");
-        shell_emit_puts("\n");
-        return 0;
-    }
-    if (str_equals(op, "remove")) {
-        if (name[0] == '\0') {
-            shell_emit_flag_puts("Usage: store remove <app>\n");
-            return -1;
-        }
-        if (store_remove(name) != 0) {
-            store_print_error();
-            return -1;
-        }
-        shell_emit_flag_puts("Removed ");
-        shell_emit_puts(name);
-        shell_emit_puts("\n");
-        return 0;
-    }
-    if (str_equals(op, "unsigned")) {
-        if (str_equals(name, "on")) {
-            store_set_unsigned_allowed(1);
-        } else if (str_equals(name, "off")) {
-            store_set_unsigned_allowed(0);
-        }
-        shell_emit_flag_puts("Unsigned packages: ");
-        shell_emit_puts(store_unsigned_allowed() ? "allowed" : "blocked");
-        shell_emit_puts("\n");
-        return 0;
-    }
-    if (str_equals(op, "policy") || str_equals(op, "acl")) {
-        char action[24];
-        char value[16];
-        const char *tail = next_token(rest, action, sizeof(action));
-        (void)next_token(tail, value, sizeof(value));
-        if (str_equals(action, "unsigned")) {
-            if (str_equals(value, "on")) {
-                store_set_unsigned_allowed(1);
-            } else if (str_equals(value, "off")) {
-                store_set_unsigned_allowed(0);
-            }
-        } else if (str_equals(action, "restrict")) {
-            if (str_equals(value, "on")) {
-                store_set_unsigned_restrict(1);
-            } else if (str_equals(value, "off")) {
-                store_set_unsigned_restrict(0);
-            }
-        } else if (str_equals(action, "signed")) {
-            if (str_equals(value, "on")) {
-                store_set_signed_protect(1);
-            } else if (str_equals(value, "off")) {
-                store_set_signed_protect(0);
-            }
-        } else if (action[0] != '\0') {
-            shell_emit_flag_puts("Usage: store policy [unsigned|restrict|signed] [on|off]\n");
-            return -1;
-        }
-        shell_emit_flag_puts("Unsigned packages: ");
-        shell_emit_puts(store_unsigned_allowed() ? "allowed" : "blocked");
-        shell_emit_puts("\n");
-        shell_emit_flag_puts("Unsigned path restriction: ");
-        shell_emit_puts(store_unsigned_restrict() ? "enforced" : "relaxed");
-        shell_emit_puts("\n");
-        shell_emit_flag_puts("Signed protected access: ");
-        shell_emit_puts(store_signed_protect() ? "permitted" : "blocked");
-        shell_emit_puts("\n");
-        shell_emit_flag_puts("Protected paths: ");
-        shell_emit_put_dec(vfs_protected_count());
-        shell_emit_puts("\n");
-        for (size_t i = 0; i < vfs_protected_count(); i++) {
-            shell_emit_puts("  ");
-            shell_emit_puts(vfs_protected_name(i));
-            shell_emit_puts("\n");
-        }
-        return 0;
-    }
-    if (str_equals(op, "exec")) {
-        char out[STORE_PAYLOAD_MAX];
-        size_t out_len = 0;
-        if (store_app_command(rest, out, sizeof(out), &out_len) != 0) {
-            store_print_error();
-            return -1;
-        }
-        shell_emit_flag_puts("App result: ");
-        if (out_len > 0) {
-            shell_emit_puts(out);
-            if (out[out_len - 1U] != '\n') {
-                shell_emit_puts("\n");
-            }
-        } else {
-            shell_emit_puts("ok");
-            shell_emit_puts("\n");
-        }
-        return 0;
-    }
-    shell_emit_flag_puts("Usage: store list|check|install|update|apply|remove|unsigned|policy|acl|exec\n");
+    shell_emit_flag_puts("Usage: app store\n");
     return -1;
 }
 
@@ -2903,6 +2657,27 @@ static int dispatch_single_command(const char *cmd) {
         return 0;
     }
 
+    if (store_is_session_active()) {
+        char word[24];
+        size_t n = 0;
+        while (cmd[n] != '\0' && cmd[n] != ' ' && n + 1U < sizeof(word)) {
+            word[n] = cmd[n];
+            n++;
+        }
+        word[n] = '\0';
+        if (str_equals(word, "exit") || str_equals(word, "quit")) {
+            store_set_session_active(0);
+            return 0;
+        }
+        if (str_equals(cmd, "store")) {
+            return store_execute_command("");
+        }
+        if (str_starts_with(cmd, "store ")) {
+            return store_execute_command(cmd + 6);
+        }
+        return store_execute_command(cmd);
+    }
+
     size_t clen = str_len(cmd);
     if (!(str_equals(cmd, "source") || str_starts_with(cmd, "source ")) &&
         clen > 3U && cmd[clen - 3U] == '.' && cmd[clen - 2U] == 's' && cmd[clen - 1U] == 'h') {
@@ -2912,7 +2687,7 @@ static int dispatch_single_command(const char *cmd) {
     if (str_equals(cmd, "help")) {
         shell_emit_flag_puts("Commands: ");
         shell_set_color_role(COLOR_COMMAND);
-        shell_emit_puts("help, uptime, ticks, meminfo, pci, disks, readtest, ls, find, repeat, history, set, env, alias, unalias, source, stat, cat, write, append, truncate, rm, cp, mv, compress, decompress, mkdir, rmdir, cd, pwd, df, grep, head, tail, wc, sort, uniq, net, store, clear");
+        shell_emit_puts("help, uptime, ticks, meminfo, pci, disks, readtest, ls, find, repeat, history, set, env, alias, unalias, source, stat, cat, write, append, truncate, rm, cp, mv, compress, decompress, mkdir, rmdir, cd, pwd, df, grep, head, tail, wc, sort, uniq, net, store, app, clear");
         shell_set_color_role(COLOR_DATA);
         shell_emit_puts("\n");
         return 0;
@@ -3043,6 +2818,9 @@ static int dispatch_single_command(const char *cmd) {
     }
     if (str_equals(cmd, "store") || str_starts_with(cmd, "store ")) {
         return run_store(str_equals(cmd, "store") ? "" : (cmd + 5));
+    }
+    if (str_equals(cmd, "app") || str_starts_with(cmd, "app ")) {
+        return run_app(str_equals(cmd, "app") ? "" : (cmd + 3));
     }
     if (str_equals(cmd, "clear")) {
         console_init(0xE6EDF3U, 0x141820U);
@@ -3203,6 +2981,7 @@ int shell_execute_line(const char *line) {
 }
 
 void shell_init(void) {
+    store_init();
     line_length = 0;
     cursor_pos = 0;
     line_buffer[0] = '\0';
