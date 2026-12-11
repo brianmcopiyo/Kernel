@@ -132,3 +132,32 @@ void vmm_unmap_page(uint64_t *pml4, uint64_t virt_addr) {
     pt[pt_idx] = 0;
     invlpg(virt_addr);
 }
+
+int vmm_page_mapped(uint64_t virt_addr) {
+    if (kernel_pml4 == NULL) {
+        return 0;
+    }
+    size_t pml4_idx = (virt_addr >> 39) & 0x1FFULL;
+    size_t pdpt_idx = (virt_addr >> 30) & 0x1FFULL;
+    size_t pd_idx = (virt_addr >> 21) & 0x1FFULL;
+    size_t pt_idx = (virt_addr >> 12) & 0x1FFULL;
+    if ((kernel_pml4[pml4_idx] & PTE_PRESENT) == 0) {
+        return 0;
+    }
+    uint64_t *pdpt = (uint64_t *)vmm_phys_to_virt(kernel_pml4[pml4_idx] & PTE_ADDR_MASK);
+    if ((pdpt[pdpt_idx] & PTE_PRESENT) == 0) {
+        return 0;
+    }
+    if ((pdpt[pdpt_idx] & (1ULL << 7)) != 0) {
+        return 1;
+    }
+    uint64_t *pd = (uint64_t *)vmm_phys_to_virt(pdpt[pdpt_idx] & PTE_ADDR_MASK);
+    if ((pd[pd_idx] & PTE_PRESENT) == 0) {
+        return 0;
+    }
+    if ((pd[pd_idx] & (1ULL << 7)) != 0) {
+        return 1;
+    }
+    uint64_t *pt = (uint64_t *)vmm_phys_to_virt(pd[pd_idx] & PTE_ADDR_MASK);
+    return ((pt[pt_idx] & PTE_PRESENT) != 0) ? 1 : 0;
+}

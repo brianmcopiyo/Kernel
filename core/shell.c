@@ -1,5 +1,6 @@
 #include "shell.h"
 #include "../arch/x86_64/pit.h"
+#include "../arch/x86_64/exception.h"
 #include "../block/block.h"
 #include "../drivers/console/console.h"
 #include "../drivers/pci/pci.h"
@@ -12,6 +13,7 @@
 #include "memory.h"
 #include "gpu.h"
 #include "../mm/pmm.h"
+#include "../mm/vmm.h"
 #include "../arch/variant.h"
 
 #define SHELL_LINE_MAX 128U
@@ -170,7 +172,9 @@ static const char *const shell_command_names[] = {
     "gpu",
     "arch",
     "width",
-    "bound64"
+    "bound64",
+    "exc",
+    "pf"
 };
 
 #define SHELL_COMMAND_COUNT (sizeof(shell_command_names) / sizeof(shell_command_names[0]))
@@ -447,6 +451,86 @@ static int run_bound64_command(void) {
     bound64_put_dec((uint64_t)variant_extent_ok(kernel_base, page_size));
     shell_emit_raw_puts(" ext-bad=");
     bound64_put_dec((uint64_t)variant_extent_ok(0x0000800000000000ULL, page_size));
+    shell_emit_raw_putc('\n');
+    return 0;
+}
+
+static int run_exc_command(void) {
+    const struct exception_record *rec = exception_last();
+    shell_emit_raw_puts("exc name=");
+    shell_emit_raw_puts(exception_vector_name(rec->vector));
+    shell_emit_raw_puts(" vector=");
+    bound64_put_dec((uint64_t)rec->vector);
+    shell_emit_raw_puts(" count=");
+    bound64_put_dec((uint64_t)rec->count);
+    shell_emit_raw_puts(" err=");
+    bound64_put_dec(rec->error_code);
+    shell_emit_raw_puts(" rip=");
+    bound64_put_hex64(rec->rip);
+    shell_emit_raw_puts(" rsp=");
+    bound64_put_hex64(rec->rsp);
+    shell_emit_raw_puts(" rflags=");
+    bound64_put_hex64(rec->rflags);
+    shell_emit_raw_puts(" recovered=");
+    bound64_put_dec((uint64_t)rec->recovered);
+    shell_emit_raw_putc('\n');
+    return 0;
+}
+
+static int run_pf_command(void) {
+    const struct exception_record *rec;
+    uint8_t probe_value = 0;
+    uint8_t mapped_value = 0;
+    const uint64_t unmapped = 0xffff900000000000ULL;
+    const uint64_t mapped = (uint64_t)(uintptr_t)&probe_value;
+    int probe_bad;
+    int probe_ok;
+    int mapped_ok;
+    int unmapped_ok;
+
+    probe_bad = exception_probe_read8(unmapped, &probe_value);
+    probe_ok = exception_probe_read8(mapped, &mapped_value);
+    mapped_ok = vmm_page_mapped(mapped);
+    unmapped_ok = vmm_page_mapped(unmapped);
+    rec = exception_last_page_fault();
+
+    shell_emit_raw_puts("pf cr2=");
+    bound64_put_hex64(rec->cr2);
+    shell_emit_raw_puts(" err=");
+    bound64_put_dec(rec->error_code);
+    shell_emit_raw_puts(" present=");
+    bound64_put_dec((uint64_t)rec->pf_present);
+    shell_emit_raw_puts(" write=");
+    bound64_put_dec((uint64_t)rec->pf_write);
+    shell_emit_raw_puts(" user=");
+    bound64_put_dec((uint64_t)rec->pf_user);
+    shell_emit_raw_puts(" reserved=");
+    bound64_put_dec((uint64_t)rec->pf_reserved);
+    shell_emit_raw_puts(" fetch=");
+    bound64_put_dec((uint64_t)rec->pf_instruction);
+    shell_emit_raw_puts(" pk=");
+    bound64_put_dec((uint64_t)rec->pf_protection_key);
+    shell_emit_raw_puts(" rip=");
+    bound64_put_hex64(rec->rip);
+    shell_emit_raw_puts(" rsp=");
+    bound64_put_hex64(rec->rsp);
+    shell_emit_raw_puts(" rflags=");
+    bound64_put_hex64(rec->rflags);
+    shell_emit_raw_puts(" recovered=");
+    bound64_put_dec((uint64_t)rec->recovered);
+    shell_emit_raw_puts(" map-ok=");
+    bound64_put_dec((uint64_t)mapped_ok);
+    shell_emit_raw_puts(" map-bad=");
+    bound64_put_dec((uint64_t)unmapped_ok);
+    shell_emit_raw_puts(" probe-ok=");
+    bound64_put_dec((uint64_t)probe_ok);
+    shell_emit_raw_puts(" probe-bad=");
+    if (probe_bad < 0) {
+        shell_emit_raw_putc('-');
+        bound64_put_dec((uint64_t)(-probe_bad));
+    } else {
+        bound64_put_dec((uint64_t)probe_bad);
+    }
     shell_emit_raw_putc('\n');
     return 0;
 }
@@ -2871,6 +2955,14 @@ static int dispatch_single_command(const char *cmd) {
         return run_bound64_command();
     }
 
+    if (str_equals(cmd, "exc")) {
+        return run_exc_command();
+    }
+
+    if (str_equals(cmd, "pf")) {
+        return run_pf_command();
+    }
+
     if (store_is_session_active()) {
         char word[24];
         size_t n = 0;
@@ -2901,7 +2993,7 @@ static int dispatch_single_command(const char *cmd) {
     if (str_equals(cmd, "help")) {
         shell_emit_flag_puts("Commands: ");
         shell_set_color_role(COLOR_COMMAND);
-        shell_emit_puts("help, uptime, ticks, meminfo, pci, disks, readtest, ls, find, repeat, history, set, env, alias, unalias, source, stat, cat, write, append, truncate, rm, cp, mv, compress, decompress, mkdir, rmdir, cd, pwd, df, grep, head, tail, wc, sort, uniq, net, store, app, clear, whoami, id, user, su, chmod, chown, cpu, smp, mem, gpu, arch, width");
+        shell_emit_puts("help, uptime, ticks, meminfo, pci, disks, readtest, ls, find, repeat, history, set, env, alias, unalias, source, stat, cat, write, append, truncate, rm, cp, mv, compress, decompress, mkdir, rmdir, cd, pwd, df, grep, head, tail, wc, sort, uniq, net, store, app, clear, whoami, id, user, su, chmod, chown, cpu, smp, mem, gpu, arch, width, bound64, exc, pf");
         shell_set_color_role(COLOR_DATA);
         shell_emit_puts("\n");
         return 0;

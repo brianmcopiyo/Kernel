@@ -27,6 +27,10 @@ COMMON_FORBIDDEN = [
     "mem_init",
     "gpu_init",
     "arch_x86_64_simd_enable",
+    "idt_init",
+    "tss_init",
+    "exception_dispatch",
+    "exception_probe_read8",
 ]
 
 FORBIDDEN_8BIT = COMMON_FORBIDDEN + [
@@ -130,6 +134,12 @@ REQUIRED_64BIT = [
     "kmain",
     "shell_execute_line",
     "kernel64_profile_ready",
+    "idt_init",
+    "tss_init",
+    "exception_dispatch",
+    "exception_probe_read8",
+    "exception_last_page_fault",
+    "vmm_page_mapped",
 ]
 
 REQUIRED_8BIT = [
@@ -568,6 +578,16 @@ def main():
             ("bound64", "align=ffffffff80000000"),
         ("bound64", "ext-ok=1"),
         ("bound64", "ext-bad=0"),
+        ("exc", "exc name="),
+        ("exc", "vector="),
+        ("exc", "count="),
+        ("pf", "pf cr2="),
+        ("pf", "present="),
+        ("pf", "recovered=1"),
+        ("pf", "map-ok=1"),
+        ("pf", "map-bad=0"),
+        ("pf", "probe-ok=0"),
+        ("pf", "probe-bad=-1"),
         ("", "> "),
         ("nosuchcapabilitycmd", "Unknown command:"),
         ("arch", "self-ok: yes"),
