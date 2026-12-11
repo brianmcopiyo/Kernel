@@ -87,7 +87,7 @@ variants: 8bit 16bit 32bit 64bit
 
 64bit: build/64bit/kernel.elf
 
-smoke: build/8bit/kernel.elf build/16bit/kernel.elf build/32bit/kernel.elf
+smoke: build/8bit/kernel.elf build/16bit/kernel.elf build/32bit/kernel.elf build/64bit/kernel.elf $(TARGET)
 	python3 tools/verify_capability_smoke.py
 
 build/64bit/%.o: %.c
