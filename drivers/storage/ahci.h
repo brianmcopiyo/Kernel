@@ -17,5 +17,7 @@ int ahci_init(void);
 size_t ahci_get_port_count(void);
 const struct ahci_port_info *ahci_get_port_info(size_t index);
 uint64_t ahci_get_abar_phys(void);
+int ahci_read_sectors(uint32_t port_number, uint64_t lba, uint32_t count, void *buf);
+int ahci_write_sectors(uint32_t port_number, uint64_t lba, uint32_t count, const void *buf);
 
 #endif
