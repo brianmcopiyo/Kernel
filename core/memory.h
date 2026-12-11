@@ -20,10 +20,13 @@ typedef enum {
 typedef struct {
     mem_pool_id_t id;
     const char *name;
+    uint64_t base_addr;
+    uint64_t limit_addr;
     uint64_t total_bytes;
     uint64_t used_bytes;
     uint64_t free_bytes;
     uint64_t allocated_bytes;
+    uint64_t cached_bytes;
     uint64_t alloc_count;
 } mem_pool_t;
 
@@ -42,6 +45,9 @@ typedef struct {
     uint64_t charged;
     uint64_t pages;
     uint64_t address;
+    uint64_t virt_addr;
+    uint64_t dma_addr;
+    uint64_t frame;
     uint32_t sequence;
     uint32_t guard;
     int active;

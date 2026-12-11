@@ -204,6 +204,8 @@ static void account_usable(mem_pool_id_t pool, uint64_t base, uint64_t length) {
     if (end > pool_limit[idx]) {
         pool_limit[idx] = end;
     }
+    pool_table[idx].base_addr = pool_cursor[idx];
+    pool_table[idx].limit_addr = pool_limit[idx];
 }
 
 static int extent_bounds_ok(mem_pool_id_t pool, uint64_t address, uint64_t pages) {
@@ -253,10 +255,13 @@ void mem_init(void) {
     pool_table[3].id = MEM_POOL_DEVICE;
     pool_table[3].name = "device";
     for (i = 0; i < MEM_MAX_POOLS; i++) {
+        pool_table[i].base_addr = 0;
+        pool_table[i].limit_addr = 0;
         pool_table[i].total_bytes = 0;
         pool_table[i].used_bytes = 0;
         pool_table[i].free_bytes = 0;
         pool_table[i].allocated_bytes = 0;
+        pool_table[i].cached_bytes = 0;
         pool_table[i].alloc_count = 0;
         pool_cursor[i] = 0;
         pool_limit[i] = 0;
@@ -268,6 +273,9 @@ void mem_init(void) {
         alloc_table[i].charged = 0;
         alloc_table[i].pages = 0;
         alloc_table[i].address = 0;
+        alloc_table[i].virt_addr = 0;
+        alloc_table[i].dma_addr = 0;
+        alloc_table[i].frame = 0;
         alloc_table[i].sequence = 0;
         alloc_table[i].guard = 0;
         alloc_table[i].cached = 0;
@@ -296,6 +304,8 @@ void mem_init(void) {
                     if (entry->base + entry->length > pool_limit[MEM_POOL_DEVICE]) {
                         pool_limit[MEM_POOL_DEVICE] = entry->base + entry->length;
                     }
+                    pool_table[MEM_POOL_DEVICE].base_addr = pool_cursor[MEM_POOL_DEVICE];
+                    pool_table[MEM_POOL_DEVICE].limit_addr = pool_limit[MEM_POOL_DEVICE];
                 }
             }
         }
@@ -471,6 +481,26 @@ static uint64_t cached_bytes(mem_pool_id_t pool) {
     return n;
 }
 
+static int bind_frame_mapping(uint64_t phys, uint64_t pages, uint64_t *virt_out, uint64_t *dma_out) {
+    uint64_t i;
+    if (phys == 0 || pages == 0 || virt_out == 0 || dma_out == 0) {
+        return -1;
+    }
+    for (i = 0; i < pages; i++) {
+        uint64_t frame = phys + i * PMM_PAGE_SIZE;
+        void *virt = vmm_phys_to_virt(frame);
+        if (virt == 0 || vmm_virt_to_phys(virt) != frame) {
+            return -1;
+        }
+        if (vmm_get_kernel_pml4() != 0 && i == 0) {
+            *virt_out = (uint64_t)(uintptr_t)virt;
+        }
+    }
+    *virt_out = (uint64_t)(uintptr_t)vmm_phys_to_virt(phys);
+    *dma_out = phys;
+    return *virt_out == 0 ? -1 : 0;
+}
+
 static void clear_extent(uint64_t phys, uint64_t bytes) {
     uint8_t *dst = (uint8_t *)vmm_phys_to_virt(phys);
     uint64_t i;
@@ -544,6 +574,27 @@ uint64_t mem_pool_alloc(mem_pool_id_t pool, uint64_t bytes) {
         spinlock_release(&mem_lock);
         return 0;
     }
+    {
+        uint64_t virt_addr = 0;
+        uint64_t dma_addr = 0;
+        if (bind_frame_mapping(phys, pages, &virt_addr, &dma_addr) != 0) {
+            if (!reused) {
+                pmm_free_pages((void *)(uintptr_t)phys, (size_t)pages);
+            }
+            spinlock_release(&mem_lock);
+            return 0;
+        }
+        if (pool == MEM_POOL_DMA && dma_addr >= MEM_HIGH_LIMIT) {
+            if (!reused) {
+                pmm_free_pages((void *)(uintptr_t)phys, (size_t)pages);
+            }
+            spinlock_release(&mem_lock);
+            return 0;
+        }
+        alloc_table[slot].virt_addr = virt_addr;
+        alloc_table[slot].dma_addr = dma_addr;
+        alloc_table[slot].frame = phys;
+    }
     clear_extent(phys, charged);
     write_guard(phys, pages);
     alloc_table[slot].pool = pool;
@@ -597,11 +648,18 @@ int mem_pool_free(mem_pool_id_t pool, uint64_t bytes) {
     if (pool_table[idx].alloc_count > 0) {
         pool_table[idx].alloc_count--;
     }
+        if (record->frame != record->address || record->dma_addr != record->address ||
+        record->virt_addr == 0 ||
+        vmm_virt_to_phys((const void *)(uintptr_t)record->virt_addr) != record->address) {
+        spinlock_release(&mem_lock);
+        return -1;
+    }
     record->active = 0;
     record->cached = 1;
     record->bytes = 0;
     record->guard = 0;
     coalesce_cached(pool);
+    pool_table[idx].cached_bytes = cached_bytes(pool);
     refresh_pool_free(idx);
     spinlock_release(&mem_lock);
     return 0;
@@ -635,9 +693,9 @@ static void print_pools(void) {
         emit_amber(" cached ");
         emit_green_u64(cached);
         emit_amber(" base ");
-        emit_green_hex(pool_cursor[i]);
+        emit_green_hex(pool.base_addr != 0 ? pool.base_addr : pool_cursor[i]);
         emit_amber(" limit ");
-        emit_green_hex(pool_limit[i]);
+        emit_green_hex(pool.limit_addr != 0 ? pool.limit_addr : pool_limit[i]);
         emit_newline();
     }
 }
@@ -665,6 +723,12 @@ static void print_extents(void) {
         emit_green(name);
         emit_amber(" addr ");
         emit_green_hex(record.address);
+        emit_amber(" virt ");
+        emit_green_hex(record.virt_addr);
+        emit_amber(" dma ");
+        emit_green_hex(record.dma_addr);
+        emit_amber(" frame ");
+        emit_green_hex(record.frame);
         emit_amber(" bytes ");
         emit_green_u64(record.bytes);
         emit_amber(" pages ");
