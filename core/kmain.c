@@ -20,6 +20,7 @@
 #include "../mm/heap.h"
 #include "shell.h"
 #include "smp.h"
+#include "memory.h"
 
 #define KERNEL_HEAP_PAGES 64
 #define PIT_TICK_HZ 100U
@@ -59,6 +60,9 @@ void kmain(void) {
 
     smp_init();
     uart16550_puts(COM1_BASE_PORT, "SMP initialized.\n");
+
+    mem_init();
+    uart16550_puts(COM1_BASE_PORT, "Memory pools initialized.\n");
 
     pci_init();
     uart16550_puts(COM1_BASE_PORT, "PCI bus scanned.\n");

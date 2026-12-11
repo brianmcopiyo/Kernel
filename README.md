@@ -32,7 +32,7 @@ The kernel is a small educational operating-system core. It runs as a 64-bit ELF
 | Boot | Limine BIOS and UEFI boot of `build/kernel.elf` |
 | Consoles | UART serial output plus a graphical framebuffer console |
 | Input | PS/2 keyboard with Shift, arrows, Backspace, and Tab |
-| Memory | Physical page allocator, virtual memory mapping, and a kernel heap |
+| Memory | Physical page allocator, virtual memory mapping, kernel heap, and DMA, normal, high, and device pools |
 | Hardware | PCI enumeration, AHCI SATA disks, Intel e1000-family NICs |
 | Processors | Multi-core bring-up, per-CPU state, and load-balanced target selection |
 | Storage | 512-byte sector block devices registered as `sd*` |
@@ -538,6 +538,11 @@ Commands are grouped by purpose. The `help` command prints the full command list
 | `uptime` | Print seconds since the PIT started |
 | `ticks` | Print the PIT tick count |
 | `meminfo` | Print total and free physical pages |
+| `mem info` | Print pool count, region count, and total, used, and free bytes |
+| `mem pools` | List DMA, normal, high, and device pools with total, used, free, and allocated bytes |
+| `mem regions` | List classified memory-map regions with pool, kind, physical base, virtual base, and size |
+| `mem alloc <pool> <bytes>` | Reserve bounded bytes from the named pool |
+| `mem free <pool> <bytes>` | Release previously reserved bytes back to the named pool |
 | `cpu info` | Print core count, online cores, the active CPU selection, and the least-loaded target |
 | `cpu list` | List processor IDs, local APIC IDs, roles, states, and dispatch counters |
 | `cpu select <id>` | Make the selected processor the active CPU for later diagnostics |
@@ -811,6 +816,8 @@ Processor bring-up reads the Limine multiprocessor response, records the bootstr
 | Kernel heap | Starts from 64 freshly allocated pages and supports allocate, zeroed allocate, resize, and free |
 
 AHCI and e1000 register spaces are mapped into high canonical addresses before MMIO access.
+
+Memory pools classify Limine memory-map entries into DMA memory below 16 MiB, normal memory below 4 GiB, high memory at or above 4 GiB, and device memory for framebuffer and reserved-mapped ranges. Regions record usable, kernel and module, framebuffer, reclaimable, and reserved kinds, plus the higher-half virtual base of each physical range. Pool allocation and release stay inside each pool capacity and update used, free, and allocated byte counts.
 
 ### 11.4 PCI
 
