@@ -51,6 +51,13 @@ enum esc_state {
     ESC_BRACKET = 1
 };
 
+enum shell_color_role {
+    COLOR_DEFAULT = 0,
+    COLOR_COMMAND = 1,
+    COLOR_FLAG = 2,
+    COLOR_DATA = 3
+};
+
 struct list_options {
     enum entry_filter_mode filter;
     enum entry_sort_mode sort;
@@ -59,6 +66,8 @@ struct list_options {
 
 struct find_options {
     enum entry_filter_mode filter;
+    enum entry_sort_mode sort;
+    char prefix[VFS_NAME_MAX];
     char name_substr[VFS_NAME_MAX];
 };
 
@@ -94,6 +103,8 @@ static int capture_active = 0;
 static char pipe_input_buffer[SHELL_CAT_BUF_MAX];
 static size_t pipe_input_length = 0;
 static int pipe_input_active = 0;
+
+static enum shell_color_role active_color_role = COLOR_DEFAULT;
 
 static const char *const shell_command_names[] = {
     "help",
@@ -138,6 +149,30 @@ static const char *const shell_command_names[] = {
 
 #define SHELL_COMMAND_COUNT (sizeof(shell_command_names) / sizeof(shell_command_names[0]))
 
+static const char *color_role_seq(enum shell_color_role role) {
+    if (role == COLOR_COMMAND) {
+        return "\x1b[38;2;121;192;255m";
+    }
+    if (role == COLOR_FLAG) {
+        return "\x1b[38;2;210;153;34m";
+    }
+    if (role == COLOR_DATA) {
+        return "\x1b[38;2;126;231;135m";
+    }
+    return "\x1b[38;2;230;237;243m";
+}
+
+static void shell_set_color_role(enum shell_color_role role) {
+    active_color_role = role;
+    if (!capture_active) {
+        console_puts(color_role_seq(role));
+    }
+}
+
+static void shell_reset_color_role(void) {
+    shell_set_color_role(COLOR_DEFAULT);
+}
+
 static void shell_emit_putc(char c) {
     if (capture_active) {
         if (capture_length + 1U < sizeof(capture_buffer)) {
@@ -146,6 +181,7 @@ static void shell_emit_putc(char c) {
         }
         return;
     }
+    console_puts(color_role_seq(active_color_role));
     console_putc(c);
 }
 
@@ -160,11 +196,13 @@ static void shell_emit_puts(const char *s) {
         capture_buffer[capture_length] = '\0';
         return;
     }
+    console_puts(color_role_seq(active_color_role));
     console_puts(s);
 }
 
 static void shell_emit_put_dec(uint64_t val) {
     if (!capture_active) {
+        console_puts(color_role_seq(active_color_role));
         console_put_dec(val);
         return;
     }
@@ -185,6 +223,7 @@ static void shell_emit_put_dec(uint64_t val) {
 
 static void shell_emit_put_hex16(uint16_t val) {
     if (!capture_active) {
+        console_puts(color_role_seq(active_color_role));
         console_put_hex16(val);
         return;
     }
@@ -193,6 +232,24 @@ static void shell_emit_put_hex16(uint16_t val) {
     shell_emit_putc(hex_chars[(val >> 8) & 0x0FU]);
     shell_emit_putc(hex_chars[(val >> 4) & 0x0FU]);
     shell_emit_putc(hex_chars[val & 0x0FU]);
+}
+
+static void shell_emit_flag_puts(const char *s) {
+    shell_set_color_role(COLOR_FLAG);
+    shell_emit_puts(s);
+    shell_set_color_role(COLOR_DATA);
+}
+
+static void shell_emit_flag_putc(char c) {
+    shell_set_color_role(COLOR_FLAG);
+    shell_emit_putc(c);
+    shell_set_color_role(COLOR_DATA);
+}
+
+static void shell_emit_flag_dec(uint64_t val) {
+    shell_set_color_role(COLOR_FLAG);
+    shell_emit_put_dec(val);
+    shell_set_color_role(COLOR_DATA);
 }
 
 static int str_equals(const char *a, const char *b) {
@@ -809,7 +866,9 @@ static void split_redirection(const char *stage, char *out_cmd, size_t cmd_cap, 
 }
 
 static void print_prompt(void) {
+    shell_set_color_role(COLOR_COMMAND);
     console_puts("> ");
+    shell_reset_color_role();
 }
 
 static void redraw_input_line(unsigned int prev_len, unsigned int prev_cursor) {
@@ -962,7 +1021,7 @@ static void print_hex_byte(uint8_t byte) {
 
 static int print_pci_devices(void) {
     size_t count = pci_get_device_count();
-    shell_emit_puts("PCI devices: ");
+    shell_emit_flag_puts("PCI devices: ");
     shell_emit_put_dec(count);
     shell_emit_puts("\n");
     for (size_t i = 0; i < count; i++) {
@@ -971,17 +1030,17 @@ static int print_pci_devices(void) {
             continue;
         }
         shell_emit_put_dec(dev->bus);
-        shell_emit_puts(":");
+        shell_emit_flag_puts(":");
         shell_emit_put_dec(dev->slot);
-        shell_emit_puts(".");
+        shell_emit_flag_puts(".");
         shell_emit_put_dec(dev->func);
         shell_emit_puts(" ");
         shell_emit_put_hex16(dev->vendor_id);
-        shell_emit_puts(":");
+        shell_emit_flag_puts(":");
         shell_emit_put_hex16(dev->device_id);
-        shell_emit_puts(" class=");
+        shell_emit_flag_puts(" class=");
         shell_emit_put_dec(dev->class_code);
-        shell_emit_puts("/");
+        shell_emit_flag_puts("/");
         shell_emit_put_dec(dev->subclass_code);
         shell_emit_puts("\n");
     }
@@ -991,9 +1050,9 @@ static int print_pci_devices(void) {
 static int print_disks(void) {
     size_t ahci_ports = ahci_get_port_count();
     size_t block_count = block_get_count();
-    shell_emit_puts("AHCI active ports: ");
+    shell_emit_flag_puts("AHCI active ports: ");
     shell_emit_put_dec(ahci_ports);
-    shell_emit_puts(" Block devices: ");
+    shell_emit_flag_puts(" Block devices: ");
     shell_emit_put_dec(block_count);
     shell_emit_puts("\n");
 
@@ -1004,7 +1063,7 @@ static int print_disks(void) {
         }
         shell_emit_puts("  ");
         shell_emit_puts(dev->name);
-        shell_emit_puts(" sector_size=");
+        shell_emit_flag_puts(" sector_size=");
         shell_emit_put_dec(dev->sector_size);
         shell_emit_puts("\n");
     }
@@ -1029,7 +1088,7 @@ static int run_readtest(void) {
 
     const struct block_device *dev = block_get_device(0);
     shell_emit_puts(dev->name);
-    shell_emit_puts(" sector 0:");
+    shell_emit_flag_puts(" sector 0:");
     for (size_t i = 0; i < 16U; i++) {
         shell_emit_putc(' ');
         print_hex_byte(sector[i]);
@@ -1150,7 +1209,7 @@ static int run_ls(const char *arg) {
         }
     }
 
-    shell_emit_puts("Entries: ");
+    shell_emit_flag_puts("Entries: ");
     shell_emit_put_dec(kept);
     shell_emit_puts("\n");
 
@@ -1158,15 +1217,15 @@ static int run_ls(const char *arg) {
         if (items[i].type == VFS_TYPE_DIR) {
             shell_emit_puts("  ");
             shell_emit_puts(items[i].name);
-            shell_emit_puts("/\n");
+            shell_emit_flag_puts("/\n");
         } else {
             shell_emit_puts("  ");
             shell_emit_puts(items[i].name);
             shell_emit_puts(" ");
             shell_emit_put_dec(items[i].size);
-            shell_emit_puts("B");
+            shell_emit_flag_puts("B");
             if ((items[i].flags & VFS_FLAG_COMPRESSED) != 0) {
-                shell_emit_puts(" [RLE]");
+                shell_emit_flag_puts(" [RLE]");
             }
             shell_emit_puts("\n");
         }
@@ -1182,6 +1241,8 @@ static int run_find(const char *arg) {
 
     struct find_options opts;
     opts.filter = FILTER_ALL;
+    opts.sort = SORT_NONE;
+    opts.prefix[0] = '\0';
     opts.name_substr[0] = '\0';
 
     char tok[64];
@@ -1200,20 +1261,35 @@ static int run_find(const char *arg) {
             } else if (str_equals(val, "all")) {
                 opts.filter = FILTER_ALL;
             } else {
-                shell_emit_puts("Usage: find [--name=<str>] [--type=file|dir|all]\n");
+                shell_emit_puts("Usage: find [--name=<str>] [--type=file|dir|all] [--sort=name|size|none] [--prefix=<str>]\n");
                 return -1;
             }
+        } else if (str_starts_with(tok, "--sort=")) {
+            const char *val = tok + 7;
+            if (str_equals(val, "name")) {
+                opts.sort = SORT_NAME;
+            } else if (str_equals(val, "size")) {
+                opts.sort = SORT_SIZE;
+            } else if (str_equals(val, "none")) {
+                opts.sort = SORT_NONE;
+            } else {
+                shell_emit_puts("Usage: find [--name=<str>] [--type=file|dir|all] [--sort=name|size|none] [--prefix=<str>]\n");
+                return -1;
+            }
+        } else if (str_starts_with(tok, "--prefix=")) {
+            copy_str(opts.prefix, tok + 9, sizeof(opts.prefix));
         } else if (str_starts_with(tok, "--name=")) {
             copy_str(opts.name_substr, tok + 7, sizeof(opts.name_substr));
         } else {
-            shell_emit_puts("Usage: find [--name=<str>] [--type=file|dir|all]\n");
+            shell_emit_puts("Usage: find [--name=<str>] [--type=file|dir|all] [--sort=name|size|none] [--prefix=<str>]\n");
             return -1;
         }
     }
 
     size_t count = vfs_entry_count();
+    struct vfs_file_info items[VFS_MAX_ENTRIES];
     size_t matches = 0;
-    for (size_t i = 0; i < count; i++) {
+    for (size_t i = 0; i < count && matches < VFS_MAX_ENTRIES; i++) {
         struct vfs_file_info info;
         if (vfs_get_entry(i, &info) != 0) {
             continue;
@@ -1221,26 +1297,44 @@ static int run_find(const char *arg) {
         if (!matches_filter(&info, opts.filter)) {
             continue;
         }
+        if (opts.prefix[0] != '\0' && !str_starts_with(info.name, opts.prefix)) {
+            continue;
+        }
         if (opts.name_substr[0] != '\0' && !str_contains(info.name, opts.name_substr)) {
             continue;
         }
+        items[matches++] = info;
+    }
+
+    if (opts.sort != SORT_NONE) {
+        for (size_t i = 0; i < matches; i++) {
+            for (size_t j = i + 1U; j < matches; j++) {
+                if (should_swap_entries(&items[i], &items[j], opts.sort)) {
+                    struct vfs_file_info tmp = items[i];
+                    items[i] = items[j];
+                    items[j] = tmp;
+                }
+            }
+        }
+    }
+
+    for (size_t i = 0; i < matches; i++) {
         shell_emit_puts("  ");
         shell_emit_puts(vfs_getcwd());
         if (!str_equals(vfs_getcwd(), "/")) {
             shell_emit_puts("/");
         }
-        shell_emit_puts(info.name);
-        if (info.type == VFS_TYPE_DIR) {
-            shell_emit_puts("/\n");
+        shell_emit_puts(items[i].name);
+        if (items[i].type == VFS_TYPE_DIR) {
+            shell_emit_flag_puts("/\n");
         } else {
-            shell_emit_puts(" (");
-            shell_emit_put_dec(info.size);
-            shell_emit_puts("B)\n");
+            shell_emit_flag_puts(" (");
+            shell_emit_put_dec(items[i].size);
+            shell_emit_flag_puts("B)\n");
         }
-        matches++;
     }
 
-    shell_emit_puts("Matches: ");
+    shell_emit_flag_puts("Matches: ");
     shell_emit_put_dec(matches);
     shell_emit_puts("\n");
     return 0;
@@ -1285,8 +1379,8 @@ static int run_history(const char *arg) {
     const char *rest = next_token(arg, tok, sizeof(tok));
     if (tok[0] == '\0') {
         for (size_t i = 0; i < history_count; i++) {
-            shell_emit_put_dec(i + 1U);
-            shell_emit_puts(": ");
+            shell_emit_flag_dec(i + 1U);
+            shell_emit_flag_puts(": ");
             shell_emit_puts(history_entries[i]);
             shell_emit_puts("\n");
         }
@@ -1324,7 +1418,7 @@ static int run_set(const char *arg) {
         return -1;
     }
     shell_emit_puts(name);
-    shell_emit_puts("=");
+    shell_emit_flag_puts("=");
     shell_emit_puts(value_buf);
     shell_emit_puts("\n");
     return 0;
@@ -1335,7 +1429,7 @@ static int run_env(void) {
         if (env_table[i].active) {
             shell_emit_puts("  ");
             shell_emit_puts(env_table[i].name);
-            shell_emit_puts("=");
+            shell_emit_flag_puts("=");
             shell_emit_puts(env_table[i].value);
             shell_emit_puts("\n");
         }
@@ -1352,7 +1446,7 @@ static int run_alias(const char *arg) {
             if (alias_table[i].active) {
                 shell_emit_puts("  ");
                 shell_emit_puts(alias_table[i].name);
-                shell_emit_puts("=");
+                shell_emit_flag_puts("=");
                 shell_emit_puts(alias_table[i].expansion);
                 shell_emit_puts("\n");
             }
@@ -1401,9 +1495,9 @@ static int run_alias(const char *arg) {
     }
 
     (void)persist_aliases_to_vfs();
-    shell_emit_puts("alias ");
+    shell_emit_flag_puts("alias ");
     shell_emit_puts(name);
-    shell_emit_puts("=");
+    shell_emit_flag_puts("=");
     shell_emit_puts(expansion_buf);
     shell_emit_puts("\n");
     return 0;
@@ -1512,15 +1606,15 @@ static int run_stat(const char *arg) {
         return -1;
     }
 
-    shell_emit_puts("name=");
+    shell_emit_flag_puts("name=");
     shell_emit_puts(info.name);
-    shell_emit_puts(" type=");
+    shell_emit_flag_puts(" type=");
     shell_emit_puts((info.type == VFS_TYPE_DIR) ? "dir" : "file");
-    shell_emit_puts(" size=");
+    shell_emit_flag_puts(" size=");
     shell_emit_put_dec(info.size);
-    shell_emit_puts(" sector=");
+    shell_emit_flag_puts(" sector=");
     shell_emit_put_dec(info.start_sector);
-    shell_emit_puts(" flags=");
+    shell_emit_flag_puts(" flags=");
     shell_emit_put_dec(info.flags);
     shell_emit_puts("\n");
     return 0;
@@ -1589,9 +1683,9 @@ static int run_write(const char *arg) {
         return -1;
     }
 
-    shell_emit_puts("Wrote ");
+    shell_emit_flag_puts("Wrote ");
     shell_emit_put_dec(content_len);
-    shell_emit_puts("B to ");
+    shell_emit_flag_puts("B to ");
     shell_emit_puts(filename);
     shell_emit_puts("\n");
     return 0;
@@ -1624,9 +1718,9 @@ static int run_append(const char *arg) {
         return -1;
     }
 
-    shell_emit_puts("Appended ");
+    shell_emit_flag_puts("Appended ");
     shell_emit_put_dec(content_len);
-    shell_emit_puts("B to ");
+    shell_emit_flag_puts("B to ");
     shell_emit_puts(filename);
     shell_emit_puts("\n");
     return 0;
@@ -1660,11 +1754,11 @@ static int run_truncate(const char *arg) {
         return -1;
     }
 
-    shell_emit_puts("Truncated ");
+    shell_emit_flag_puts("Truncated ");
     shell_emit_puts(filename);
-    shell_emit_puts(" to ");
+    shell_emit_flag_puts(" to ");
     shell_emit_put_dec(new_size);
-    shell_emit_puts("B\n");
+    shell_emit_flag_puts("B\n");
     return 0;
 }
 
@@ -1943,13 +2037,13 @@ static int run_df(void) {
         return -1;
     }
 
-    shell_emit_puts("entries=");
+    shell_emit_flag_puts("entries=");
     shell_emit_put_dec(usage.used_entries);
-    shell_emit_puts("/");
+    shell_emit_flag_puts("/");
     shell_emit_put_dec(usage.max_entries);
-    shell_emit_puts(" sectors=");
+    shell_emit_flag_puts(" sectors=");
     shell_emit_put_dec(usage.allocated_sectors);
-    shell_emit_puts(" bytes=");
+    shell_emit_flag_puts(" bytes=");
     shell_emit_put_dec(usage.total_file_bytes);
     shell_emit_puts("\n");
     return 0;
@@ -2068,8 +2162,8 @@ static int run_grep(const char *arg) {
             int matched = ignore_case ? str_contains_icase(line, pattern) : str_contains(line, pattern);
             if (matched) {
                 if (show_numbers) {
-                    shell_emit_put_dec(line_no);
-                    shell_emit_putc(':');
+                    shell_emit_flag_dec(line_no);
+                    shell_emit_flag_putc(':');
                 }
                 emit_text_line(buf + start, (i < len) ? (llen + 1U) : llen);
             }
@@ -2236,11 +2330,11 @@ static int run_wc(const char *arg) {
         lines++;
     }
 
-    shell_emit_puts("lines=");
+    shell_emit_flag_puts("lines=");
     shell_emit_put_dec(lines);
-    shell_emit_puts(" words=");
+    shell_emit_flag_puts(" words=");
     shell_emit_put_dec(words);
-    shell_emit_puts(" bytes=");
+    shell_emit_flag_puts(" bytes=");
     shell_emit_put_dec(len);
     if (path[0] != '\0') {
         shell_emit_puts(" ");
@@ -2378,8 +2472,8 @@ static int run_uniq(const char *arg) {
             run++;
         }
         if (show_count) {
-            shell_emit_put_dec(run);
-            shell_emit_putc(' ');
+            shell_emit_flag_dec(run);
+            shell_emit_flag_putc(' ');
         }
         shell_emit_puts(lines[i]);
         shell_emit_putc('\n');
@@ -2425,7 +2519,16 @@ static void resolve_alias_stage(const char *stage, char *out_cmd, size_t cap) {
     out_cmd[pos] = '\0';
 }
 
+static int dispatch_single_command(const char *cmd);
+
 static int execute_single_command(const char *cmd) {
+    shell_set_color_role(COLOR_DATA);
+    int status = dispatch_single_command(cmd);
+    shell_reset_color_role();
+    return status;
+}
+
+static int dispatch_single_command(const char *cmd) {
     char resolved[SHELL_STAGE_MAX];
     resolve_alias_stage(cmd, resolved, sizeof(resolved));
     cmd = resolved;
@@ -2444,7 +2547,11 @@ static int execute_single_command(const char *cmd) {
     }
 
     if (str_equals(cmd, "help")) {
-        shell_emit_puts("Commands: help, uptime, ticks, meminfo, pci, disks, readtest, ls, find, repeat, history, set, env, alias, unalias, source, stat, cat, write, append, truncate, rm, cp, mv, compress, decompress, mkdir, rmdir, cd, pwd, df, grep, head, tail, wc, sort, uniq, clear\n");
+        shell_emit_flag_puts("Commands: ");
+        shell_set_color_role(COLOR_COMMAND);
+        shell_emit_puts("help, uptime, ticks, meminfo, pci, disks, readtest, ls, find, repeat, history, set, env, alias, unalias, source, stat, cat, write, append, truncate, rm, cp, mv, compress, decompress, mkdir, rmdir, cd, pwd, df, grep, head, tail, wc, sort, uniq, clear");
+        shell_set_color_role(COLOR_DATA);
+        shell_emit_puts("\n");
         return 0;
     }
     if (str_equals(cmd, "uptime")) {
@@ -2452,7 +2559,7 @@ static int execute_single_command(const char *cmd) {
         uint32_t freq = pit_get_frequency();
         uint64_t seconds = (freq > 0U) ? (ticks / freq) : 0U;
         shell_emit_put_dec(seconds);
-        shell_emit_puts("s\n");
+        shell_emit_flag_puts("s\n");
         return 0;
     }
     if (str_equals(cmd, "ticks")) {
@@ -2462,9 +2569,9 @@ static int execute_single_command(const char *cmd) {
     }
     if (str_equals(cmd, "meminfo")) {
         struct pmm_stats stats = pmm_get_stats();
-        shell_emit_puts("Total pages: ");
+        shell_emit_flag_puts("Total pages: ");
         shell_emit_put_dec(stats.total_pages);
-        shell_emit_puts(" Free pages: ");
+        shell_emit_flag_puts(" Free pages: ");
         shell_emit_put_dec(stats.free_pages);
         shell_emit_puts("\n");
         return 0;
@@ -2737,6 +2844,7 @@ void shell_init(void) {
     capture_active = 0;
     capture_length = 0;
     capture_buffer[0] = '\0';
+    active_color_role = COLOR_DEFAULT;
     pipe_input_active = 0;
     pipe_input_length = 0;
     pipe_input_buffer[0] = '\0';
