@@ -2581,7 +2581,7 @@ static int run_store(const char *arg) {
     const char *rest = next_token(arg, op, sizeof(op));
     (void)next_token(rest, name, sizeof(name));
     if (op[0] == '\0') {
-        shell_emit_flag_puts("Usage: store list|install|update|remove|unsigned|policy|acl|exec\n");
+        shell_emit_flag_puts("Usage: store list|check|install|update|remove|unsigned|policy|acl|exec\n");
         return -1;
     }
     if (str_equals(op, "list")) {
@@ -2606,7 +2606,59 @@ static int run_store(const char *arg) {
                 shell_emit_flag_puts(" local=");
                 shell_emit_put_dec(entries[i].installed_version);
             }
+            if (entries[i].pending) {
+                shell_emit_flag_puts(" pending=");
+                shell_emit_put_dec(entries[i].pending_version);
+            }
+            if (str_equals(entries[i].name, "system") && entries[i].version > entries[i].installed_version) {
+                shell_emit_flag_puts(" available=");
+                shell_emit_put_dec(entries[i].version);
+            }
             shell_emit_puts("\n");
+        }
+        return 0;
+    }
+    if (str_equals(op, "check")) {
+        struct store_system_status status;
+        if (store_check(&status) != 0) {
+            store_print_error();
+            return -1;
+        }
+        shell_emit_puts("system");
+        shell_emit_flag_puts(" current=");
+        shell_emit_put_dec(status.current_version);
+        shell_emit_flag_puts(" available=");
+        shell_emit_put_dec(status.available_version);
+        shell_emit_flag_puts(" status=");
+        shell_emit_puts(status.update_available ? "available" : "current");
+        shell_emit_puts("\n");
+        if (status.pending) {
+            shell_emit_flag_puts("pending=");
+            shell_emit_put_dec(status.pending_version);
+            shell_emit_flag_puts(" path=");
+            shell_emit_puts(STORE_SYSTEM_STAGE_PATH);
+            shell_emit_puts("\n");
+        }
+        struct store_catalog_entry entries[STORE_CATALOG_MAX];
+        size_t count = 0;
+        if (store_list(entries, STORE_CATALOG_MAX, &count) != 0) {
+            store_print_error();
+            return -1;
+        }
+        for (size_t i = 0; i < count; i++) {
+            if (str_equals(entries[i].name, "system")) {
+                continue;
+            }
+            if (entries[i].installed && entries[i].version > entries[i].installed_version) {
+                shell_emit_puts(entries[i].name);
+                shell_emit_flag_puts(" current=");
+                shell_emit_put_dec(entries[i].installed_version);
+                shell_emit_flag_puts(" available=");
+                shell_emit_put_dec(entries[i].version);
+                shell_emit_flag_puts(" status=");
+                shell_emit_puts("available");
+                shell_emit_puts("\n");
+            }
         }
         return 0;
     }
@@ -2637,6 +2689,15 @@ static int run_store(const char *arg) {
             return -1;
         }
         if (!changed) {
+            if (str_equals(name, "system") || name[0] == '\0') {
+                shell_emit_flag_puts("System is up to date");
+                shell_emit_flag_puts(" version=");
+                shell_emit_put_dec(name[0] == '\0' ? store_system_version() : version);
+                shell_emit_puts("\n");
+                if (name[0] != '\0') {
+                    return 0;
+                }
+            }
             shell_emit_flag_puts("Already current");
             if (name[0] != '\0') {
                 shell_emit_puts(" ");
@@ -2644,6 +2705,18 @@ static int run_store(const char *arg) {
                 shell_emit_flag_puts(" version=");
                 shell_emit_put_dec(version);
             }
+            shell_emit_puts("\n");
+            return 0;
+        }
+        if (str_equals(name, "system")) {
+            shell_emit_flag_puts("Staged ");
+            shell_emit_puts("system");
+            shell_emit_flag_puts(" version=");
+            shell_emit_put_dec(version);
+            shell_emit_flag_puts(" path=");
+            shell_emit_puts(STORE_SYSTEM_STAGE_PATH);
+            shell_emit_flag_puts(" pending=");
+            shell_emit_puts("reboot");
             shell_emit_puts("\n");
             return 0;
         }
@@ -2656,6 +2729,22 @@ static int run_store(const char *arg) {
             shell_emit_puts("packages");
         }
         shell_emit_puts("\n");
+        if (name[0] == '\0') {
+            unsigned int pending_version = 0;
+            char pending_path[64];
+            if (store_system_pending(&pending_version, pending_path, sizeof(pending_path)) &&
+                pending_version > store_system_version()) {
+                shell_emit_flag_puts("Staged ");
+                shell_emit_puts("system");
+                shell_emit_flag_puts(" version=");
+                shell_emit_put_dec(pending_version);
+                shell_emit_flag_puts(" path=");
+                shell_emit_puts(pending_path);
+                shell_emit_flag_puts(" pending=");
+                shell_emit_puts("reboot");
+                shell_emit_puts("\n");
+            }
+        }
         return 0;
     }
     if (str_equals(op, "remove")) {
@@ -2748,7 +2837,7 @@ static int run_store(const char *arg) {
         }
         return 0;
     }
-    shell_emit_flag_puts("Usage: store list|install|update|remove|unsigned|policy|acl|exec\n");
+    shell_emit_flag_puts("Usage: store list|check|install|update|remove|unsigned|policy|acl|exec\n");
     return -1;
 }
 

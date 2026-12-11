@@ -29,6 +29,7 @@ PACKAGES = {
     "guard": {"version": 1, "signed": 0, "payload": "archive\nfile /SYS/../aliases.cfg bad\n"},
     "vault": {"version": 1, "signed": 1, "path": "/etc/config", "payload": "vault data\n"},
     "keeper": {"version": 1, "signed": 1, "path": "/etc/keeper", "allow": "/etc/keeper", "payload": "keeper data\n"},
+    "system": {"version": 1, "signed": 1, "payload": "system image v1\n"},
 }
 
 
@@ -56,10 +57,21 @@ class AppHandler(BaseHTTPRequestHandler):
                 hello_version = int(text)
                 if hello_version > 1:
                     hello_payload = f"Hello from the store v{hello_version}\n"
+        system_version = PACKAGES["system"]["version"]
+        system_payload = PACKAGES["system"]["payload"]
+        system_file = "/tmp/store-system-version"
+        if os.path.exists(system_file):
+            with open(system_file, "r", encoding="utf-8") as handle:
+                text = handle.read().strip()
+            if text.isdigit():
+                system_version = int(text)
+                system_payload = f"system image v{system_version}\n"
         if self.path == "/catalog":
             lines = []
             for name, info in PACKAGES.items():
                 version = hello_version if name == "hello" else info["version"]
+                if name == "system":
+                    version = system_version
                 lines.append(f"{name} {version} {info['signed']}")
             self.send_body(200, "\n".join(lines) + "\n")
             return
@@ -71,6 +83,9 @@ class AppHandler(BaseHTTPRequestHandler):
                 return
             payload = hello_payload if name == "hello" else info["payload"]
             version = hello_version if name == "hello" else info["version"]
+            if name == "system":
+                payload = system_payload
+                version = system_version
             lines = [
                 f"name={name}",
                 f"version={version}",
