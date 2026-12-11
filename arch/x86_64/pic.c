@@ -73,7 +73,7 @@ void pic_init(void) {
     port_outb(PIC2_DATA, 0xFFU);
 }
 
-void pic_send_eoi(uint8_t irq) {
+void __attribute__((no_caller_saved_registers)) pic_send_eoi(uint8_t irq) {
     if (irq >= 8U) {
         port_outb(PIC2_CMD, PIC_EOI);
     }

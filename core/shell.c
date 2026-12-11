@@ -29,6 +29,8 @@
 #define SHELL_TEXT_LINE_MAX 160U
 #define SHELL_ALIASES_FILE "/aliases.cfg"
 
+static spinlock_t shell_lock;
+
 enum chain_op {
     CHAIN_END = 0,
     CHAIN_SEQ = 1,
@@ -2982,8 +2984,6 @@ static int dispatch_single_command(const char *cmd) {
     shell_emit_puts("\n");
     return -1;
 }
-
-static spinlock_t shell_lock;
 
 static int flush_redirected_output(enum redirect_mode mode, const char *target_file) {
     if (mode == REDIRECT_NONE) {

@@ -189,6 +189,7 @@ void kmain(void) {
     shell_init();
 
     for (;;) {
+        ps2_keyboard_drain();
         cpu_halt();
     }
 }

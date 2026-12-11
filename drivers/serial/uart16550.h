@@ -7,8 +7,8 @@
 #define COM1_BASE_PORT 0x3F8
 
 void uart16550_init(uint16_t base_port);
-void uart16550_putc(uint16_t base_port, char c);
+void __attribute__((no_caller_saved_registers)) uart16550_putc(uint16_t base_port, char c);
 void uart16550_write(uint16_t base_port, const char *buf, size_t len);
-void uart16550_puts(uint16_t base_port, const char *str);
+void __attribute__((no_caller_saved_registers)) uart16550_puts(uint16_t base_port, const char *str);
 
 #endif

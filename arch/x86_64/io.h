@@ -3,11 +3,11 @@
 
 #include <stdint.h>
 
-static inline void port_outb(uint16_t port, uint8_t value) {
+static inline void __attribute__((no_caller_saved_registers)) port_outb(uint16_t port, uint8_t value) {
     __asm__ volatile ("outb %0, %1" : : "a"(value), "Nd"(port) : "memory");
 }
 
-static inline uint8_t port_inb(uint16_t port) {
+static inline uint8_t __attribute__((no_caller_saved_registers)) port_inb(uint16_t port) {
     uint8_t value;
     __asm__ volatile ("inb %1, %0" : "=a"(value) : "Nd"(port) : "memory");
     return value;

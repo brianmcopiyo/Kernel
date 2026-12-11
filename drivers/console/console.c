@@ -24,7 +24,7 @@ static enum console_ansi_state ansi_state = ANSI_NONE;
 static char ansi_buf[32];
 static size_t ansi_len = 0;
 
-static void console_newline(void) {
+static void __attribute__((no_caller_saved_registers)) console_newline(void) {
     cursor_col = 0;
     cursor_row++;
     if (fb_active && max_rows > 0 && cursor_row >= max_rows) {
@@ -43,7 +43,7 @@ static void console_newline(void) {
     }
 }
 
-static void console_color_from_256(unsigned int idx, uint8_t *red, uint8_t *green, uint8_t *blue) {
+static void __attribute__((no_caller_saved_registers)) console_color_from_256(unsigned int idx, uint8_t *red, uint8_t *green, uint8_t *blue) {
     static const uint8_t base_colors[16][3] = {
         {0, 0, 0}, {205, 0, 0}, {0, 205, 0}, {205, 205, 0},
         {0, 0, 238}, {205, 0, 205}, {0, 205, 205}, {229, 229, 229},
@@ -78,7 +78,7 @@ static void console_color_from_256(unsigned int idx, uint8_t *red, uint8_t *gree
     *blue = 243;
 }
 
-static void console_apply_sgr(const char *seq, size_t len) {
+static void __attribute__((no_caller_saved_registers)) console_apply_sgr(const char *seq, size_t len) {
     unsigned int params[8];
     size_t count = 0;
     unsigned int cur = 0;
@@ -121,7 +121,7 @@ static void console_apply_sgr(const char *seq, size_t len) {
     }
 }
 
-static void console_draw_char(char c) {
+static void __attribute__((no_caller_saved_registers)) console_draw_char(char c) {
     if (!fb_active) {
         return;
     }
@@ -232,7 +232,7 @@ void console_refresh_display(void) {
     }
 }
 
-void console_putc(char c) {
+void __attribute__((no_caller_saved_registers)) console_putc(char c) {
     uart16550_putc(COM1_BASE_PORT, c);
 
     if (ansi_state == ANSI_NONE) {

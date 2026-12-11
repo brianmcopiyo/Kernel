@@ -10,6 +10,7 @@ typedef void (*keyboard_char_callback_t)(char c);
 
 void ps2_keyboard_init(void);
 void ps2_keyboard_set_callback(keyboard_char_callback_t cb);
-void ps2_keyboard_handle_interrupt(void);
+void __attribute__((no_caller_saved_registers)) ps2_keyboard_handle_interrupt(void);
+void ps2_keyboard_drain(void);
 
 #endif

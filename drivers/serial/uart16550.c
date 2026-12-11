@@ -24,11 +24,11 @@ void uart16550_init(uint16_t base_port) {
     port_outb(REG_MCR(base_port), MCR_DTR_RTS_OUT2);
 }
 
-static int tx_ready(uint16_t base_port) {
+static int __attribute__((no_caller_saved_registers)) tx_ready(uint16_t base_port) {
     return (port_inb(REG_LSR(base_port)) & LSR_TX_EMPTY) != 0;
 }
 
-void uart16550_putc(uint16_t base_port, char c) {
+void __attribute__((no_caller_saved_registers)) uart16550_putc(uint16_t base_port, char c) {
     if (c == '\n') {
         uart16550_putc(base_port, '\r');
     }
@@ -43,7 +43,7 @@ void uart16550_write(uint16_t base_port, const char *buf, size_t len) {
     }
 }
 
-void uart16550_puts(uint16_t base_port, const char *str) {
+void __attribute__((no_caller_saved_registers)) uart16550_puts(uint16_t base_port, const char *str) {
     while (*str != '\0') {
         uart16550_putc(base_port, *str++);
     }

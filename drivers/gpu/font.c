@@ -99,7 +99,7 @@ const uint8_t font8x8_basic[128][8] = {
     ['~']  = { 0x76, 0xDC, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 }
 };
 
-void font_draw_glyph(uint64_t x, uint64_t y, char c, uint32_t fg_color, uint32_t bg_color) {
+void __attribute__((no_caller_saved_registers)) font_draw_glyph(uint64_t x, uint64_t y, char c, uint32_t fg_color, uint32_t bg_color) {
     unsigned char uc = (unsigned char)c;
     const uint8_t *glyph = (uc < 128U) ? font8x8_basic[uc] : font8x8_basic['?'];
 

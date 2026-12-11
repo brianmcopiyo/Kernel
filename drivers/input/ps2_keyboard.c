@@ -10,8 +10,11 @@
 static keyboard_char_callback_t char_callback = 0;
 static uint8_t shift_held = 0;
 static uint8_t extended_scancode = 0;
+static char key_queue[64];
+static volatile uint32_t key_head = 0;
+static volatile uint32_t key_tail = 0;
 
-static char apply_shift(char c) {
+static char __attribute__((no_caller_saved_registers)) apply_shift(char c) {
     if (c >= 'a' && c <= 'z') {
         return (char)(c - 'a' + 'A');
     }
@@ -52,11 +55,24 @@ static const char scancode_set1[128] = {
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
 };
 
-static void emit_char(char c) {
-    if (char_callback != 0) {
-        char_callback(c);
-    } else {
-        console_putc(c);
+static void __attribute__((no_caller_saved_registers)) emit_char(char c) {
+    uint32_t next = (key_head + 1U) % 64U;
+    if (next == key_tail) {
+        return;
+    }
+    key_queue[key_head] = c;
+    key_head = next;
+}
+
+void ps2_keyboard_drain(void) {
+    while (key_tail != key_head) {
+        char c = key_queue[key_tail];
+        key_tail = (key_tail + 1U) % 64U;
+        if (char_callback != 0) {
+            char_callback(c);
+        } else {
+            console_putc(c);
+        }
     }
 }
 
@@ -71,7 +87,7 @@ void ps2_keyboard_set_callback(keyboard_char_callback_t cb) {
     char_callback = cb;
 }
 
-void ps2_keyboard_handle_interrupt(void) {
+void __attribute__((no_caller_saved_registers)) ps2_keyboard_handle_interrupt(void) {
     if ((port_inb(PS2_STATUS_PORT) & PS2_STATUS_OBF) != 0) {
         uint8_t scancode = port_inb(PS2_DATA_PORT);
         if (scancode == 0xE0U) {

@@ -7,7 +7,7 @@ static inline void cpu_halt(void) {
     __asm__ volatile ("hlt");
 }
 
-static inline void cpu_halt_forever(void) {
+static inline void __attribute__((no_caller_saved_registers)) cpu_halt_forever(void) {
     for (;;) {
         __asm__ volatile ("cli; hlt");
     }

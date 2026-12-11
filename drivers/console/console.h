@@ -9,7 +9,7 @@ void console_route_display(void);
 void console_save_cursor(uint64_t *col, uint64_t *row);
 void console_restore_cursor(uint64_t col, uint64_t row);
 void console_get_dimensions(uint64_t *cols, uint64_t *rows);
-void console_putc(char c);
+void __attribute__((no_caller_saved_registers)) console_putc(char c);
 void console_puts(const char *str);
 void console_put_hex16(uint16_t value);
 void console_put_hex64(uint64_t value);

@@ -309,7 +309,7 @@ static void start_application_processor(uint32_t idx, struct limine_mp_info *inf
     info->extra_argument = stack_top;
     smp_core_table[idx].state = CPU_STATE_OFFLINE;
     started_flags[idx] = 0;
-    __atomic_store_n(&info->goto_address, smp_ap_bootstrap, __ATOMIC_SEQ_CST);
+    __atomic_store_n(&info->goto_address, (limine_goto_address)(void *)smp_ap_bootstrap, __ATOMIC_SEQ_CST);
     for (spin = 0; spin < SMP_START_SPINS; spin++) {
         if (started_flags[idx] != 0U) {
             smp_core_table[idx].state = CPU_STATE_IDLE;

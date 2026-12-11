@@ -32,7 +32,7 @@ void pit_init(uint32_t frequency_hz) {
     pic_clear_mask(PIT_IRQ);
 }
 
-void pit_handle_interrupt(void) {
+void __attribute__((no_caller_saved_registers)) pit_handle_interrupt(void) {
     tick_count++;
     pic_send_eoi(PIT_IRQ);
 }

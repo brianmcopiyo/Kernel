@@ -57,17 +57,17 @@ int framebuffer_bind(uint32_t *address, uint64_t width, uint64_t height, uint64_
     return 0;
 }
 
-struct framebuffer_info framebuffer_get_info(void) {
+struct framebuffer_info __attribute__((no_caller_saved_registers)) framebuffer_get_info(void) {
     return active_fb;
 }
 
-uint32_t framebuffer_pack_rgb(uint8_t red, uint8_t green, uint8_t blue) {
+uint32_t __attribute__((no_caller_saved_registers)) framebuffer_pack_rgb(uint8_t red, uint8_t green, uint8_t blue) {
     return ((uint32_t)red << active_fb.red_shift) |
            ((uint32_t)green << active_fb.green_shift) |
            ((uint32_t)blue << active_fb.blue_shift);
 }
 
-void framebuffer_put_pixel(uint64_t x, uint64_t y, uint32_t color) {
+void __attribute__((no_caller_saved_registers)) framebuffer_put_pixel(uint64_t x, uint64_t y, uint32_t color) {
     if (!active_fb.ready || x >= active_fb.width || y >= active_fb.height) {
         return;
     }
@@ -77,7 +77,7 @@ void framebuffer_put_pixel(uint64_t x, uint64_t y, uint32_t color) {
     *pixel = color;
 }
 
-void framebuffer_fill_rect(uint64_t x, uint64_t y, uint64_t width, uint64_t height, uint32_t color) {
+void __attribute__((no_caller_saved_registers)) framebuffer_fill_rect(uint64_t x, uint64_t y, uint64_t width, uint64_t height, uint32_t color) {
     if (!active_fb.ready || x >= active_fb.width || y >= active_fb.height) {
         return;
     }
