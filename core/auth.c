@@ -957,6 +957,21 @@ int auth_check_file_access(const char *actor, const char *path, int is_write) {
 
     if (database_path(norm) && !is_adm) {
         allowed = 0;
+    } else if (!is_adm && text_starts(norm, "/apps/") && !text_equal(norm, "/apps/registry.db")) {
+        auth_perm_entry_t *app_entry = find_perm(norm);
+        if (app_entry != 0 && !text_equal(app_entry->owner, lower) && is_write) {
+            allowed = 0;
+        } else if (app_entry != 0 && !text_equal(app_entry->owner, lower) && !app_entry->allow_read) {
+            allowed = 0;
+        } else if (!exists) {
+            allowed = is_write ? 0 : 1;
+        } else if (app_entry == 0) {
+            allowed = is_write ? 0 : 1;
+        } else if (text_equal(app_entry->owner, lower)) {
+            allowed = is_write ? app_entry->allow_write : app_entry->allow_read;
+        } else {
+            allowed = is_write ? 0 : app_entry->allow_read;
+        }
     } else if (!exists) {
         if (!is_write) {
             allowed = 1;
