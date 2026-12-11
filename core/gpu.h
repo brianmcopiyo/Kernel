@@ -6,6 +6,10 @@
 
 #define GPU_MAX_DEVICES 8
 #define GPU_MAX_NAME 32
+#define GPU_SW_WIDTH 320
+#define GPU_SW_HEIGHT 200
+#define GPU_SW_BPP 32
+#define GPU_SW_PITCH (GPU_SW_WIDTH * (GPU_SW_BPP / 8))
 
 typedef struct {
     uint32_t index;
@@ -29,6 +33,9 @@ typedef struct {
     uint8_t blue_shift;
     uint64_t frames_rendered;
     int software_framebuffer;
+    uint64_t saved_col;
+    uint64_t saved_row;
+    int cursor_saved;
 } gpu_device_t;
 
 void gpu_init(void);

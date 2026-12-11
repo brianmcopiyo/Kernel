@@ -1,5 +1,6 @@
 #include "gpu.h"
 #include "shell.h"
+#include "smp.h"
 #include "../boot/requests.h"
 #include "../drivers/pci/pci.h"
 #include "../drivers/gpu/framebuffer.h"
@@ -7,10 +8,11 @@
 #include "../mm/pmm.h"
 #include "../mm/vmm.h"
 
-#define GPU_SOFT_WIDTH 320U
-#define GPU_SOFT_HEIGHT 200U
-#define GPU_SOFT_PITCH (GPU_SOFT_WIDTH * 4U)
+#define GPU_SOFT_WIDTH GPU_SW_WIDTH
+#define GPU_SOFT_HEIGHT GPU_SW_HEIGHT
+#define GPU_SOFT_PITCH GPU_SW_PITCH
 
+static spinlock_t gpu_lock;
 static gpu_device_t gpu_table[GPU_MAX_DEVICES];
 static uint32_t gpu_devices = 0;
 static uint32_t active_gpu = 0;
@@ -164,6 +166,9 @@ static gpu_device_t *alloc_gpu(void) {
     dev->blue_shift = 0;
     dev->frames_rendered = 0;
     dev->software_framebuffer = 0;
+    dev->saved_col = 0;
+    dev->saved_row = 0;
+    dev->cursor_saved = 0;
     gpu_devices++;
     return dev;
 }
@@ -206,6 +211,9 @@ static void attach_pci(gpu_device_t *gpu, const struct pci_device *pci) {
 
 static void route_console(const gpu_device_t *gpu) {
     if (gpu == 0 || !gpu->has_framebuffer || gpu->fb_addr == 0) {
+        return;
+    }
+    if (!framebuffer_surface_valid((uint32_t *)(uintptr_t)gpu->fb_addr, gpu->width, gpu->height, gpu->pitch, gpu->bpp)) {
         return;
     }
     if (framebuffer_bind((uint32_t *)(uintptr_t)gpu->fb_addr,
@@ -263,6 +271,8 @@ void gpu_init(void) {
     if (gpu_ready) {
         return;
     }
+    spinlock_init(&gpu_lock);
+    spinlock_acquire(&gpu_lock);
     gpu_devices = 0;
     active_gpu = 0;
     response = framebuffer_request.response;
@@ -325,27 +335,56 @@ void gpu_init(void) {
     gpu_table[0].active = 1;
     route_console(&gpu_table[0]);
     gpu_ready = 1;
+    spinlock_release(&gpu_lock);
 }
 
 uint32_t gpu_count(void) {
-    return gpu_devices;
+    uint32_t n;
+    spinlock_acquire(&gpu_lock);
+    n = gpu_devices;
+    spinlock_release(&gpu_lock);
+    return n;
 }
 
 uint32_t gpu_active_index(void) {
-    return active_gpu;
+    uint32_t idx;
+    spinlock_acquire(&gpu_lock);
+    idx = active_gpu;
+    spinlock_release(&gpu_lock);
+    return idx;
 }
 
 const gpu_device_t *gpu_get_device(uint32_t idx) {
-    if (idx >= gpu_devices) {
-        return 0;
-    }
-    return &gpu_table[idx];
+    const gpu_device_t *gpu;
+    spinlock_acquire(&gpu_lock);
+    gpu = (idx < gpu_devices) ? &gpu_table[idx] : 0;
+    spinlock_release(&gpu_lock);
+    return gpu;
 }
 
 int gpu_select(uint32_t idx) {
     uint32_t i;
+    uint64_t col = 0;
+    uint64_t row = 0;
+    spinlock_acquire(&gpu_lock);
     if (idx >= gpu_devices) {
+        spinlock_release(&gpu_lock);
         return -1;
+    }
+    if (gpu_table[idx].has_framebuffer &&
+        !framebuffer_surface_valid((uint32_t *)(uintptr_t)gpu_table[idx].fb_addr,
+                                   gpu_table[idx].width,
+                                   gpu_table[idx].height,
+                                   gpu_table[idx].pitch,
+                                   gpu_table[idx].bpp)) {
+        spinlock_release(&gpu_lock);
+        return -1;
+    }
+    console_save_cursor(&col, &row);
+    if (active_gpu < gpu_devices) {
+        gpu_table[active_gpu].saved_col = col;
+        gpu_table[active_gpu].saved_row = row;
+        gpu_table[active_gpu].cursor_saved = 1;
     }
     for (i = 0; i < gpu_devices; i++) {
         gpu_table[i].active = (i == idx) ? 1 : 0;
@@ -355,22 +394,36 @@ int gpu_select(uint32_t idx) {
         route_console(&gpu_table[idx]);
     }
     console_refresh_display();
+    if (gpu_table[idx].cursor_saved) {
+        console_restore_cursor(gpu_table[idx].saved_col, gpu_table[idx].saved_row);
+    } else {
+        console_restore_cursor(col, row);
+    }
+    console_refresh_display();
+    spinlock_release(&gpu_lock);
     return 0;
 }
 
 int gpu_render_test_pattern(uint32_t idx) {
     struct framebuffer_info saved;
     gpu_device_t *gpu;
+    uint64_t col = 0;
+    uint64_t row = 0;
+    spinlock_acquire(&gpu_lock);
     if (idx >= gpu_devices) {
+        spinlock_release(&gpu_lock);
         return -1;
     }
     gpu = &gpu_table[idx];
     if (!gpu->has_framebuffer) {
         attach_software_framebuffer(gpu);
     }
-    if (!gpu->has_framebuffer || gpu->fb_addr == 0) {
+    if (!gpu->has_framebuffer || gpu->fb_addr == 0 ||
+        !framebuffer_surface_valid((uint32_t *)(uintptr_t)gpu->fb_addr, gpu->width, gpu->height, gpu->pitch, gpu->bpp)) {
+        spinlock_release(&gpu_lock);
         return -1;
     }
+    console_save_cursor(&col, &row);
     saved = framebuffer_get_info();
     if (framebuffer_bind((uint32_t *)(uintptr_t)gpu->fb_addr,
                          gpu->width,
@@ -380,6 +433,7 @@ int gpu_render_test_pattern(uint32_t idx) {
                          gpu->red_shift,
                          gpu->green_shift,
                          gpu->blue_shift) != 0) {
+        spinlock_release(&gpu_lock);
         return -1;
     }
     if (framebuffer_draw_test_pattern() != 0) {
@@ -387,12 +441,17 @@ int gpu_render_test_pattern(uint32_t idx) {
             framebuffer_bind(saved.address, saved.width, saved.height, saved.pitch, saved.bpp,
                              saved.red_shift, saved.green_shift, saved.blue_shift);
         }
+        console_restore_cursor(col, row);
+        console_refresh_display();
+        spinlock_release(&gpu_lock);
         return -1;
     }
     gpu->frames_rendered++;
     if (idx == active_gpu) {
         route_console(gpu);
         console_refresh_display();
+        console_restore_cursor(col, row);
+        spinlock_release(&gpu_lock);
         return 0;
     }
     if (saved.ready) {
@@ -402,6 +461,9 @@ int gpu_render_test_pattern(uint32_t idx) {
     } else if (gpu_table[active_gpu].has_framebuffer) {
         route_console(&gpu_table[active_gpu]);
     }
+    console_restore_cursor(col, row);
+    console_refresh_display();
+    spinlock_release(&gpu_lock);
     return 0;
 }
 
@@ -500,10 +562,17 @@ int gpu_execute_command(const char *line) {
         emit_amber(" route ");
         emit_green_u64(active_gpu);
         if (gpu != 0) {
+            uint64_t cols = 0;
+            uint64_t rows = 0;
             emit_amber(" res ");
             emit_green_u64(gpu->width);
             emit_amber("x");
             emit_green_u64(gpu->height);
+            console_get_dimensions(&cols, &rows);
+            emit_amber(" cols ");
+            emit_green_u64(cols);
+            emit_amber(" rows ");
+            emit_green_u64(rows);
         }
         emit_newline();
         return 0;

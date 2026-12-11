@@ -22,8 +22,21 @@ int framebuffer_init(const struct limine_framebuffer_response *response) {
     return active_fb.ready ? 0 : -1;
 }
 
+int framebuffer_surface_valid(uint32_t *address, uint64_t width, uint64_t height, uint64_t pitch, uint16_t bpp) {
+    if (address == NULL || width == 0 || height == 0 || bpp != 32) {
+        return 0;
+    }
+    if (pitch < width * 4ULL) {
+        return 0;
+    }
+    if (width > 8192ULL || height > 8192ULL) {
+        return 0;
+    }
+    return 1;
+}
+
 int framebuffer_bind(uint32_t *address, uint64_t width, uint64_t height, uint64_t pitch, uint16_t bpp, uint8_t red_shift, uint8_t green_shift, uint8_t blue_shift) {
-    if (address == NULL || width == 0 || height == 0 || pitch == 0 || bpp != 32) {
+    if (!framebuffer_surface_valid(address, width, height, pitch, bpp)) {
         return -1;
     }
     active_fb.address = address;

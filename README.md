@@ -553,7 +553,7 @@ Commands are grouped by purpose. The `help` command prints the full command list
 | `pci` | List enumerated PCI devices |
 | `gpu list` | List display adapters with index, identity, framebuffer, resolution, pitch, frame count, and active state |
 | `gpu info` | Print adapter count, the selected GPU, the console display route, and rendered frames |
-| `gpu select <idx>` | Switch the active GPU, route console output to that adapter, and refresh console dimensions |
+| `gpu select <idx>` | Switch the active GPU, route console output to that adapter, refresh console dimensions, and restore that adapter cursor |
 | `gpu test <idx>` | Draw a test pattern on the named display adapter and increment its frame count |
 | `disks` | List AHCI ports and block devices |
 | `readtest` | Read sector 0 and print the first 16 bytes |
@@ -860,7 +860,7 @@ Frames larger than the 1518-byte maximum are rejected by the sender. ARP request
 
 The console uses a bitmap font on the Limine framebuffer, with a 16-pixel margin. ANSI CSI sequences can set 256-color and truecolor foreground values. Serial output receives the same character stream.
 
-GPU discovery records each Limine framebuffer and each PCI display device of class `0x03`. Adapters keep an index, PCI bus, slot, and function or a virtual identifier, framebuffer address, width, height, pitch, bits per pixel, frame count, and primary output state. Secondary adapters without a Limine framebuffer receive a page-backed software surface so test patterns and console output can still be drawn. `gpu select <idx>` changes the active adapter, routes framebuffer draws and console output to that adapter when it is bound, and refreshes console dimensions on every switch. `gpu test <idx>` draws a multi-band test pattern on the named adapter and increments its rendered frame count.
+GPU discovery records each Limine framebuffer and each PCI display device of class `0x03`. Adapters keep an index, PCI bus, slot, and function or a virtual identifier, framebuffer address, width, height, pitch, bits per pixel, frame count, saved console cursor, and primary output state. A spinlock protects the adapter table. Secondary adapters without a Limine framebuffer receive a page-backed software surface so test patterns and console output can still be drawn. Surface binding rejects empty, undersized, or oversized framebuffers. `gpu select <idx>` saves the current console cursor, changes the active adapter, routes framebuffer draws and console output to that adapter when it is bound, refreshes console dimensions, and restores the saved cursor for that adapter. `gpu test <idx>` draws a multi-band test pattern on the named adapter, increments its rendered frame count, and restores the active console cursor and dimensions afterward.
 
 ### 11.11 Shell internals
 

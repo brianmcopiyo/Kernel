@@ -186,6 +186,35 @@ void console_route_display(void) {
     console_refresh_display();
 }
 
+void console_save_cursor(uint64_t *col, uint64_t *row) {
+    if (col != 0) {
+        *col = cursor_col;
+    }
+    if (row != 0) {
+        *row = cursor_row;
+    }
+}
+
+void console_restore_cursor(uint64_t col, uint64_t row) {
+    cursor_col = col;
+    cursor_row = row;
+    if (max_cols > 0 && cursor_col >= max_cols) {
+        cursor_col = max_cols - 1;
+    }
+    if (max_rows > 0 && cursor_row >= max_rows) {
+        cursor_row = max_rows - 1;
+    }
+}
+
+void console_get_dimensions(uint64_t *cols, uint64_t *rows) {
+    if (cols != 0) {
+        *cols = max_cols;
+    }
+    if (rows != 0) {
+        *rows = max_rows;
+    }
+}
+
 void console_refresh_display(void) {
     struct framebuffer_info fb = framebuffer_get_info();
     if (fb.ready && fb.width > (CONSOLE_MARGIN_X * 2) && fb.height > (CONSOLE_MARGIN_Y * 2)) {
