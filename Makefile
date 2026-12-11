@@ -57,13 +57,12 @@ VARIANT_8BIT_OBJS := $(patsubst %.c,build/8bit/%.o,$(SHARED_SRCS)) build/8bit/ar
 VARIANT_16BIT_OBJS := $(patsubst %.c,build/16bit/%.o,$(SHARED_SRCS)) build/16bit/arch/16bit/boot.o
 VARIANT_32BIT_OBJS := $(patsubst %.c,build/32bit/%.o,$(SHARED_SRCS)) build/32bit/arch/32bit/boot.o
 VARIANT_64BIT_OBJS := $(patsubst %.c,build/64bit/%.o,$(SHARED_SRCS)) build/64bit/arch/64bit/boot.o
-VARIANT_32_64_OBJS := $(patsubst %.c,build/32_64/%.o,$(SHARED_SRCS)) build/32_64/arch/32_64/boot.o
 
-.PHONY: all iso run clean 8bit 16bit 32bit 64bit 32_64 variants
+.PHONY: all iso run clean 8bit 16bit 32bit 64bit variants
 
-all: $(TARGET) build/8bit/kernel.elf build/16bit/kernel.elf build/32bit/kernel.elf build/64bit/kernel.elf build/32_64/kernel.elf
+all: $(TARGET) build/8bit/kernel.elf build/16bit/kernel.elf build/32bit/kernel.elf build/64bit/kernel.elf
 
-variants: 8bit 16bit 32bit 64bit 32_64
+variants: 8bit 16bit 32bit 64bit
 
 8bit: build/8bit/kernel.elf
 
@@ -72,16 +71,6 @@ variants: 8bit 16bit 32bit 64bit 32_64
 32bit: build/32bit/kernel.elf
 
 64bit: build/64bit/kernel.elf
-
-32_64: build/32_64/kernel.elf
-
-build/32_64/%.o: %.c
-	mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) -DARCH_VARIANT_32_64 -Iarch/32_64 -c $< -o $@
-
-build/32_64/kernel.elf: $(VARIANT_32_64_OBJS) arch/32_64/linker.ld
-	mkdir -p $(dir $@)
-	$(LD) -nostdlib -z max-page-size=0x1000 -T arch/32_64/linker.ld $(VARIANT_32_64_OBJS) -o $@
 
 build/64bit/%.o: %.c
 	mkdir -p $(dir $@)
