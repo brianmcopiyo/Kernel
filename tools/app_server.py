@@ -29,8 +29,20 @@ PACKAGES = {
     "guard": {"version": 1, "signed": 0, "payload": "archive\nfile /SYS/../aliases.cfg bad\n"},
     "vault": {"version": 1, "signed": 1, "path": "/etc/config", "payload": "vault data\n"},
     "keeper": {"version": 1, "signed": 1, "path": "/etc/keeper", "allow": "/etc/keeper", "payload": "keeper data\n"},
-    "system": {"version": 1, "signed": 1, "payload": "system image v1\n"},
+    "system": {"version": 1, "signed": 1, "payload": b""},
 }
+
+
+def system_elf(version):
+    header = bytearray(64)
+    header[0:4] = b"\x7fELF"
+    header[4] = 2
+    header[5] = 1
+    header[6] = 1
+    header[16:18] = (2).to_bytes(2, "little")
+    header[18:20] = (62).to_bytes(2, "little")
+    header[20:24] = (1).to_bytes(4, "little")
+    return bytes(header) + f"system image v{version}\n".encode()
 
 
 class AppHandler(BaseHTTPRequestHandler):
@@ -58,14 +70,13 @@ class AppHandler(BaseHTTPRequestHandler):
                 if hello_version > 1:
                     hello_payload = f"Hello from the store v{hello_version}\n"
         system_version = PACKAGES["system"]["version"]
-        system_payload = PACKAGES["system"]["payload"]
         system_file = "/tmp/store-system-version"
         if os.path.exists(system_file):
             with open(system_file, "r", encoding="utf-8") as handle:
                 text = handle.read().strip()
             if text.isdigit():
                 system_version = int(text)
-                system_payload = f"system image v{system_version}\n"
+        system_payload = system_elf(system_version)
         if self.path == "/catalog":
             lines = []
             for name, info in PACKAGES.items():
@@ -104,7 +115,10 @@ class AppHandler(BaseHTTPRequestHandler):
                 lines.append("signature=" + store_signature(name, version, payload, package_path, package_allow))
             else:
                 lines.append("signature=")
-            body = "\n".join(lines) + "\npayload:\n" + payload
+            if isinstance(payload, bytes):
+                body = ("\n".join(lines) + "\npayload:\n").encode() + payload
+            else:
+                body = "\n".join(lines) + "\npayload:\n" + payload
             self.send_body(200, body)
             return
         self.send_body(404, "missing\n")

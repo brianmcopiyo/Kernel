@@ -2581,7 +2581,7 @@ static int run_store(const char *arg) {
     const char *rest = next_token(arg, op, sizeof(op));
     (void)next_token(rest, name, sizeof(name));
     if (op[0] == '\0') {
-        shell_emit_flag_puts("Usage: store list|check|install|update|remove|unsigned|policy|acl|exec\n");
+        shell_emit_flag_puts("Usage: store list|check|install|update|apply|remove|unsigned|policy|acl|exec\n");
         return -1;
     }
     if (str_equals(op, "list")) {
@@ -2637,6 +2637,8 @@ static int run_store(const char *arg) {
             shell_emit_put_dec(status.pending_version);
             shell_emit_flag_puts(" path=");
             shell_emit_puts(STORE_SYSTEM_STAGE_PATH);
+            shell_emit_flag_puts(" boot=");
+            shell_emit_puts(STORE_SYSTEM_BOOT_PATH);
             shell_emit_puts("\n");
         }
         struct store_catalog_entry entries[STORE_CATALOG_MAX];
@@ -2715,8 +2717,16 @@ static int run_store(const char *arg) {
             shell_emit_put_dec(version);
             shell_emit_flag_puts(" path=");
             shell_emit_puts(STORE_SYSTEM_STAGE_PATH);
+            shell_emit_flag_puts(" boot=");
+            shell_emit_puts(STORE_SYSTEM_BOOT_PATH);
             shell_emit_flag_puts(" pending=");
             shell_emit_puts("reboot");
+            shell_emit_puts("\n");
+            shell_emit_flag_puts("Place ");
+            shell_emit_puts(STORE_SYSTEM_BOOT_PATH);
+            shell_emit_flag_puts(" at ");
+            shell_emit_puts(STORE_SYSTEM_LIMINE_PATH);
+            shell_emit_flag_puts(" before reboot");
             shell_emit_puts("\n");
             return 0;
         }
@@ -2740,11 +2750,42 @@ static int run_store(const char *arg) {
                 shell_emit_put_dec(pending_version);
                 shell_emit_flag_puts(" path=");
                 shell_emit_puts(pending_path);
+                shell_emit_flag_puts(" boot=");
+                shell_emit_puts(STORE_SYSTEM_BOOT_PATH);
                 shell_emit_flag_puts(" pending=");
                 shell_emit_puts("reboot");
                 shell_emit_puts("\n");
+                shell_emit_flag_puts("Place ");
+                shell_emit_puts(STORE_SYSTEM_BOOT_PATH);
+                shell_emit_flag_puts(" at ");
+                shell_emit_puts(STORE_SYSTEM_LIMINE_PATH);
+                shell_emit_flag_puts(" before reboot");
+                shell_emit_puts("\n");
             }
         }
+        return 0;
+    }
+    if (str_equals(op, "apply")) {
+        unsigned int version = 0;
+        if (store_apply(&version) != 0) {
+            store_print_error();
+            return -1;
+        }
+        shell_emit_flag_puts("Prepared ");
+        shell_emit_puts("system");
+        shell_emit_flag_puts(" version=");
+        shell_emit_put_dec(version);
+        shell_emit_flag_puts(" path=");
+        shell_emit_puts(STORE_SYSTEM_BOOT_PATH);
+        shell_emit_flag_puts(" source=");
+        shell_emit_puts(STORE_SYSTEM_STAGE_PATH);
+        shell_emit_puts("\n");
+        shell_emit_flag_puts("Place ");
+        shell_emit_puts(STORE_SYSTEM_BOOT_PATH);
+        shell_emit_flag_puts(" at ");
+        shell_emit_puts(STORE_SYSTEM_LIMINE_PATH);
+        shell_emit_flag_puts(" before reboot");
+        shell_emit_puts("\n");
         return 0;
     }
     if (str_equals(op, "remove")) {
@@ -2837,7 +2878,7 @@ static int run_store(const char *arg) {
         }
         return 0;
     }
-    shell_emit_flag_puts("Usage: store list|check|install|update|remove|unsigned|policy|acl|exec\n");
+    shell_emit_flag_puts("Usage: store list|check|install|update|apply|remove|unsigned|policy|acl|exec\n");
     return -1;
 }
 
