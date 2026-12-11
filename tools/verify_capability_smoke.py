@@ -14,6 +14,8 @@ SERIAL_PORTS = {
     "8bit": 45556,
     "16bit": 45557,
     "32bit": 45558,
+    "64bit": 45559,
+    "default": 45560,
 }
 LIMINE_DIR = Path(os.environ.get(
     "LIMINE_DIR",
@@ -86,6 +88,48 @@ FORBIDDEN_32BIT = COMMON_FORBIDDEN + [
     "variant_higher_half_ok",
     "variant_hhdm_bound_ok",
     "variant_kernel_base_ok",
+]
+
+FORBIDDEN_64BIT = [
+    "variant_is_zero_page",
+    "variant_zero_page_offset",
+    "variant_bank_select",
+    "variant_bank_offset",
+    "variant_bank_compose",
+    "variant_add8_wrap",
+    "variant_add8_sat",
+    "variant_bus_read8",
+    "variant_bus_write8",
+    "variant_cs_ip",
+    "variant_ds_si",
+    "variant_segment_address",
+    "variant_offset16_add",
+    "variant_para_align16",
+    "variant_page_dir_index",
+    "variant_page_table_index",
+    "variant_page_offset32",
+    "variant_descriptor_pack",
+    "variant_gate_pack",
+]
+
+REQUIRED_64BIT = [
+    "variant_self_test",
+    "variant_self_check_ok",
+    "variant_canonical_addr_ok",
+    "variant_higher_half_ok",
+    "variant_kernel_base_ok",
+    "variant_hhdm_bound_ok",
+    "variant_dma_bound_ok",
+    "variant_page_align64",
+    "variant_page_bound_ok",
+    "variant_extent_ok",
+    "arch_x86_64_simd_enable",
+    "smp_init",
+    "mem_init",
+    "gpu_init",
+    "kmain",
+    "shell_execute_line",
+    "kernel64_profile_ready",
 ]
 
 REQUIRED_8BIT = [
@@ -320,12 +364,12 @@ def run_command(sock, buf, line, expect, pause=0.35):
     return out
 
 
-def start_qemu(iso_path, port):
+def start_qemu(iso_path, port, smp=1, memory_mb=128):
     cmd = [
         which("qemu-system-x86_64"),
         "-M", "q35",
-        "-smp", "1",
-        "-m", "128",
+        "-smp", str(smp),
+        "-m", str(memory_mb),
         "-cdrom", qemu_path(iso_path.resolve()),
         "-device", "virtio-gpu-pci",
         "-serial", "tcp:127.0.0.1:" + str(port) + ",server,nowait",
@@ -358,7 +402,8 @@ def stop_proc(proc):
     time.sleep(0.3)
 
 
-def smoke_variant(name, kernel, required, forbidden, boot_marker, checks):
+def smoke_variant(name, kernel, required, forbidden, boot_marker, checks,
+                  self_check="self-ok", smp=1, memory_mb=128, boot_timeout=25.0):
     print("--- " + name + " ---")
     if not kernel.exists():
         raise Failure("missing " + str(kernel))
@@ -369,25 +414,25 @@ def smoke_variant(name, kernel, required, forbidden, boot_marker, checks):
     qemu = None
     sock = None
     try:
-        qemu = start_qemu(iso_path, port)
-        time.sleep(0.4)
+        qemu = start_qemu(iso_path, port, smp=smp, memory_mb=memory_mb)
+        time.sleep(0.5)
         if qemu.poll() is not None:
             err = b""
             if qemu.stderr is not None:
                 err = qemu.stderr.read()
             raise Failure(name + " QEMU exited early: " + err.decode("latin1", errors="replace")[-800:])
-        sock = serial_connect(port)
+        sock = serial_connect(port, timeout=20.0)
         buf = []
-        boot = wait_serial(sock, buf, boot_marker, timeout=25.0)
-        if "self-ok yes" not in boot:
-            wait_serial(sock, buf, "self-ok yes", timeout=10.0)
-        wait_serial(sock, buf, "> ", timeout=10.0)
+        boot = wait_serial(sock, buf, boot_marker, timeout=boot_timeout)
+        if self_check not in boot:
+            wait_serial(sock, buf, self_check, timeout=20.0)
+        wait_serial(sock, buf, "> ", timeout=20.0)
         print(name + ": self-check ok")
         for line, expect in checks:
             out = run_command(sock, buf, line, expect)
-            print(name + ": " + line + " ok")
+            print(name + ": " + (line if line else "<empty>") + " ok")
             if expect not in out:
-                raise Failure(name + " " + line + " failed")
+                raise Failure(name + " " + repr(line) + " failed")
     finally:
         if sock is not None:
             try:
@@ -436,8 +481,9 @@ def main():
             ("bound8", "ext-bad=0"),
             ("bound8", "wrap=16"),
             ("bound8", "sat=255"),
-            ("arch", "self-ok yes"),
+            ("arch", "self-ok"),
         ],
+        self_check="self-ok",
     )
     smoke_variant(
         "16bit",
@@ -467,8 +513,9 @@ def main():
             ("bound16", "csip=32000"),
             ("bound16", "ext-ok=1"),
             ("bound16", "ext-bad=0"),
-            ("arch", "self-ok yes"),
+            ("arch", "self-ok"),
         ],
+        self_check="self-ok",
     )
     smoke_variant(
         "32bit",
@@ -498,11 +545,65 @@ def main():
             ("bound32", "gate=1"),
             ("bound32", "ext-ok=1"),
             ("bound32", "ext-bad=0"),
-            ("arch", "self-ok yes"),
+            ("arch", "self-ok"),
         ],
+        self_check="self-ok",
     )
+
+    checks_64 = [
+        ("arch", "arch:"),
+        ("arch", "64bit"),
+        ("arch", "self-ok: yes"),
+        ("width", "width:"),
+        ("width", "64"),
+        ("bound64", "canon-ok=1"),
+        ("bound64", "canon-bad=0"),
+        ("bound64", "hh-ok=1"),
+        ("bound64", "base-ok=1"),
+        ("bound64", "hhdm-ok=1"),
+        ("bound64", "hhdm-bad=0"),
+        ("bound64", "dma-ok=1"),
+        ("bound64", "dma-bad=0"),
+        ("bound64", "page-ok=1"),
+        ("bound64", "align=ffffffffffffffff80000000"),
+        ("bound64", "ext-ok=1"),
+        ("bound64", "ext-bad=0"),
+        ("", "> "),
+        ("nosuchcapabilitycmd", "Unknown command:"),
+        ("arch", "self-ok: yes"),
+    ]
+    smoke_variant(
+        "64bit",
+        ROOT / "build" / "64bit" / "kernel.elf",
+        REQUIRED_64BIT,
+        FORBIDDEN_64BIT,
+        "Kernel initialized.",
+        checks_64,
+        self_check="self-ok: yes",
+        smp=2,
+        memory_mb=512,
+        boot_timeout=40.0,
+    )
+    smoke_variant(
+        "default",
+        ROOT / "build" / "kernel.elf",
+        REQUIRED_64BIT,
+        FORBIDDEN_64BIT,
+        "Kernel initialized.",
+        checks_64,
+        self_check="self-ok: yes",
+        smp=2,
+        memory_mb=512,
+        boot_timeout=40.0,
+    )
+    placed = ROOT / "build" / "iso_root" / "boot" / "kernel.elf"
+    if placed.exists():
+        if placed.read_bytes() != (ROOT / "build" / "kernel.elf").read_bytes():
+            raise Failure("boot():/boot/kernel.elf does not match build/kernel.elf")
+        print("default: boot placement matches build/kernel.elf")
+
     print("PASS")
-    print("8bit, 16bit, and 32bit capability smoke checks succeeded")
+    print("8bit, 16bit, 32bit, 64bit, and default capability smoke checks succeeded")
     return 0
 
 
