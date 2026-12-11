@@ -22,13 +22,83 @@
 #include "smp.h"
 #include "memory.h"
 #include "gpu.h"
+#include "../arch/variant.h"
 
 #define KERNEL_HEAP_PAGES 64
 #define PIT_TICK_HZ 100U
 
+static void uart_put_dec(uint64_t value) {
+    char digits[24];
+    unsigned int count = 0;
+    if (value == 0ULL) {
+        uart16550_putc(COM1_BASE_PORT, '0');
+        return;
+    }
+    while (value > 0ULL && count < sizeof(digits)) {
+        digits[count++] = (char)('0' + (value % 10ULL));
+        value /= 10ULL;
+    }
+    while (count > 0U) {
+        uart16550_putc(COM1_BASE_PORT, digits[--count]);
+    }
+}
+
+static void uart_put_hex64(uint64_t value) {
+    static const char hex_digits[] = "0123456789abcdef";
+    unsigned int shift = 60U;
+    for (;;) {
+        uart16550_putc(COM1_BASE_PORT, hex_digits[(value >> shift) & 0xFULL]);
+        if (shift == 0U) {
+            break;
+        }
+        shift -= 4U;
+    }
+}
+
+static void uart_print_variant(void) {
+    uart16550_puts(COM1_BASE_PORT, "Architecture ");
+    uart16550_puts(COM1_BASE_PORT, variant_name());
+    uart16550_puts(COM1_BASE_PORT, "\n");
+    uart16550_puts(COM1_BASE_PORT, "Label ");
+    uart16550_puts(COM1_BASE_PORT, variant_label());
+    uart16550_puts(COM1_BASE_PORT, "\n");
+    uart16550_puts(COM1_BASE_PORT, "Width ");
+    uart_put_dec(variant_width_bits());
+    uart16550_puts(COM1_BASE_PORT, "\n");
+    uart16550_puts(COM1_BASE_PORT, "Word ");
+    uart_put_dec(variant_word_bits());
+    uart16550_puts(COM1_BASE_PORT, "\n");
+    uart16550_puts(COM1_BASE_PORT, "Address ");
+    uart_put_dec(variant_addr_bits());
+    uart16550_puts(COM1_BASE_PORT, "\n");
+    uart16550_puts(COM1_BASE_PORT, "Base ");
+    uart_put_hex64(variant_kernel_base());
+    uart16550_puts(COM1_BASE_PORT, "\n");
+}
+
+static void console_print_variant(void) {
+    console_puts("Architecture: ");
+    console_puts(variant_name());
+    console_puts("\n");
+    console_puts("Label: ");
+    console_puts(variant_label());
+    console_puts("\n");
+    console_puts("Width: ");
+    console_put_dec(variant_width_bits());
+    console_puts("\n");
+    console_puts("Word: ");
+    console_put_dec(variant_word_bits());
+    console_puts("\n");
+    console_puts("Address: ");
+    console_put_dec(variant_addr_bits());
+    console_puts("\n");
+}
+
 void kmain(void) {
     uart16550_init(COM1_BASE_PORT);
     uart16550_puts(COM1_BASE_PORT, "Kernel initialized.\n");
+    variant_boot_init();
+    uart_print_variant();
 
     if (LIMINE_BASE_REVISION_SUPPORTED(limine_base_revision) == 0) {
         uart16550_puts(COM1_BASE_PORT, "Unsupported Limine base revision.\n");
@@ -58,6 +128,7 @@ void kmain(void) {
 
     console_init(0xE6EDF3U, 0x141820U);
     uart16550_puts(COM1_BASE_PORT, "Console font initialized.\n");
+    console_print_variant();
 
     smp_init();
     uart16550_puts(COM1_BASE_PORT, "SMP initialized.\n");

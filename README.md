@@ -46,11 +46,16 @@ The kernel is a small educational operating-system core. It runs as a 64-bit ELF
 | Path | Role |
 | --- | --- |
 | `core/` | Kernel entry, interactive shell, package store, user accounts, and processor management |
-| `core/smp/` | Recursive spinlocks, per-processor dispatch queues, preemption accounting, and processor commands |
-| `core/memory/` | Pool definitions, higher-half direct-map extents, and memory commands |
-| `core/gpu/` | Adapter surface validation, test-pattern rendering, and display commands |
-| `core/auth/` | Account and permission databases, checksums, and authentication commands |
-| `core/store/` | Package and application registry persistence and staged kernel updates |
+| `core/smp/` | Shared processor spinlocks, dispatch queues, preemption accounting, and processor commands used by every width variant |
+| `core/memory/` | Shared pool definitions, higher-half direct-map extents, and memory commands used by every width variant |
+| `core/gpu/` | Shared adapter surface validation, test-pattern rendering, and display commands used by every width variant |
+| `core/auth/` | Shared account and permission databases, checksums, and authentication commands used by every width variant |
+| `core/store/` | Shared package and application registry persistence and staged kernel updates used by every width variant |
+| `core/shell.c` | Shared interactive shell that reports the linked variant name, label, width, word size, address size, and kernel base |
+| `fs/vfs.c` | Shared RFS1 virtual filesystem used by every width variant |
+| `drivers/gpu/framebuffer.c` | Shared framebuffer driver used by every width variant |
+| `drivers/console/console.c` | Shared console driver used by every width variant |
+| `arch/variant.h` | Shared variant identity and extent interface implemented by each width folder |
 | `boot/` | Limine requests and boot protocol headers |
 | `arch/x86_64/` | GDT, IDT, PIC, PIT, and port I/O |
 | `arch/8bit/` | 8-bit data and word width traits, register and port helpers, and bounded narrow extents |
@@ -93,13 +98,13 @@ The Makefile compiles with:
 - `-mcmodel=kernel -mgeneral-regs-only -Wall -Wextra -Werror`
 
 
-Linking uses `-nostdlib -z max-page-size=0x1000` and `linker.ld`, which places the image at `0xffffffff80000000`.
+Linking uses `-nostdlib -z max-page-size=0x1000`. The default image links with `arch/64bit/linker.ld`, and each width variant links with the linker script in its own folder. Every script places the image at `0xffffffff80000000` and starts at `kmain`.
 
 ### 2.3 Build targets
 
 | Target | Result |
 | --- | --- |
-| `make` or `make all` | Builds `build/kernel.elf` and the available architecture width variants |
+| `make` or `make all` | Builds the default 64-bit `build/kernel.elf` and the `8bit`, `16bit`, `32bit`, `64bit`, and `32_64` images under `build/` |
 | `make 8bit` | Builds `build/8bit/kernel.elf` for the 8-bit width variant |
 | `make 16bit` | Builds `build/16bit/kernel.elf` for the 16-bit width variant |
 | `make 32bit` | Builds `build/32bit/kernel.elf` for the 32-bit width variant |
@@ -170,16 +175,19 @@ The guest uses the static address `10.0.2.15`. QEMU user networking presents the
 On entry, `kmain` initializes subsystems in this order:
 
 1. COM1 serial console
-2. Limine base-revision check
-3. GDT and IDT
-4. Physical memory manager, virtual memory, and a 64-page kernel heap
-5. Framebuffer and text console
-6. PCI bus scan
-7. Network stack, when an e1000-family NIC is present
-8. AHCI controller and SATA block devices
-9. RFS1 mount of block device 0, when the superblock is present
-10. PIC, PIT at 100 Hz, PS/2 keyboard, and interrupts
-11. Interactive shell, including restore of `/aliases.cfg` when the volume is mounted
+2. Linked width-variant boot initialization and serial identity output
+3. Limine base-revision check
+4. GDT and IDT
+5. Physical memory manager, virtual memory, and a 64-page kernel heap
+6. Framebuffer and text console, followed by console identity output
+7. SMP bring-up, memory pools, PCI bus scan, and GPU adapters
+8. Network stack, when an e1000-family NIC is present
+9. AHCI controller and SATA block devices
+10. RFS1 mount of block device 0, when the superblock is present
+11. PIC, PIT at 100 Hz, PS/2 keyboard, and interrupts
+12. Interactive shell, including variant identity output and restore of `/aliases.cfg` when the volume is mounted
+
+The default bootable image links the 64-bit variant. Each dedicated image links the boot module from its own width folder, so serial, console, and shell output report that variant name, label, data width, word width, address width, and kernel base. The `arch` command prints the same identity, and the `width` command prints the width, word, and address sizes. Identity labels are amber and identity values are green on the console. Piped and redirected identity output stays plain text without ANSI escape sequences.
 
 ---
 
@@ -573,6 +581,8 @@ Commands are grouped by purpose. The `help` command prints the full command list
 | `gpu info` | Print adapter count, the selected GPU, the console display route, and rendered frames |
 | `gpu select <idx>` | Switch the active GPU, route console output to that adapter, refresh console dimensions, and restore that adapter cursor |
 | `gpu test <idx>` | Draw a test pattern on the named display adapter and increment its frame count |
+| `arch` | Print the linked variant name, label, width, word size, address size, kernel base, and extent check |
+| `width` | Print the linked variant width, word size, and address size |
 | `disks` | List AHCI ports and block devices |
 | `readtest` | Read sector 0 and print the first 16 bytes |
 | `clear` | Clear the console |
@@ -813,7 +823,7 @@ This section describes the low-level pieces that support the features above.
 
 ### 11.1 Boot protocol
 
-Limine loads `boot():/boot/kernel.elf` as declared in `limine.conf`, with a 3-second timeout and the Limine protocol. The kernel is linked at `0xffffffff80000000` and starts at `kmain`. The kernel consumes the framebuffer, memory map, and higher-half direct map requests. An unsupported Limine base revision halts the CPU. RFS1 lives on a separate AHCI block device, so a staged system ELF is written there first and then placed at `/boot/kernel.elf` for copying onto the Limine boot medium.
+Limine loads `boot():/boot/kernel.elf` as declared in `limine.conf`, with a 3-second timeout and the Limine protocol. The kernel is linked at `0xffffffff80000000` and starts at `kmain`. Width-specific traits stay in `arch/8bit/`, `arch/16bit/`, `arch/32bit/`, `arch/64bit/`, and `arch/32_64/`. Portable kernel behavior stays in the shared subsystems, including `core/smp/`, `core/memory/`, `core/gpu/`, `core/auth/`, `core/store/`, `core/shell.c`, and `fs/vfs.c`. The kernel consumes the framebuffer, memory map, and higher-half direct map requests. An unsupported Limine base revision halts the CPU. RFS1 lives on a separate AHCI block device, so a staged system ELF is written there first and then placed at `/boot/kernel.elf` for copying onto the Limine boot medium.
 
 The ISO layout copies the kernel to `/boot/kernel.elf`, installs Limine BIOS and UEFI CD images, and writes a hybrid BIOS/UEFI image.
 

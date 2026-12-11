@@ -6,9 +6,9 @@ LIMINE ?= limine
 LIMINE_DIR ?= /usr/local/share/limine
 
 CFLAGS := -std=gnu11 -ffreestanding -fno-stack-protector -fno-pic -mno-red-zone -mcmodel=kernel -mgeneral-regs-only -Wall -Wextra -Werror
-LDFLAGS := -nostdlib -z max-page-size=0x1000 -T linker.ld
+LDFLAGS := -nostdlib -z max-page-size=0x1000 -T arch/64bit/linker.ld
 
-SRCS := \
+SHARED_SRCS := \
 	arch/x86_64/gdt.c \
 	arch/x86_64/idt.c \
 	arch/x86_64/pic.c \
@@ -48,14 +48,16 @@ SRCS := \
 	mm/vmm.c \
 	mm/heap.c
 
+SRCS := $(SHARED_SRCS) arch/64bit/boot.c
+
 OBJS := $(patsubst %.c,build/%.o,$(SRCS))
 TARGET := build/kernel.elf
 ISO := build/kernel.iso
-VARIANT_8BIT_OBJS := $(patsubst %.c,build/8bit/%.o,$(SRCS)) build/8bit/arch/8bit/boot.o
-VARIANT_16BIT_OBJS := $(patsubst %.c,build/16bit/%.o,$(SRCS)) build/16bit/arch/16bit/boot.o
-VARIANT_32BIT_OBJS := $(patsubst %.c,build/32bit/%.o,$(SRCS)) build/32bit/arch/32bit/boot.o
-VARIANT_64BIT_OBJS := $(patsubst %.c,build/64bit/%.o,$(SRCS)) build/64bit/arch/64bit/boot.o
-VARIANT_32_64_OBJS := $(patsubst %.c,build/32_64/%.o,$(SRCS)) build/32_64/arch/32_64/boot.o
+VARIANT_8BIT_OBJS := $(patsubst %.c,build/8bit/%.o,$(SHARED_SRCS)) build/8bit/arch/8bit/boot.o
+VARIANT_16BIT_OBJS := $(patsubst %.c,build/16bit/%.o,$(SHARED_SRCS)) build/16bit/arch/16bit/boot.o
+VARIANT_32BIT_OBJS := $(patsubst %.c,build/32bit/%.o,$(SHARED_SRCS)) build/32bit/arch/32bit/boot.o
+VARIANT_64BIT_OBJS := $(patsubst %.c,build/64bit/%.o,$(SHARED_SRCS)) build/64bit/arch/64bit/boot.o
+VARIANT_32_64_OBJS := $(patsubst %.c,build/32_64/%.o,$(SHARED_SRCS)) build/32_64/arch/32_64/boot.o
 
 .PHONY: all iso run clean 8bit 16bit 32bit 64bit 32_64 variants
 
@@ -113,9 +115,13 @@ build/8bit/kernel.elf: $(VARIANT_8BIT_OBJS) arch/8bit/linker.ld
 	mkdir -p $(dir $@)
 	$(LD) -nostdlib -z max-page-size=0x1000 -T arch/8bit/linker.ld $(VARIANT_8BIT_OBJS) -o $@
 
-$(TARGET): $(OBJS) linker.ld
+$(TARGET): $(OBJS) linker.ld arch/64bit/linker.ld
 	mkdir -p $(dir $@)
 	$(LD) $(LDFLAGS) $(OBJS) -o $@
+
+build/arch/64bit/boot.o: arch/64bit/boot.c arch/64bit/width.h arch/variant.h
+	mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -DARCH_VARIANT_64BIT -Iarch/64bit -c $< -o $@
 
 build/%.o: %.c
 	mkdir -p $(dir $@)

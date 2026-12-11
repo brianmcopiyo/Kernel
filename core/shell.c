@@ -12,6 +12,7 @@
 #include "memory.h"
 #include "gpu.h"
 #include "../mm/pmm.h"
+#include "../arch/variant.h"
 
 #define SHELL_LINE_MAX 128U
 #define SHELL_CAT_BUF_MAX 4096U
@@ -164,7 +165,9 @@ static const char *const shell_command_names[] = {
     "cpu",
     "smp",
     "mem",
-    "gpu"
+    "gpu",
+    "arch",
+    "width"
 };
 
 #define SHELL_COMMAND_COUNT (sizeof(shell_command_names) / sizeof(shell_command_names[0]))
@@ -318,6 +321,62 @@ static void shell_emit_flag_dec(uint64_t val) {
     shell_set_color_role(COLOR_FLAG);
     shell_emit_put_dec(val);
     shell_set_color_role(COLOR_DATA);
+}
+
+static void shell_emit_put_hex64(uint64_t value) {
+    static const char hex_digits[] = "0123456789abcdef";
+    unsigned int shift = 60U;
+    for (;;) {
+        shell_emit_putc(hex_digits[(value >> shift) & 0xFULL]);
+        if (shift == 0U) {
+            break;
+        }
+        shift -= 4U;
+    }
+}
+
+static void shell_emit_variant_identity(void) {
+    shell_emit_flag_puts("arch: ");
+    shell_set_color_role(COLOR_DATA);
+    shell_emit_puts(variant_name());
+    shell_emit_putc('\n');
+    shell_emit_flag_puts("label: ");
+    shell_emit_puts(variant_label());
+    shell_emit_putc('\n');
+    shell_emit_flag_puts("width: ");
+    shell_emit_put_dec((uint64_t)variant_width_bits());
+    shell_emit_putc('\n');
+    shell_emit_flag_puts("word: ");
+    shell_emit_put_dec((uint64_t)variant_word_bits());
+    shell_emit_putc('\n');
+    shell_emit_flag_puts("address: ");
+    shell_emit_put_dec((uint64_t)variant_addr_bits());
+    shell_emit_putc('\n');
+    shell_emit_flag_puts("base: ");
+    shell_emit_put_hex64(variant_kernel_base());
+    shell_emit_putc('\n');
+    shell_emit_flag_puts("extent: ");
+    shell_emit_put_dec((uint64_t)variant_extent_ok(variant_kernel_base(), 4096ULL));
+    shell_emit_putc('\n');
+}
+
+static int run_arch_command(void) {
+    shell_emit_variant_identity();
+    return 0;
+}
+
+static int run_width_command(void) {
+    shell_emit_flag_puts("width: ");
+    shell_set_color_role(COLOR_DATA);
+    shell_emit_put_dec((uint64_t)variant_width_bits());
+    shell_emit_putc('\n');
+    shell_emit_flag_puts("word: ");
+    shell_emit_put_dec((uint64_t)variant_word_bits());
+    shell_emit_putc('\n');
+    shell_emit_flag_puts("address: ");
+    shell_emit_put_dec((uint64_t)variant_addr_bits());
+    shell_emit_putc('\n');
+    return 0;
 }
 
 static int str_equals(const char *a, const char *b) {
@@ -2715,6 +2774,14 @@ static int dispatch_single_command(const char *cmd) {
         return gpu_execute_command(cmd);
     }
 
+    if (str_equals(cmd, "arch")) {
+        return run_arch_command();
+    }
+
+    if (str_equals(cmd, "width")) {
+        return run_width_command();
+    }
+
     if (store_is_session_active()) {
         char word[24];
         size_t n = 0;
@@ -2745,7 +2812,7 @@ static int dispatch_single_command(const char *cmd) {
     if (str_equals(cmd, "help")) {
         shell_emit_flag_puts("Commands: ");
         shell_set_color_role(COLOR_COMMAND);
-        shell_emit_puts("help, uptime, ticks, meminfo, pci, disks, readtest, ls, find, repeat, history, set, env, alias, unalias, source, stat, cat, write, append, truncate, rm, cp, mv, compress, decompress, mkdir, rmdir, cd, pwd, df, grep, head, tail, wc, sort, uniq, net, store, app, clear, whoami, id, user, su, chmod, chown, cpu, smp, mem, gpu");
+        shell_emit_puts("help, uptime, ticks, meminfo, pci, disks, readtest, ls, find, repeat, history, set, env, alias, unalias, source, stat, cat, write, append, truncate, rm, cp, mv, compress, decompress, mkdir, rmdir, cd, pwd, df, grep, head, tail, wc, sort, uniq, net, store, app, clear, whoami, id, user, su, chmod, chown, cpu, smp, mem, gpu, arch, width");
         shell_set_color_role(COLOR_DATA);
         shell_emit_puts("\n");
         return 0;
@@ -3088,6 +3155,7 @@ void shell_init(void) {
         alias_table[i].name[0] = '\0';
         alias_table[i].expansion[0] = '\0';
     }
+    shell_emit_variant_identity();
     print_prompt();
     if (vfs_is_mounted()) {
         (void)shell_source_script(SHELL_ALIASES_FILE);
