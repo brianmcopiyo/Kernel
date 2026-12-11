@@ -1,1 +1,95 @@
-/build
+# Build output
+/build/
+/out/
+/dist/
+*.o
+*.obj
+*.a
+*.lib
+*.elf
+*.bin
+*.iso
+*.img
+*.hdd
+*.map
+*.lst
+*.d
+*.i
+*.s.bak
+*.gcda
+*.gcno
+*.gcov
+
+# Kernel / boot images and local Limine copies
+*.efi
+*.EFI
+BOOTX64.EFI
+BOOTIA32.EFI
+limine-bios.sys
+limine-bios-cd.bin
+limine-bios-hdd.bin
+limine-uefi-cd.bin
+limine-uefi-hdd.bin
+/limine/
+/toolchain/
+
+# Debug symbols and linker leftovers
+*.pdb
+*.ilk
+*.idb
+*.su
+*.debug
+*.sym
+
+# QEMU / emulator artifacts
+*.qcow2
+*.vmdk
+*.vdi
+*.vhd
+*.vhdx
+qemu.log
+serial.log
+*.log
+ovmf-vars*.fd
+
+# Crash dumps (keep the source tree `core/` directory)
+core.*
+*.core
+vgcore.*
+
+# Editor and IDE state
+.vscode/
+.idea/
+.vs/
+.cache/
+.clangd/
+.ccls-cache/
+compile_commands.json
+*.code-workspace
+*.swp
+*.swo
+*.swn
+*~
+\#*\#
+.\#*
+
+# OS metadata
+.DS_Store
+.AppleDouble
+.LSOverride
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+.directory
+.Trash-*
+
+# Temporary and backup files
+*.bak
+*.tmp
+*.temp
+*.orig
+*.rej
+.env
+.env.*
+!.env.example

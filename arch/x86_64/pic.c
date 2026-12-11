@@ -1,5 +1,6 @@
 #include "pic.h"
 #include "io.h"
+#include "../../mm/vmm.h"
 
 #define PIC1_CMD  0x20U
 #define PIC1_DATA 0x21U
@@ -10,8 +11,47 @@
 #define ICW1_ICW4 0x01U
 #define ICW4_8086 0x01U
 #define PIC_EOI   0x20U
+#define IA32_APIC_BASE_MSR 0x1BU
+#define IA32_APIC_BASE_ENABLE (1ULL << 11)
+#define APIC_TPR 0x80U
+#define APIC_SVR 0xF0U
+#define APIC_LVT_LINT0 0x350U
+#define APIC_LVT_LINT1 0x360U
+#define APIC_SVR_ENABLE (1U << 8)
+#define APIC_LVT_EXTINT 0x700U
+#define APIC_LVT_NMI 0x400U
+
+static uint64_t read_msr(uint32_t msr) {
+    uint32_t lo;
+    uint32_t hi;
+    __asm__ volatile ("rdmsr" : "=a"(lo), "=d"(hi) : "c"(msr));
+    return ((uint64_t)hi << 32) | lo;
+}
+
+static void write_msr(uint32_t msr, uint64_t value) {
+    uint32_t lo = (uint32_t)value;
+    uint32_t hi = (uint32_t)(value >> 32);
+    __asm__ volatile ("wrmsr" : : "c"(msr), "a"(lo), "d"(hi));
+}
+
+static void apic_enable_virtual_wire(void) {
+    uint64_t apic_base = read_msr(IA32_APIC_BASE_MSR);
+    write_msr(IA32_APIC_BASE_MSR, apic_base | IA32_APIC_BASE_ENABLE);
+    uint64_t apic_phys = apic_base & 0xFFFFFFFFFFFFF000ULL;
+    uint64_t apic_virt = apic_phys + vmm_get_hhdm_offset();
+    if (vmm_map_page(vmm_get_kernel_pml4(), apic_virt, apic_phys, PTE_PRESENT | PTE_WRITABLE | PTE_CACHE_DISABLE) != 0) {
+        return;
+    }
+
+    volatile uint32_t *apic = (volatile uint32_t *)(uintptr_t)apic_virt;
+    apic[APIC_TPR / 4U] = 0;
+    apic[APIC_SVR / 4U] = (apic[APIC_SVR / 4U] & 0xFFFFFF00U) | APIC_SVR_ENABLE | 0xFFU;
+    apic[APIC_LVT_LINT0 / 4U] = APIC_LVT_EXTINT;
+    apic[APIC_LVT_LINT1 / 4U] = APIC_LVT_NMI;
+}
 
 void pic_init(void) {
+    apic_enable_virtual_wire();
     uint8_t mask1 = port_inb(PIC1_DATA);
     uint8_t mask2 = port_inb(PIC2_DATA);
     (void)mask1;
