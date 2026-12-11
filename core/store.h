@@ -8,8 +8,10 @@
 #define STORE_CATALOG_MAX 8U
 #define STORE_PAYLOAD_MAX 2048U
 #define STORE_SYSTEM_VERSION 1U
-#define STORE_SYSTEM_STAGE_PATH "/store/staging/system.pkg"
+#define STORE_SYSTEM_STAGE_PATH "/store/staging/kernel.elf"
 #define STORE_SYSTEM_PENDING_PATH "/store/system.next"
+#define STORE_SYSTEM_BOOT_PATH "/boot/kernel.elf"
+#define STORE_SYSTEM_LIMINE_PATH "boot():/boot/kernel.elf"
 
 struct store_catalog_entry {
     char name[STORE_NAME_MAX];
@@ -35,6 +37,7 @@ int store_system_pending(unsigned int *out_version, char *out_path, size_t path_
 unsigned int store_system_version(void);
 int store_install(const char *name, unsigned int *out_version, int *out_signed);
 int store_update(const char *name, unsigned int *out_version, int *out_changed);
+int store_apply(unsigned int *out_version);
 int store_remove(const char *name);
 int store_set_unsigned_allowed(int allowed);
 int store_unsigned_allowed(void);

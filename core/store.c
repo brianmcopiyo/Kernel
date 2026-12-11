@@ -1056,13 +1056,61 @@ static int write_installed(const char *name, const struct package_image *image, 
     return save_registry();
 }
 
+static int payload_is_elf(const char *payload, size_t len) {
+    if (payload == 0 || len < 20U) {
+        return 0;
+    }
+    const unsigned char *bytes = (const unsigned char *)payload;
+    if (bytes[0] != 0x7FU || bytes[1] != (unsigned char)'E' || bytes[2] != (unsigned char)'L' ||
+        bytes[3] != (unsigned char)'F') {
+        return 0;
+    }
+    if (bytes[4] != 2U || bytes[5] != 1U) {
+        return 0;
+    }
+    if (bytes[18] != 62U || bytes[19] != 0U) {
+        return 0;
+    }
+    return 1;
+}
+
+static int place_boot_image(void) {
+    char buf[STORE_PAYLOAD_MAX];
+    size_t len = 0;
+    if (vfs_read_file(STORE_SYSTEM_STAGE_PATH, buf, sizeof(buf), &len) != 0) {
+        set_error("No staged system update.");
+        return -1;
+    }
+    if (!payload_is_elf(buf, len)) {
+        set_error("System update payload is not an ELF image.");
+        return -1;
+    }
+    if (ensure_parents(STORE_SYSTEM_BOOT_PATH) != 0) {
+        set_error("Boot path prepare failed.");
+        return -1;
+    }
+    if (vfs_write_file(STORE_SYSTEM_BOOT_PATH, buf, len) != 0) {
+        set_error("Boot image write failed.");
+        return -1;
+    }
+    return 0;
+}
+
 static int stage_system(const struct package_image *image) {
+    if (!payload_is_elf(image->payload, image->payload_len)) {
+        set_error("System update payload is not an ELF image.");
+        return -1;
+    }
     if (ensure_parents(STORE_SYSTEM_STAGE_PATH) != 0) {
         set_error("System staging path failed.");
         return -1;
     }
     if (vfs_write_file(STORE_SYSTEM_STAGE_PATH, image->payload, image->payload_len) != 0) {
         set_error("System staging write failed.");
+        return -1;
+    }
+    if (place_boot_image() != 0) {
+        (void)vfs_delete_file(STORE_SYSTEM_STAGE_PATH);
         return -1;
     }
     char pending[96];
@@ -1072,10 +1120,35 @@ static int stage_system(const struct package_image *image) {
     append_text(pending, sizeof(pending), &pos, "\n");
     append_text(pending, sizeof(pending), &pos, STORE_SYSTEM_STAGE_PATH);
     append_text(pending, sizeof(pending), &pos, "\n");
+    append_text(pending, sizeof(pending), &pos, STORE_SYSTEM_BOOT_PATH);
+    append_text(pending, sizeof(pending), &pos, "\n");
+    append_text(pending, sizeof(pending), &pos, STORE_SYSTEM_LIMINE_PATH);
+    append_text(pending, sizeof(pending), &pos, "\n");
     if (vfs_write_file(STORE_SYSTEM_PENDING_PATH, pending, pos) != 0) {
         (void)vfs_delete_file(STORE_SYSTEM_STAGE_PATH);
+        (void)vfs_delete_file(STORE_SYSTEM_BOOT_PATH);
         set_error("System pending state write failed.");
         return -1;
+    }
+    return 0;
+}
+
+int store_apply(unsigned int *out_version) {
+    last_error[0] = '\0';
+    if (!vfs_is_mounted()) {
+        set_error("Filesystem not mounted.");
+        return -1;
+    }
+    unsigned int version = 0;
+    if (!store_system_pending(&version, 0, 0)) {
+        set_error("No staged system update.");
+        return -1;
+    }
+    if (place_boot_image() != 0) {
+        return -1;
+    }
+    if (out_version != 0) {
+        *out_version = version;
     }
     return 0;
 }
