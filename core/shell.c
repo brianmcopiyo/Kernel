@@ -367,6 +367,42 @@ static void run_rm(const char *arg) {
     console_puts("\n");
 }
 
+static void run_mv(const char *arg) {
+    arg = skip_spaces(arg);
+    if (*arg == '\0') {
+        console_puts("Usage: mv <old> <new>\n");
+        return;
+    }
+    if (!vfs_is_mounted()) {
+        console_puts("Filesystem not mounted.\n");
+        return;
+    }
+
+    char old_path[VFS_PATH_MAX];
+    char new_path[VFS_PATH_MAX];
+    copy_path_token(arg, old_path, VFS_PATH_MAX, &arg);
+    arg = skip_spaces(arg);
+    copy_path_token(arg, new_path, VFS_PATH_MAX, &arg);
+
+    if (old_path[0] == '\0' || new_path[0] == '\0') {
+        console_puts("Usage: mv <old> <new>\n");
+        return;
+    }
+
+    if (vfs_rename_file(old_path, new_path) != 0) {
+        console_puts("Move failed: ");
+        console_puts(old_path);
+        console_puts("\n");
+        return;
+    }
+
+    console_puts("Moved ");
+    console_puts(old_path);
+    console_puts(" to ");
+    console_puts(new_path);
+    console_puts("\n");
+}
+
 static void run_mkdir(const char *arg) {
     arg = skip_spaces(arg);
     if (*arg == '\0') {
@@ -448,7 +484,7 @@ static void execute_command(const char *cmd) {
     }
 
     if (str_equals(cmd, "help")) {
-        console_puts("Commands: help, uptime, ticks, meminfo, pci, disks, readtest, ls, stat, cat, write, append, truncate, rm, mkdir, rmdir, cd, pwd, clear\n");
+        console_puts("Commands: help, uptime, ticks, meminfo, pci, disks, readtest, ls, stat, cat, write, append, truncate, rm, mv, mkdir, rmdir, cd, pwd, clear\n");
     } else if (str_equals(cmd, "uptime")) {
         uint64_t ticks = pit_get_ticks();
         uint32_t freq = pit_get_frequency();
@@ -483,6 +519,8 @@ static void execute_command(const char *cmd) {
         run_append(cmd + 6);
     } else if (str_starts_with(cmd, "truncate")) {
         run_truncate(cmd + 8);
+    } else if (str_equals(cmd, "mv") || str_starts_with(cmd, "mv ")) {
+        run_mv(cmd + 2);
     } else if (str_starts_with(cmd, "mkdir")) {
         run_mkdir(cmd + 5);
     } else if (str_starts_with(cmd, "rmdir")) {
