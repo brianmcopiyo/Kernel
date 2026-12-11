@@ -89,6 +89,10 @@ static char capture_buffer[SHELL_CAT_BUF_MAX];
 static size_t capture_length = 0;
 static int capture_active = 0;
 
+static char pipe_input_buffer[SHELL_CAT_BUF_MAX];
+static size_t pipe_input_length = 0;
+static int pipe_input_active = 0;
+
 static const char *const shell_command_names[] = {
     "help",
     "uptime",
@@ -255,6 +259,107 @@ static int parse_size_dec(const char *s, size_t *out_val) {
     }
     *out_val = val;
     return 0;
+}
+
+static int wildcard_match(const char *pattern, const char *str) {
+    const char *p = pattern;
+    const char *s = str;
+    const char *star_p = 0;
+    const char *star_s = 0;
+
+    while (*s != '\0') {
+        if (*p == '?') {
+            p++;
+            s++;
+        } else if (*p == '*') {
+            star_p = p++;
+            star_s = s;
+        } else if (*p == *s) {
+            p++;
+            s++;
+        } else if (star_p != 0) {
+            p = star_p + 1;
+            s = ++star_s;
+        } else {
+            return 0;
+        }
+    }
+
+    while (*p == '*') {
+        p++;
+    }
+    return *p == '\0';
+}
+
+static int has_wildcard(const char *s) {
+    while (*s != '\0') {
+        if (*s == '*' || *s == '?') {
+            return 1;
+        }
+        s++;
+    }
+    return 0;
+}
+
+static void expand_globs_in_line(const char *src, char *dst, size_t dst_cap) {
+    if (dst_cap == 0) {
+        return;
+    }
+    if (!vfs_is_mounted() || !has_wildcard(src)) {
+        copy_str(dst, src, dst_cap);
+        return;
+    }
+
+    size_t out_pos = 0;
+    size_t i = 0;
+    while (src[i] != '\0' && out_pos + 1U < dst_cap) {
+        if (src[i] == ' ') {
+            dst[out_pos++] = src[i++];
+            continue;
+        }
+
+        char tok[SHELL_LINE_MAX];
+        size_t tlen = 0;
+        while (src[i] != '\0' && src[i] != ' ') {
+            if (tlen + 1U < sizeof(tok)) {
+                tok[tlen++] = src[i];
+            }
+            i++;
+        }
+        tok[tlen] = '\0';
+
+        if (!has_wildcard(tok)) {
+            for (size_t k = 0; tok[k] != '\0' && out_pos + 1U < dst_cap; k++) {
+                dst[out_pos++] = tok[k];
+            }
+            continue;
+        }
+
+        size_t entry_total = vfs_entry_count();
+        size_t expanded_matches = 0;
+        for (size_t e = 0; e < entry_total; e++) {
+            struct vfs_file_info info;
+            if (vfs_get_entry(e, &info) != 0) {
+                continue;
+            }
+            if (wildcard_match(tok, info.name)) {
+                if (expanded_matches > 0 && out_pos + 1U < dst_cap) {
+                    dst[out_pos++] = ' ';
+                }
+                for (size_t k = 0; info.name[k] != '\0' && out_pos + 1U < dst_cap; k++) {
+                    dst[out_pos++] = info.name[k];
+                }
+                expanded_matches++;
+            }
+        }
+
+        if (expanded_matches == 0) {
+            for (size_t k = 0; tok[k] != '\0' && out_pos + 1U < dst_cap; k++) {
+                dst[out_pos++] = tok[k];
+            }
+        }
+    }
+    dst[out_pos] = '\0';
 }
 
 static int is_var_char(char c) {
@@ -590,7 +695,9 @@ static void load_history_into_line(int idx) {
 static void handle_tab_completion(void) {
     unsigned int seg_start = 0;
     for (unsigned int i = 0; i < cursor_pos; i++) {
-        if (line_buffer[i] == ';' || (line_buffer[i] == '&' && i + 1U < cursor_pos && line_buffer[i + 1U] == '&')) {
+        if (line_buffer[i] == ';' ||
+            line_buffer[i] == '|' ||
+            (line_buffer[i] == '&' && i + 1U < cursor_pos && line_buffer[i + 1U] == '&')) {
             seg_start = i + ((line_buffer[i] == '&') ? 2U : 1U);
         }
     }
@@ -1256,6 +1363,13 @@ static int run_cat(const char *arg) {
     char target[VFS_PATH_MAX];
     (void)next_token(arg, target, sizeof(target));
     if (target[0] == '\0') {
+        if (pipe_input_active) {
+            shell_emit_puts(pipe_input_buffer);
+            if (pipe_input_length == 0 || pipe_input_buffer[pipe_input_length - 1U] != '\n') {
+                shell_emit_puts("\n");
+            }
+            return 0;
+        }
         shell_emit_puts("Usage: cat <filename>\n");
         return -1;
     }
@@ -1293,8 +1407,13 @@ static int run_write(const char *arg) {
         return -1;
     }
 
+    const char *payload = rest;
     size_t content_len = str_len(rest);
-    if (vfs_write_file(filename, rest, content_len) != 0) {
+    if (content_len == 0 && pipe_input_active) {
+        payload = pipe_input_buffer;
+        content_len = pipe_input_length;
+    }
+    if (vfs_write_file(filename, payload, content_len) != 0) {
         shell_emit_puts("Write failed: ");
         shell_emit_puts(filename);
         shell_emit_puts("\n");
@@ -1321,8 +1440,13 @@ static int run_append(const char *arg) {
         return -1;
     }
 
+    const char *payload = rest;
     size_t content_len = str_len(rest);
-    if (vfs_append_file(filename, rest, content_len) != 0) {
+    if (content_len == 0 && pipe_input_active) {
+        payload = pipe_input_buffer;
+        content_len = pipe_input_length;
+    }
+    if (vfs_append_file(filename, payload, content_len) != 0) {
         shell_emit_puts("Append failed: ");
         shell_emit_puts(filename);
         shell_emit_puts("\n");
@@ -1710,8 +1834,7 @@ static int execute_single_command(const char *cmd) {
     }
 
     size_t clen = str_len(cmd);
-    if (!(str_equals(cmd, "source") || str_starts_with(cmd, "source ")) &&
-        clen > 3U && cmd[clen - 3U] == '.' && cmd[clen - 2U] == 's' && cmd[clen - 1U] == 'h') {
+    if (clen > 3U && cmd[clen - 3U] == '.' && cmd[clen - 2U] == 's' && cmd[clen - 1U] == 'h') {
         return shell_source_script(cmd);
     }
 
@@ -1780,8 +1903,8 @@ static int execute_single_command(const char *cmd) {
     if (str_starts_with(cmd, "stat ")) {
         return run_stat(cmd + 5);
     }
-    if (str_starts_with(cmd, "cat ")) {
-        return run_cat(cmd + 4);
+    if (str_equals(cmd, "cat") || str_starts_with(cmd, "cat ")) {
+        return run_cat((str_equals(cmd, "cat")) ? "" : (cmd + 4));
     }
     if (str_starts_with(cmd, "write ")) {
         return run_write(cmd + 6);
@@ -1858,6 +1981,84 @@ static int flush_redirected_output(enum redirect_mode mode, const char *target_f
     return 0;
 }
 
+static int execute_pipeline_stage(const char *stage_expr) {
+    char segs[4][SHELL_STAGE_MAX];
+    size_t seg_count = 0;
+    const char *p = stage_expr;
+
+    while (*p != '\0' && seg_count < 4U) {
+        while (*p == ' ') {
+            p++;
+        }
+        size_t slen = 0;
+        while (*p != '\0' && *p != '|') {
+            if (slen + 1U < SHELL_STAGE_MAX) {
+                segs[seg_count][slen++] = *p;
+            }
+            p++;
+        }
+        while (slen > 0 && segs[seg_count][slen - 1U] == ' ') {
+            slen--;
+        }
+        segs[seg_count][slen] = '\0';
+        seg_count++;
+        if (*p == '|') {
+            p++;
+        }
+    }
+
+    int last_status = 0;
+    pipe_input_active = 0;
+    pipe_input_length = 0;
+    pipe_input_buffer[0] = '\0';
+
+    for (size_t s = 0; s < seg_count; s++) {
+        char pure_cmd[SHELL_STAGE_MAX];
+        char redir_file[VFS_PATH_MAX];
+        enum redirect_mode rmode = REDIRECT_NONE;
+        split_redirection(segs[s], pure_cmd, sizeof(pure_cmd), &rmode, redir_file, sizeof(redir_file));
+
+        int has_next_pipe = ((s + 1U) < seg_count) ? 1 : 0;
+        if (has_next_pipe || rmode != REDIRECT_NONE) {
+            capture_buffer[0] = '\0';
+            capture_length = 0;
+            capture_active = 1;
+            int cmd_status = execute_single_command(pure_cmd);
+            capture_active = 0;
+
+            if (cmd_status != 0) {
+                last_status = cmd_status;
+                break;
+            }
+            if (rmode != REDIRECT_NONE) {
+                last_status = flush_redirected_output(rmode, redir_file);
+                if (last_status != 0) {
+                    break;
+                }
+            }
+            if (has_next_pipe) {
+                copy_str(pipe_input_buffer, capture_buffer, sizeof(pipe_input_buffer));
+                pipe_input_length = str_len(pipe_input_buffer);
+                pipe_input_active = 1;
+            } else {
+                pipe_input_active = 0;
+                pipe_input_length = 0;
+                pipe_input_buffer[0] = '\0';
+            }
+        } else {
+            last_status = execute_single_command(pure_cmd);
+            pipe_input_active = 0;
+            pipe_input_length = 0;
+            pipe_input_buffer[0] = '\0';
+        }
+    }
+
+    pipe_input_active = 0;
+    pipe_input_length = 0;
+    pipe_input_buffer[0] = '\0';
+    return last_status;
+}
+
 int shell_execute_line(const char *line) {
     if (line == 0 || *line == '\0') {
         return 0;
@@ -1865,11 +2066,14 @@ int shell_execute_line(const char *line) {
 
     char expanded[SHELL_LINE_MAX];
     expand_vars(line, expanded, sizeof(expanded));
-    record_history(expanded);
+
+    char globbed[SHELL_LINE_MAX];
+    expand_globs_in_line(expanded, globbed, sizeof(globbed));
+    record_history(globbed);
 
     char stage[SHELL_STAGE_MAX];
     enum chain_op op = CHAIN_END;
-    const char *cursor = expanded;
+    const char *cursor = globbed;
     int last_status = 0;
     int skip_next_if_and = 0;
 
@@ -1883,25 +2087,7 @@ int shell_execute_line(const char *line) {
         }
 
         if (!skip_next_if_and) {
-            char pure_cmd[SHELL_STAGE_MAX];
-            char redir_file[VFS_PATH_MAX];
-            enum redirect_mode rmode = REDIRECT_NONE;
-            split_redirection(stage, pure_cmd, sizeof(pure_cmd), &rmode, redir_file, sizeof(redir_file));
-
-            if (rmode != REDIRECT_NONE) {
-                capture_buffer[0] = '\0';
-                capture_length = 0;
-                capture_active = 1;
-                int cmd_status = execute_single_command(pure_cmd);
-                capture_active = 0;
-                if (cmd_status == 0) {
-                    last_status = flush_redirected_output(rmode, redir_file);
-                } else {
-                    last_status = cmd_status;
-                }
-            } else {
-                last_status = execute_single_command(pure_cmd);
-            }
+            last_status = execute_pipeline_stage(stage);
         } else {
             skip_next_if_and = 0;
         }
@@ -1927,6 +2113,9 @@ void shell_init(void) {
     capture_active = 0;
     capture_length = 0;
     capture_buffer[0] = '\0';
+    pipe_input_active = 0;
+    pipe_input_length = 0;
+    pipe_input_buffer[0] = '\0';
     for (size_t i = 0; i < SHELL_ENV_MAX; i++) {
         env_table[i].active = 0;
         env_table[i].name[0] = '\0';
