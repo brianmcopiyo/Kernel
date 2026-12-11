@@ -8,7 +8,7 @@
 #include "../mm/pmm.h"
 
 #define SHELL_LINE_MAX 128U
-#define SHELL_CAT_BUF_MAX 1024U
+#define SHELL_CAT_BUF_MAX 4096U
 
 static char line_buffer[SHELL_LINE_MAX];
 static unsigned int line_length = 0;
@@ -252,6 +252,48 @@ static void run_write(const char *arg) {
     console_puts("\n");
 }
 
+static void run_append(const char *arg) {
+    while (*arg == ' ') {
+        arg++;
+    }
+    if (*arg == '\0') {
+        console_puts("Usage: append <filename> <text>\n");
+        return;
+    }
+    if (!vfs_is_mounted()) {
+        console_puts("Filesystem not mounted.\n");
+        return;
+    }
+
+    char filename[VFS_NAME_MAX];
+    size_t fn_len = 0;
+    while (*arg != '\0' && *arg != ' ') {
+        if (fn_len + 1U < VFS_NAME_MAX) {
+            filename[fn_len++] = *arg;
+        }
+        arg++;
+    }
+    filename[fn_len] = '\0';
+
+    while (*arg == ' ') {
+        arg++;
+    }
+
+    size_t content_len = str_len(arg);
+    if (vfs_append_file(filename, arg, content_len) != 0) {
+        console_puts("Append failed: ");
+        console_puts(filename);
+        console_puts("\n");
+        return;
+    }
+
+    console_puts("Appended ");
+    console_put_dec(content_len);
+    console_puts("B to ");
+    console_puts(filename);
+    console_puts("\n");
+}
+
 static void run_rm(const char *arg) {
     while (*arg == ' ') {
         arg++;
@@ -283,7 +325,7 @@ static void execute_command(const char *cmd) {
     }
 
     if (str_equals(cmd, "help")) {
-        console_puts("Commands: help, uptime, ticks, meminfo, pci, disks, readtest, ls, stat, cat, write, rm, clear\n");
+        console_puts("Commands: help, uptime, ticks, meminfo, pci, disks, readtest, ls, stat, cat, write, append, rm, clear\n");
     } else if (str_equals(cmd, "uptime")) {
         uint64_t ticks = pit_get_ticks();
         uint32_t freq = pit_get_frequency();
@@ -314,6 +356,8 @@ static void execute_command(const char *cmd) {
         run_cat(cmd + 3);
     } else if (str_starts_with(cmd, "write")) {
         run_write(cmd + 5);
+    } else if (str_starts_with(cmd, "append")) {
+        run_append(cmd + 6);
     } else if (str_starts_with(cmd, "rm")) {
         run_rm(cmd + 2);
     } else if (str_equals(cmd, "clear")) {
