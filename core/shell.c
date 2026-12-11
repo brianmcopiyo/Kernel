@@ -19,13 +19,17 @@
 #define SHELL_ALIAS_VAL_MAX 80U
 #define SHELL_SCRIPT_DEPTH_MAX 4U
 #define SHELL_ALIASES_FILE "/aliases.cfg"
-#define SHELL_EXPAND_MAX 512U
-#define SHELL_ALIAS_DEPTH_MAX 8U
 
 enum chain_op {
     CHAIN_END = 0,
     CHAIN_SEQ = 1,
     CHAIN_AND = 2
+};
+
+enum redirect_mode {
+    REDIRECT_NONE = 0,
+    REDIRECT_WRITE = 1,
+    REDIRECT_APPEND = 2
 };
 
 enum entry_filter_mode {
@@ -80,7 +84,104 @@ static int history_nav_index = -1;
 static struct shell_env_entry env_table[SHELL_ENV_MAX];
 static struct shell_alias_entry alias_table[SHELL_ALIAS_MAX];
 static unsigned int script_depth = 0;
-static unsigned int alias_depth = 0;
+
+static char capture_buffer[SHELL_CAT_BUF_MAX];
+static size_t capture_length = 0;
+static int capture_active = 0;
+
+static const char *const shell_command_names[] = {
+    "help",
+    "uptime",
+    "ticks",
+    "meminfo",
+    "pci",
+    "disks",
+    "readtest",
+    "ls",
+    "find",
+    "repeat",
+    "history",
+    "set",
+    "env",
+    "alias",
+    "unalias",
+    "source",
+    "stat",
+    "cat",
+    "write",
+    "append",
+    "truncate",
+    "rm",
+    "cp",
+    "mv",
+    "compress",
+    "decompress",
+    "mkdir",
+    "rmdir",
+    "cd",
+    "pwd",
+    "df",
+    "clear"
+};
+
+#define SHELL_COMMAND_COUNT (sizeof(shell_command_names) / sizeof(shell_command_names[0]))
+
+static void shell_emit_putc(char c) {
+    if (capture_active) {
+        if (capture_length + 1U < sizeof(capture_buffer)) {
+            capture_buffer[capture_length++] = c;
+            capture_buffer[capture_length] = '\0';
+        }
+        return;
+    }
+    console_putc(c);
+}
+
+static void shell_emit_puts(const char *s) {
+    if (s == 0) {
+        return;
+    }
+    if (capture_active) {
+        while (*s != '\0' && capture_length + 1U < sizeof(capture_buffer)) {
+            capture_buffer[capture_length++] = *s++;
+        }
+        capture_buffer[capture_length] = '\0';
+        return;
+    }
+    console_puts(s);
+}
+
+static void shell_emit_put_dec(uint64_t val) {
+    if (!capture_active) {
+        console_put_dec(val);
+        return;
+    }
+    char tmp[32];
+    size_t pos = 0;
+    if (val == 0) {
+        shell_emit_putc('0');
+        return;
+    }
+    while (val > 0 && pos < sizeof(tmp)) {
+        tmp[pos++] = (char)('0' + (val % 10U));
+        val /= 10U;
+    }
+    while (pos > 0) {
+        shell_emit_putc(tmp[--pos]);
+    }
+}
+
+static void shell_emit_put_hex16(uint16_t val) {
+    if (!capture_active) {
+        console_put_hex16(val);
+        return;
+    }
+    static const char hex_chars[] = "0123456789ABCDEF";
+    shell_emit_putc(hex_chars[(val >> 12) & 0x0FU]);
+    shell_emit_putc(hex_chars[(val >> 8) & 0x0FU]);
+    shell_emit_putc(hex_chars[(val >> 4) & 0x0FU]);
+    shell_emit_putc(hex_chars[val & 0x0FU]);
+}
 
 static int str_equals(const char *a, const char *b) {
     while (*a != '\0' && *b != '\0') {
@@ -404,6 +505,46 @@ static const char *next_chain_stage(const char *cursor, char *out_stage, size_t 
     return cursor;
 }
 
+static void split_redirection(const char *stage, char *out_cmd, size_t cmd_cap, enum redirect_mode *out_mode, char *out_file, size_t file_cap) {
+    *out_mode = REDIRECT_NONE;
+    out_file[0] = '\0';
+    size_t len = str_len(stage);
+    size_t redir_pos = len;
+    enum redirect_mode mode = REDIRECT_NONE;
+
+    for (size_t i = 0; i < len; i++) {
+        if (stage[i] == '>') {
+            if (i + 1U < len && stage[i + 1U] == '>') {
+                mode = REDIRECT_APPEND;
+            } else {
+                mode = REDIRECT_WRITE;
+            }
+            redir_pos = i;
+            break;
+        }
+    }
+
+    size_t cend = redir_pos;
+    while (cend > 0 && stage[cend - 1U] == ' ') {
+        cend--;
+    }
+    size_t ccopy = (cend + 1U < cmd_cap) ? cend : (cmd_cap - 1U);
+    for (size_t i = 0; i < ccopy; i++) {
+        out_cmd[i] = stage[i];
+    }
+    out_cmd[ccopy] = '\0';
+
+    if (mode == REDIRECT_NONE) {
+        return;
+    }
+
+    const char *fp = stage + redir_pos + ((mode == REDIRECT_APPEND) ? 2U : 1U);
+    (void)next_token(fp, out_file, file_cap);
+    if (out_file[0] != '\0') {
+        *out_mode = mode;
+    }
+}
+
 static void print_prompt(void) {
     console_puts("> ");
 }
@@ -446,36 +587,138 @@ static void load_history_into_line(int idx) {
     redraw_input_line(prev_len, prev_cursor);
 }
 
+static void handle_tab_completion(void) {
+    unsigned int seg_start = 0;
+    for (unsigned int i = 0; i < cursor_pos; i++) {
+        if (line_buffer[i] == ';' || (line_buffer[i] == '&' && i + 1U < cursor_pos && line_buffer[i + 1U] == '&')) {
+            seg_start = i + ((line_buffer[i] == '&') ? 2U : 1U);
+        }
+    }
+    while (seg_start < cursor_pos && line_buffer[seg_start] == ' ') {
+        seg_start++;
+    }
+
+    unsigned int tok_start = seg_start;
+    for (unsigned int i = seg_start; i < cursor_pos; i++) {
+        if (line_buffer[i] == ' ' || line_buffer[i] == '>') {
+            tok_start = i + 1U;
+        }
+    }
+
+    int completing_command = 1;
+    for (unsigned int i = seg_start; i < tok_start; i++) {
+        if (line_buffer[i] == ' ') {
+            completing_command = 0;
+            break;
+        }
+    }
+
+    char prefix[SHELL_LINE_MAX];
+    unsigned int plen = cursor_pos - tok_start;
+    if (plen >= sizeof(prefix)) {
+        plen = (unsigned int)(sizeof(prefix) - 1U);
+    }
+    for (unsigned int i = 0; i < plen; i++) {
+        prefix[i] = line_buffer[tok_start + i];
+    }
+    prefix[plen] = '\0';
+
+    const char *match = 0;
+    size_t match_count = 0;
+    int match_is_dir = 0;
+
+    if (completing_command) {
+        for (size_t i = 0; i < SHELL_COMMAND_COUNT; i++) {
+            if (str_starts_with(shell_command_names[i], prefix)) {
+                match = shell_command_names[i];
+                match_count++;
+            }
+        }
+        for (size_t i = 0; i < SHELL_ALIAS_MAX; i++) {
+            if (alias_table[i].active && str_starts_with(alias_table[i].name, prefix)) {
+                match = alias_table[i].name;
+                match_count++;
+            }
+        }
+    } else if (vfs_is_mounted()) {
+        static char candidate_names[VFS_MAX_ENTRIES][VFS_NAME_MAX];
+        size_t count = vfs_entry_count();
+        for (size_t i = 0; i < count && i < VFS_MAX_ENTRIES; i++) {
+            struct vfs_file_info info;
+            if (vfs_get_entry(i, &info) != 0) {
+                continue;
+            }
+            if (str_starts_with(info.name, prefix)) {
+                copy_str(candidate_names[match_count], info.name, sizeof(candidate_names[match_count]));
+                match = candidate_names[match_count];
+                match_is_dir = (info.type == VFS_TYPE_DIR) ? 1 : 0;
+                match_count++;
+            }
+        }
+    }
+
+    if (match_count == 1U && match != 0) {
+        size_t mlen = str_len(match);
+        unsigned int prev_len = line_length;
+        unsigned int prev_cursor = cursor_pos;
+
+        char suffix_tail[SHELL_LINE_MAX];
+        unsigned int tail_len = line_length - cursor_pos;
+        for (unsigned int i = 0; i < tail_len; i++) {
+            suffix_tail[i] = line_buffer[cursor_pos + i];
+        }
+
+        unsigned int pos = tok_start;
+        for (size_t i = 0; i < mlen && pos + 1U < SHELL_LINE_MAX; i++) {
+            line_buffer[pos++] = match[i];
+        }
+        if (completing_command && pos + 1U < SHELL_LINE_MAX) {
+            line_buffer[pos++] = ' ';
+        } else if (!completing_command && match_is_dir && pos + 1U < SHELL_LINE_MAX) {
+            line_buffer[pos++] = '/';
+        }
+
+        unsigned int new_cursor = pos;
+        for (unsigned int i = 0; i < tail_len && pos + 1U < SHELL_LINE_MAX; i++) {
+            line_buffer[pos++] = suffix_tail[i];
+        }
+        line_buffer[pos] = '\0';
+        line_length = pos;
+        cursor_pos = new_cursor;
+        redraw_input_line(prev_len, prev_cursor);
+    }
+}
+
 static void print_hex_byte(uint8_t byte) {
     static const char hex_chars[] = "0123456789ABCDEF";
-    console_putc(hex_chars[(byte >> 4) & 0x0FU]);
-    console_putc(hex_chars[byte & 0x0FU]);
+    shell_emit_putc(hex_chars[(byte >> 4) & 0x0FU]);
+    shell_emit_putc(hex_chars[byte & 0x0FU]);
 }
 
 static int print_pci_devices(void) {
     size_t count = pci_get_device_count();
-    console_puts("PCI devices: ");
-    console_put_dec(count);
-    console_puts("\n");
+    shell_emit_puts("PCI devices: ");
+    shell_emit_put_dec(count);
+    shell_emit_puts("\n");
     for (size_t i = 0; i < count; i++) {
         const struct pci_device *dev = pci_get_device(i);
         if (dev == 0) {
             continue;
         }
-        console_put_dec(dev->bus);
-        console_puts(":");
-        console_put_dec(dev->slot);
-        console_puts(".");
-        console_put_dec(dev->func);
-        console_puts(" ");
-        console_put_hex16(dev->vendor_id);
-        console_puts(":");
-        console_put_hex16(dev->device_id);
-        console_puts(" class=");
-        console_put_dec(dev->class_code);
-        console_puts("/");
-        console_put_dec(dev->subclass_code);
-        console_puts("\n");
+        shell_emit_put_dec(dev->bus);
+        shell_emit_puts(":");
+        shell_emit_put_dec(dev->slot);
+        shell_emit_puts(".");
+        shell_emit_put_dec(dev->func);
+        shell_emit_puts(" ");
+        shell_emit_put_hex16(dev->vendor_id);
+        shell_emit_puts(":");
+        shell_emit_put_hex16(dev->device_id);
+        shell_emit_puts(" class=");
+        shell_emit_put_dec(dev->class_code);
+        shell_emit_puts("/");
+        shell_emit_put_dec(dev->subclass_code);
+        shell_emit_puts("\n");
     }
     return 0;
 }
@@ -483,29 +726,29 @@ static int print_pci_devices(void) {
 static int print_disks(void) {
     size_t ahci_ports = ahci_get_port_count();
     size_t block_count = block_get_count();
-    console_puts("AHCI active ports: ");
-    console_put_dec(ahci_ports);
-    console_puts(" Block devices: ");
-    console_put_dec(block_count);
-    console_puts("\n");
+    shell_emit_puts("AHCI active ports: ");
+    shell_emit_put_dec(ahci_ports);
+    shell_emit_puts(" Block devices: ");
+    shell_emit_put_dec(block_count);
+    shell_emit_puts("\n");
 
     for (size_t i = 0; i < block_count; i++) {
         const struct block_device *dev = block_get_device(i);
         if (dev == 0) {
             continue;
         }
-        console_puts("  ");
-        console_puts(dev->name);
-        console_puts(" sector_size=");
-        console_put_dec(dev->sector_size);
-        console_puts("\n");
+        shell_emit_puts("  ");
+        shell_emit_puts(dev->name);
+        shell_emit_puts(" sector_size=");
+        shell_emit_put_dec(dev->sector_size);
+        shell_emit_puts("\n");
     }
     return 0;
 }
 
 static int run_readtest(void) {
     if (block_get_count() == 0) {
-        console_puts("No block device available.\n");
+        shell_emit_puts("No block device available.\n");
         return -1;
     }
 
@@ -515,18 +758,18 @@ static int run_readtest(void) {
     }
 
     if (block_read_sectors(0, 0, 1, sector) != 0) {
-        console_puts("Sector 0 read failed.\n");
+        shell_emit_puts("Sector 0 read failed.\n");
         return -1;
     }
 
     const struct block_device *dev = block_get_device(0);
-    console_puts(dev->name);
-    console_puts(" sector 0:");
+    shell_emit_puts(dev->name);
+    shell_emit_puts(" sector 0:");
     for (size_t i = 0; i < 16U; i++) {
-        console_putc(' ');
+        shell_emit_putc(' ');
         print_hex_byte(sector[i]);
     }
-    console_puts("\n");
+    shell_emit_puts("\n");
     return 0;
 }
 
@@ -602,13 +845,13 @@ static int parse_list_options(const char *arg, struct list_options *opts) {
 
 static int run_ls(const char *arg) {
     if (!vfs_is_mounted()) {
-        console_puts("Filesystem not mounted.\n");
+        shell_emit_puts("Filesystem not mounted.\n");
         return -1;
     }
 
     struct list_options opts;
     if (parse_list_options(arg, &opts) != 0) {
-        console_puts("Usage: ls [--type=file|dir|all] [--sort=name|size] [--prefix=<str>]\n");
+        shell_emit_puts("Usage: ls [--type=file|dir|all] [--sort=name|size] [--prefix=<str>]\n");
         return -1;
     }
 
@@ -642,25 +885,25 @@ static int run_ls(const char *arg) {
         }
     }
 
-    console_puts("Entries: ");
-    console_put_dec(kept);
-    console_puts("\n");
+    shell_emit_puts("Entries: ");
+    shell_emit_put_dec(kept);
+    shell_emit_puts("\n");
 
     for (size_t i = 0; i < kept; i++) {
         if (items[i].type == VFS_TYPE_DIR) {
-            console_puts("  ");
-            console_puts(items[i].name);
-            console_puts("/\n");
+            shell_emit_puts("  ");
+            shell_emit_puts(items[i].name);
+            shell_emit_puts("/\n");
         } else {
-            console_puts("  ");
-            console_puts(items[i].name);
-            console_puts(" ");
-            console_put_dec(items[i].size);
-            console_puts("B");
+            shell_emit_puts("  ");
+            shell_emit_puts(items[i].name);
+            shell_emit_puts(" ");
+            shell_emit_put_dec(items[i].size);
+            shell_emit_puts("B");
             if ((items[i].flags & VFS_FLAG_COMPRESSED) != 0) {
-                console_puts(" [RLE]");
+                shell_emit_puts(" [RLE]");
             }
-            console_puts("\n");
+            shell_emit_puts("\n");
         }
     }
     return 0;
@@ -668,7 +911,7 @@ static int run_ls(const char *arg) {
 
 static int run_find(const char *arg) {
     if (!vfs_is_mounted()) {
-        console_puts("Filesystem not mounted.\n");
+        shell_emit_puts("Filesystem not mounted.\n");
         return -1;
     }
 
@@ -692,13 +935,13 @@ static int run_find(const char *arg) {
             } else if (str_equals(val, "all")) {
                 opts.filter = FILTER_ALL;
             } else {
-                console_puts("Usage: find [--name=<str>] [--type=file|dir|all]\n");
+                shell_emit_puts("Usage: find [--name=<str>] [--type=file|dir|all]\n");
                 return -1;
             }
         } else if (str_starts_with(tok, "--name=")) {
             copy_str(opts.name_substr, tok + 7, sizeof(opts.name_substr));
         } else {
-            console_puts("Usage: find [--name=<str>] [--type=file|dir|all]\n");
+            shell_emit_puts("Usage: find [--name=<str>] [--type=file|dir|all]\n");
             return -1;
         }
     }
@@ -716,25 +959,25 @@ static int run_find(const char *arg) {
         if (opts.name_substr[0] != '\0' && !str_contains(info.name, opts.name_substr)) {
             continue;
         }
-        console_puts("  ");
-        console_puts(vfs_getcwd());
+        shell_emit_puts("  ");
+        shell_emit_puts(vfs_getcwd());
         if (!str_equals(vfs_getcwd(), "/")) {
-            console_puts("/");
+            shell_emit_puts("/");
         }
-        console_puts(info.name);
+        shell_emit_puts(info.name);
         if (info.type == VFS_TYPE_DIR) {
-            console_puts("/\n");
+            shell_emit_puts("/\n");
         } else {
-            console_puts(" (");
-            console_put_dec(info.size);
-            console_puts("B)\n");
+            shell_emit_puts(" (");
+            shell_emit_put_dec(info.size);
+            shell_emit_puts("B)\n");
         }
         matches++;
     }
 
-    console_puts("Matches: ");
-    console_put_dec(matches);
-    console_puts("\n");
+    shell_emit_puts("Matches: ");
+    shell_emit_put_dec(matches);
+    shell_emit_puts("\n");
     return 0;
 }
 
@@ -747,13 +990,13 @@ static int run_repeat(const char *arg) {
         cur++;
     }
     if (!str_starts_with(cur, "--count=")) {
-        console_puts("Usage: repeat --count=<n> <command>\n");
+        shell_emit_puts("Usage: repeat --count=<n> <command>\n");
         return -1;
     }
 
     cur = next_token(cur, tok, sizeof(tok));
     if (parse_size_dec(tok + 8, &count) != 0 || count == 0 || count > 32U) {
-        console_puts("Usage: repeat --count=<1..32> <command>\n");
+        shell_emit_puts("Usage: repeat --count=<1..32> <command>\n");
         return -1;
     }
 
@@ -761,7 +1004,7 @@ static int run_repeat(const char *arg) {
         cur++;
     }
     if (*cur == '\0') {
-        console_puts("Usage: repeat --count=<1..32> <command>\n");
+        shell_emit_puts("Usage: repeat --count=<1..32> <command>\n");
         return -1;
     }
 
@@ -777,10 +1020,10 @@ static int run_history(const char *arg) {
     const char *rest = next_token(arg, tok, sizeof(tok));
     if (tok[0] == '\0') {
         for (size_t i = 0; i < history_count; i++) {
-            console_put_dec(i + 1U);
-            console_puts(": ");
-            console_puts(history_entries[i]);
-            console_puts("\n");
+            shell_emit_put_dec(i + 1U);
+            shell_emit_puts(": ");
+            shell_emit_puts(history_entries[i]);
+            shell_emit_puts("\n");
         }
         return 0;
     }
@@ -790,80 +1033,44 @@ static int run_history(const char *arg) {
         (void)next_token(rest, idx_tok, sizeof(idx_tok));
         size_t idx = 0;
         if (parse_size_dec(idx_tok, &idx) != 0 || idx == 0 || idx > history_count) {
-            console_puts("Usage: history run <1..N>\n");
+            shell_emit_puts("Usage: history run <1..N>\n");
             return -1;
         }
         return shell_execute_line(history_entries[idx - 1U]);
     }
 
-    console_puts("Usage: history [run <index>]\n");
+    shell_emit_puts("Usage: history [run <index>]\n");
     return -1;
 }
 
 static int run_set(const char *arg) {
     char name[SHELL_ENV_NAME_MAX];
     const char *val = next_token(arg, name, sizeof(name));
-    if (name[0] == '\0') {
-        console_puts("Usage: set <NAME> <VALUE>\n");
-        return -1;
-    }
-
-    char split_name[SHELL_ENV_NAME_MAX];
-    char split_val[SHELL_ENV_VAL_MAX];
-    size_t eq = 0;
-    while (name[eq] != '\0' && name[eq] != '=') {
-        eq++;
-    }
-    if (name[eq] == '=') {
-        size_t i = 0;
-        while (i < eq && i + 1U < sizeof(split_name)) {
-            split_name[i] = name[i];
-            i++;
-        }
-        split_name[i] = '\0';
-        copy_str(split_val, name + eq + 1U, sizeof(split_val));
-        if (split_name[0] == '\0') {
-            console_puts("Usage: set <NAME> <VALUE>\n");
-            return -1;
-        }
-        if (shell_set_var(split_name, split_val) != 0) {
-            console_puts("Set failed: ");
-            console_puts(split_name);
-            console_puts("\n");
-            return -1;
-        }
-        console_puts(split_name);
-        console_puts("=");
-        console_puts(split_val);
-        console_puts("\n");
-        return 0;
-    }
-
-    if (*val == '\0') {
-        console_puts("Usage: set <NAME> <VALUE>\n");
+    if (name[0] == '\0' || *val == '\0') {
+        shell_emit_puts("Usage: set <NAME> <VALUE>\n");
         return -1;
     }
     if (shell_set_var(name, val) != 0) {
-        console_puts("Set failed: ");
-        console_puts(name);
-        console_puts("\n");
+        shell_emit_puts("Set failed: ");
+        shell_emit_puts(name);
+        shell_emit_puts("\n");
         return -1;
     }
-    console_puts(name);
-    console_puts("=");
-    console_puts(val);
-    console_puts("\n");
+    shell_emit_puts(name);
+    shell_emit_puts("=");
+    shell_emit_puts(val);
+    shell_emit_puts("\n");
     return 0;
 }
 
 static int run_env(void) {
     for (size_t i = 0; i < SHELL_ENV_MAX; i++) {
         if (env_table[i].active) {
-            console_puts("  ");
-            console_puts(env_table[i].name);
-            console_puts("=");
-            console_puts(env_table[i].value);
-            console_puts("\n");
+            shell_emit_puts("  ");
+            shell_emit_puts(env_table[i].name);
+            shell_emit_puts("=");
+            shell_emit_puts(env_table[i].value);
+            shell_emit_puts("\n");
         }
     }
     return 0;
@@ -876,11 +1083,11 @@ static int run_alias(const char *arg) {
     if (*arg == '\0') {
         for (size_t i = 0; i < SHELL_ALIAS_MAX; i++) {
             if (alias_table[i].active) {
-                console_puts("  ");
-                console_puts(alias_table[i].name);
-                console_puts("=");
-                console_puts(alias_table[i].expansion);
-                console_puts("\n");
+                shell_emit_puts("  ");
+                shell_emit_puts(alias_table[i].name);
+                shell_emit_puts("=");
+                shell_emit_puts(alias_table[i].expansion);
+                shell_emit_puts("\n");
             }
         }
         return 0;
@@ -908,23 +1115,23 @@ static int run_alias(const char *arg) {
     }
 
     if (name[0] == '\0' || expansion == 0 || *expansion == '\0') {
-        console_puts("Usage: alias <name>=<command> or alias <name> <command>\n");
+        shell_emit_puts("Usage: alias <name>=<command> or alias <name> <command>\n");
         return -1;
     }
 
     if (shell_set_alias(name, expansion) != 0) {
-        console_puts("Alias failed: ");
-        console_puts(name);
-        console_puts("\n");
+        shell_emit_puts("Alias failed: ");
+        shell_emit_puts(name);
+        shell_emit_puts("\n");
         return -1;
     }
 
     (void)persist_aliases_to_vfs();
-    console_puts("alias ");
-    console_puts(name);
-    console_puts("=");
-    console_puts(expansion);
-    console_puts("\n");
+    shell_emit_puts("alias ");
+    shell_emit_puts(name);
+    shell_emit_puts("=");
+    shell_emit_puts(expansion);
+    shell_emit_puts("\n");
     return 0;
 }
 
@@ -932,19 +1139,19 @@ static int run_unalias(const char *arg) {
     char name[SHELL_ALIAS_NAME_MAX];
     (void)next_token(arg, name, sizeof(name));
     if (name[0] == '\0') {
-        console_puts("Usage: unalias <name>\n");
+        shell_emit_puts("Usage: unalias <name>\n");
         return -1;
     }
     if (shell_unset_alias(name) != 0) {
-        console_puts("Alias not found: ");
-        console_puts(name);
-        console_puts("\n");
+        shell_emit_puts("Alias not found: ");
+        shell_emit_puts(name);
+        shell_emit_puts("\n");
         return -1;
     }
     (void)persist_aliases_to_vfs();
-    console_puts("Removed alias ");
-    console_puts(name);
-    console_puts("\n");
+    shell_emit_puts("Removed alias ");
+    shell_emit_puts(name);
+    shell_emit_puts("\n");
     return 0;
 }
 
@@ -953,20 +1160,20 @@ int shell_source_script(const char *path) {
         return -1;
     }
     if (!vfs_is_mounted()) {
-        console_puts("Filesystem not mounted.\n");
+        shell_emit_puts("Filesystem not mounted.\n");
         return -1;
     }
     if (script_depth >= SHELL_SCRIPT_DEPTH_MAX) {
-        console_puts("Script nesting limit reached.\n");
+        shell_emit_puts("Script nesting limit reached.\n");
         return -1;
     }
 
     char buf[SHELL_CAT_BUF_MAX];
     size_t read_bytes = 0;
     if (vfs_read_file(path, buf, SHELL_CAT_BUF_MAX - 1U, &read_bytes) != 0) {
-        console_puts("Script not found: ");
-        console_puts(path);
-        console_puts("\n");
+        shell_emit_puts("Script not found: ");
+        shell_emit_puts(path);
+        shell_emit_puts("\n");
         return -1;
     }
     buf[read_bytes] = '\0';
@@ -987,65 +1194,25 @@ int shell_source_script(const char *path) {
             i++;
         }
         line[llen] = '\0';
-        if (line[0] == '\0' || line[0] == '#') {
+
+        const char *trimmed = line;
+        while (*trimmed == ' ') {
+            trimmed++;
+        }
+        if (*trimmed == '\0') {
             continue;
         }
-        last_status = shell_execute_line(line);
+        last_status = shell_execute_line(trimmed);
     }
     script_depth--;
     return last_status;
-}
-
-static void load_aliases_from_vfs(void) {
-    if (!vfs_is_mounted()) {
-        return;
-    }
-
-    char buf[SHELL_CAT_BUF_MAX];
-    size_t read_bytes = 0;
-    if (vfs_read_file(SHELL_ALIASES_FILE, buf, SHELL_CAT_BUF_MAX - 1U, &read_bytes) != 0) {
-        return;
-    }
-    buf[read_bytes] = '\0';
-
-    size_t i = 0;
-    while (i < read_bytes) {
-        char line[SHELL_LINE_MAX];
-        size_t llen = 0;
-        while (i < read_bytes && buf[i] != '\n' && buf[i] != '\r') {
-            if (llen + 1U < sizeof(line)) {
-                line[llen++] = buf[i];
-            }
-            i++;
-        }
-        while (i < read_bytes && (buf[i] == '\n' || buf[i] == '\r')) {
-            i++;
-        }
-        line[llen] = '\0';
-        if (!str_starts_with(line, "alias ")) {
-            continue;
-        }
-        const char *p = line + 6;
-        char name[SHELL_ALIAS_NAME_MAX];
-        size_t nlen = 0;
-        while (*p != '\0' && *p != '=') {
-            if (nlen + 1U < sizeof(name)) {
-                name[nlen++] = *p;
-            }
-            p++;
-        }
-        name[nlen] = '\0';
-        if (*p == '=' && name[0] != '\0' && p[1] != '\0') {
-            (void)shell_set_alias(name, p + 1);
-        }
-    }
 }
 
 static int run_source(const char *arg) {
     char path[VFS_PATH_MAX];
     (void)next_token(arg, path, sizeof(path));
     if (path[0] == '\0') {
-        console_puts("Usage: source <script>\n");
+        shell_emit_puts("Usage: source <script_path>\n");
         return -1;
     }
     return shell_source_script(path);
@@ -1055,33 +1222,33 @@ static int run_stat(const char *arg) {
     char target[VFS_PATH_MAX];
     (void)next_token(arg, target, sizeof(target));
     if (target[0] == '\0') {
-        console_puts("Usage: stat <name>\n");
+        shell_emit_puts("Usage: stat <name>\n");
         return -1;
     }
     if (!vfs_is_mounted()) {
-        console_puts("Filesystem not mounted.\n");
+        shell_emit_puts("Filesystem not mounted.\n");
         return -1;
     }
 
     struct vfs_file_info info;
     if (vfs_stat(target, &info) != 0) {
-        console_puts("Entry not found: ");
-        console_puts(target);
-        console_puts("\n");
+        shell_emit_puts("Entry not found: ");
+        shell_emit_puts(target);
+        shell_emit_puts("\n");
         return -1;
     }
 
-    console_puts("name=");
-    console_puts(info.name);
-    console_puts(" type=");
-    console_puts((info.type == VFS_TYPE_DIR) ? "dir" : "file");
-    console_puts(" size=");
-    console_put_dec(info.size);
-    console_puts(" sector=");
-    console_put_dec(info.start_sector);
-    console_puts(" flags=");
-    console_put_dec(info.flags);
-    console_puts("\n");
+    shell_emit_puts("name=");
+    shell_emit_puts(info.name);
+    shell_emit_puts(" type=");
+    shell_emit_puts((info.type == VFS_TYPE_DIR) ? "dir" : "file");
+    shell_emit_puts(" size=");
+    shell_emit_put_dec(info.size);
+    shell_emit_puts(" sector=");
+    shell_emit_put_dec(info.start_sector);
+    shell_emit_puts(" flags=");
+    shell_emit_put_dec(info.flags);
+    shell_emit_puts("\n");
     return 0;
 }
 
@@ -1089,27 +1256,27 @@ static int run_cat(const char *arg) {
     char target[VFS_PATH_MAX];
     (void)next_token(arg, target, sizeof(target));
     if (target[0] == '\0') {
-        console_puts("Usage: cat <filename>\n");
+        shell_emit_puts("Usage: cat <filename>\n");
         return -1;
     }
     if (!vfs_is_mounted()) {
-        console_puts("Filesystem not mounted.\n");
+        shell_emit_puts("Filesystem not mounted.\n");
         return -1;
     }
 
     char buf[SHELL_CAT_BUF_MAX];
     size_t read_bytes = 0;
     if (vfs_read_file(target, buf, SHELL_CAT_BUF_MAX - 1U, &read_bytes) != 0) {
-        console_puts("File not found: ");
-        console_puts(target);
-        console_puts("\n");
+        shell_emit_puts("File not found: ");
+        shell_emit_puts(target);
+        shell_emit_puts("\n");
         return -1;
     }
 
     buf[read_bytes] = '\0';
-    console_puts(buf);
+    shell_emit_puts(buf);
     if (read_bytes == 0 || buf[read_bytes - 1U] != '\n') {
-        console_puts("\n");
+        shell_emit_puts("\n");
     }
     return 0;
 }
@@ -1118,27 +1285,27 @@ static int run_write(const char *arg) {
     char filename[VFS_PATH_MAX];
     const char *rest = next_token(arg, filename, sizeof(filename));
     if (filename[0] == '\0') {
-        console_puts("Usage: write <filename> <text>\n");
+        shell_emit_puts("Usage: write <filename> <text>\n");
         return -1;
     }
     if (!vfs_is_mounted()) {
-        console_puts("Filesystem not mounted.\n");
+        shell_emit_puts("Filesystem not mounted.\n");
         return -1;
     }
 
     size_t content_len = str_len(rest);
     if (vfs_write_file(filename, rest, content_len) != 0) {
-        console_puts("Write failed: ");
-        console_puts(filename);
-        console_puts("\n");
+        shell_emit_puts("Write failed: ");
+        shell_emit_puts(filename);
+        shell_emit_puts("\n");
         return -1;
     }
 
-    console_puts("Wrote ");
-    console_put_dec(content_len);
-    console_puts("B to ");
-    console_puts(filename);
-    console_puts("\n");
+    shell_emit_puts("Wrote ");
+    shell_emit_put_dec(content_len);
+    shell_emit_puts("B to ");
+    shell_emit_puts(filename);
+    shell_emit_puts("\n");
     return 0;
 }
 
@@ -1146,27 +1313,27 @@ static int run_append(const char *arg) {
     char filename[VFS_PATH_MAX];
     const char *rest = next_token(arg, filename, sizeof(filename));
     if (filename[0] == '\0') {
-        console_puts("Usage: append <filename> <text>\n");
+        shell_emit_puts("Usage: append <filename> <text>\n");
         return -1;
     }
     if (!vfs_is_mounted()) {
-        console_puts("Filesystem not mounted.\n");
+        shell_emit_puts("Filesystem not mounted.\n");
         return -1;
     }
 
     size_t content_len = str_len(rest);
     if (vfs_append_file(filename, rest, content_len) != 0) {
-        console_puts("Append failed: ");
-        console_puts(filename);
-        console_puts("\n");
+        shell_emit_puts("Append failed: ");
+        shell_emit_puts(filename);
+        shell_emit_puts("\n");
         return -1;
     }
 
-    console_puts("Appended ");
-    console_put_dec(content_len);
-    console_puts("B to ");
-    console_puts(filename);
-    console_puts("\n");
+    shell_emit_puts("Appended ");
+    shell_emit_put_dec(content_len);
+    shell_emit_puts("B to ");
+    shell_emit_puts(filename);
+    shell_emit_puts("\n");
     return 0;
 }
 
@@ -1177,32 +1344,32 @@ static int run_truncate(const char *arg) {
     (void)next_token(rest, size_str, sizeof(size_str));
 
     if (filename[0] == '\0' || size_str[0] == '\0') {
-        console_puts("Usage: truncate <filename> <bytes>\n");
+        shell_emit_puts("Usage: truncate <filename> <bytes>\n");
         return -1;
     }
     if (!vfs_is_mounted()) {
-        console_puts("Filesystem not mounted.\n");
+        shell_emit_puts("Filesystem not mounted.\n");
         return -1;
     }
 
     size_t new_size = 0;
     if (parse_size_dec(size_str, &new_size) != 0) {
-        console_puts("Usage: truncate <filename> <bytes>\n");
+        shell_emit_puts("Usage: truncate <filename> <bytes>\n");
         return -1;
     }
 
     if (vfs_truncate_file(filename, new_size) != 0) {
-        console_puts("Truncate failed: ");
-        console_puts(filename);
-        console_puts("\n");
+        shell_emit_puts("Truncate failed: ");
+        shell_emit_puts(filename);
+        shell_emit_puts("\n");
         return -1;
     }
 
-    console_puts("Truncated ");
-    console_puts(filename);
-    console_puts(" to ");
-    console_put_dec(new_size);
-    console_puts("B\n");
+    shell_emit_puts("Truncated ");
+    shell_emit_puts(filename);
+    shell_emit_puts(" to ");
+    shell_emit_put_dec(new_size);
+    shell_emit_puts("B\n");
     return 0;
 }
 
@@ -1211,42 +1378,42 @@ static int run_rm(const char *arg) {
     char target[VFS_PATH_MAX];
     const char *rest = next_token(arg, opt, sizeof(opt));
     if (opt[0] == '\0') {
-        console_puts("Usage: rm [-r] <name>\n");
+        shell_emit_puts("Usage: rm [-r] <name>\n");
         return -1;
     }
     if (!vfs_is_mounted()) {
-        console_puts("Filesystem not mounted.\n");
+        shell_emit_puts("Filesystem not mounted.\n");
         return -1;
     }
 
     if (str_equals(opt, "-r")) {
         (void)next_token(rest, target, sizeof(target));
         if (target[0] == '\0') {
-            console_puts("Usage: rm -r <dir>\n");
+            shell_emit_puts("Usage: rm -r <dir>\n");
             return -1;
         }
         if (vfs_rmdir(target, 1) != 0) {
-            console_puts("Remove failed: ");
-            console_puts(target);
-            console_puts("\n");
+            shell_emit_puts("Remove failed: ");
+            shell_emit_puts(target);
+            shell_emit_puts("\n");
             return -1;
         }
-        console_puts("Removed recursively ");
-        console_puts(target);
-        console_puts("\n");
+        shell_emit_puts("Removed recursively ");
+        shell_emit_puts(target);
+        shell_emit_puts("\n");
         return 0;
     }
 
     if (vfs_delete_file(opt) != 0) {
-        console_puts("Remove failed: ");
-        console_puts(opt);
-        console_puts("\n");
+        shell_emit_puts("Remove failed: ");
+        shell_emit_puts(opt);
+        shell_emit_puts("\n");
         return -1;
     }
 
-    console_puts("Removed ");
-    console_puts(opt);
-    console_puts("\n");
+    shell_emit_puts("Removed ");
+    shell_emit_puts(opt);
+    shell_emit_puts("\n");
     return 0;
 }
 
@@ -1257,27 +1424,27 @@ static int run_cp(const char *arg) {
     (void)next_token(rest, dst_path, sizeof(dst_path));
 
     if (src_path[0] == '\0' || dst_path[0] == '\0') {
-        console_puts("Usage: cp <src> <dst>\n");
+        shell_emit_puts("Usage: cp <src> <dst>\n");
         return -1;
     }
     if (!vfs_is_mounted()) {
-        console_puts("Filesystem not mounted.\n");
+        shell_emit_puts("Filesystem not mounted.\n");
         return -1;
     }
     if (vfs_copy_file(src_path, dst_path) != 0) {
-        console_puts("Copy failed: ");
-        console_puts(src_path);
-        console_puts(" -> ");
-        console_puts(dst_path);
-        console_puts("\n");
+        shell_emit_puts("Copy failed: ");
+        shell_emit_puts(src_path);
+        shell_emit_puts(" -> ");
+        shell_emit_puts(dst_path);
+        shell_emit_puts("\n");
         return -1;
     }
 
-    console_puts("Copied ");
-    console_puts(src_path);
-    console_puts(" -> ");
-    console_puts(dst_path);
-    console_puts("\n");
+    shell_emit_puts("Copied ");
+    shell_emit_puts(src_path);
+    shell_emit_puts(" -> ");
+    shell_emit_puts(dst_path);
+    shell_emit_puts("\n");
     return 0;
 }
 
@@ -1288,27 +1455,27 @@ static int run_mv(const char *arg) {
     (void)next_token(rest, dst_path, sizeof(dst_path));
 
     if (src_path[0] == '\0' || dst_path[0] == '\0') {
-        console_puts("Usage: mv <src> <dst>\n");
+        shell_emit_puts("Usage: mv <src> <dst>\n");
         return -1;
     }
     if (!vfs_is_mounted()) {
-        console_puts("Filesystem not mounted.\n");
+        shell_emit_puts("Filesystem not mounted.\n");
         return -1;
     }
     if (vfs_rename_file(src_path, dst_path) != 0) {
-        console_puts("Move failed: ");
-        console_puts(src_path);
-        console_puts(" -> ");
-        console_puts(dst_path);
-        console_puts("\n");
+        shell_emit_puts("Move failed: ");
+        shell_emit_puts(src_path);
+        shell_emit_puts(" -> ");
+        shell_emit_puts(dst_path);
+        shell_emit_puts("\n");
         return -1;
     }
 
-    console_puts("Moved ");
-    console_puts(src_path);
-    console_puts(" -> ");
-    console_puts(dst_path);
-    console_puts("\n");
+    shell_emit_puts("Moved ");
+    shell_emit_puts(src_path);
+    shell_emit_puts(" -> ");
+    shell_emit_puts(dst_path);
+    shell_emit_puts("\n");
     return 0;
 }
 
@@ -1319,29 +1486,29 @@ static int run_compress(const char *arg) {
     (void)next_token(rest, dst_path, sizeof(dst_path));
 
     if (src_path[0] == '\0' || dst_path[0] == '\0') {
-        console_puts("Usage: compress <src> <dst>\n");
+        shell_emit_puts("Usage: compress <src> <dst>\n");
         return -1;
     }
     if (!vfs_is_mounted()) {
-        console_puts("Filesystem not mounted.\n");
+        shell_emit_puts("Filesystem not mounted.\n");
         return -1;
     }
 
     size_t comp_size = 0;
     if (vfs_compress_file(src_path, dst_path, &comp_size) != 0) {
-        console_puts("Compress failed: ");
-        console_puts(src_path);
-        console_puts("\n");
+        shell_emit_puts("Compress failed: ");
+        shell_emit_puts(src_path);
+        shell_emit_puts("\n");
         return -1;
     }
 
-    console_puts("Compressed ");
-    console_puts(src_path);
-    console_puts(" -> ");
-    console_puts(dst_path);
-    console_puts(" (");
-    console_put_dec(comp_size);
-    console_puts("B)\n");
+    shell_emit_puts("Compressed ");
+    shell_emit_puts(src_path);
+    shell_emit_puts(" -> ");
+    shell_emit_puts(dst_path);
+    shell_emit_puts(" (");
+    shell_emit_put_dec(comp_size);
+    shell_emit_puts("B)\n");
     return 0;
 }
 
@@ -1352,29 +1519,29 @@ static int run_decompress(const char *arg) {
     (void)next_token(rest, dst_path, sizeof(dst_path));
 
     if (src_path[0] == '\0' || dst_path[0] == '\0') {
-        console_puts("Usage: decompress <src> <dst>\n");
+        shell_emit_puts("Usage: decompress <src> <dst>\n");
         return -1;
     }
     if (!vfs_is_mounted()) {
-        console_puts("Filesystem not mounted.\n");
+        shell_emit_puts("Filesystem not mounted.\n");
         return -1;
     }
 
     size_t raw_size = 0;
     if (vfs_decompress_file(src_path, dst_path, &raw_size) != 0) {
-        console_puts("Decompress failed: ");
-        console_puts(src_path);
-        console_puts("\n");
+        shell_emit_puts("Decompress failed: ");
+        shell_emit_puts(src_path);
+        shell_emit_puts("\n");
         return -1;
     }
 
-    console_puts("Decompressed ");
-    console_puts(src_path);
-    console_puts(" -> ");
-    console_puts(dst_path);
-    console_puts(" (");
-    console_put_dec(raw_size);
-    console_puts("B)\n");
+    shell_emit_puts("Decompressed ");
+    shell_emit_puts(src_path);
+    shell_emit_puts(" -> ");
+    shell_emit_puts(dst_path);
+    shell_emit_puts(" (");
+    shell_emit_put_dec(raw_size);
+    shell_emit_puts("B)\n");
     return 0;
 }
 
@@ -1382,22 +1549,22 @@ static int run_mkdir(const char *arg) {
     char target[VFS_PATH_MAX];
     (void)next_token(arg, target, sizeof(target));
     if (target[0] == '\0') {
-        console_puts("Usage: mkdir <dir>\n");
+        shell_emit_puts("Usage: mkdir <dir>\n");
         return -1;
     }
     if (!vfs_is_mounted()) {
-        console_puts("Filesystem not mounted.\n");
+        shell_emit_puts("Filesystem not mounted.\n");
         return -1;
     }
     if (vfs_mkdir(target) != 0) {
-        console_puts("Mkdir failed: ");
-        console_puts(target);
-        console_puts("\n");
+        shell_emit_puts("Mkdir failed: ");
+        shell_emit_puts(target);
+        shell_emit_puts("\n");
         return -1;
     }
-    console_puts("Created directory ");
-    console_puts(target);
-    console_puts("\n");
+    shell_emit_puts("Created directory ");
+    shell_emit_puts(target);
+    shell_emit_puts("\n");
     return 0;
 }
 
@@ -1406,11 +1573,11 @@ static int run_rmdir(const char *arg) {
     char target[VFS_PATH_MAX];
     const char *rest = next_token(arg, opt, sizeof(opt));
     if (opt[0] == '\0') {
-        console_puts("Usage: rmdir [-r] <dir>\n");
+        shell_emit_puts("Usage: rmdir [-r] <dir>\n");
         return -1;
     }
     if (!vfs_is_mounted()) {
-        console_puts("Filesystem not mounted.\n");
+        shell_emit_puts("Filesystem not mounted.\n");
         return -1;
     }
 
@@ -1423,19 +1590,19 @@ static int run_rmdir(const char *arg) {
     }
 
     if (dir_arg[0] == '\0') {
-        console_puts("Usage: rmdir [-r] <dir>\n");
+        shell_emit_puts("Usage: rmdir [-r] <dir>\n");
         return -1;
     }
 
     if (vfs_rmdir(dir_arg, recursive) != 0) {
-        console_puts("Rmdir failed: ");
-        console_puts(dir_arg);
-        console_puts("\n");
+        shell_emit_puts("Rmdir failed: ");
+        shell_emit_puts(dir_arg);
+        shell_emit_puts("\n");
         return -1;
     }
-    console_puts("Removed directory ");
-    console_puts(dir_arg);
-    console_puts("\n");
+    shell_emit_puts("Removed directory ");
+    shell_emit_puts(dir_arg);
+    shell_emit_puts("\n");
     return 0;
 }
 
@@ -1447,13 +1614,13 @@ static int run_cd(const char *arg) {
         target[1] = '\0';
     }
     if (!vfs_is_mounted()) {
-        console_puts("Filesystem not mounted.\n");
+        shell_emit_puts("Filesystem not mounted.\n");
         return -1;
     }
     if (vfs_chdir(target) != 0) {
-        console_puts("Directory not found: ");
-        console_puts(target);
-        console_puts("\n");
+        shell_emit_puts("Directory not found: ");
+        shell_emit_puts(target);
+        shell_emit_puts("\n");
         return -1;
     }
     return 0;
@@ -1461,83 +1628,80 @@ static int run_cd(const char *arg) {
 
 static int run_pwd(void) {
     if (!vfs_is_mounted()) {
-        console_puts("Filesystem not mounted.\n");
+        shell_emit_puts("Filesystem not mounted.\n");
         return -1;
     }
-    console_puts(vfs_getcwd());
-    console_puts("\n");
+    shell_emit_puts(vfs_getcwd());
+    shell_emit_puts("\n");
     return 0;
 }
 
 static int run_df(void) {
     if (!vfs_is_mounted()) {
-        console_puts("Filesystem not mounted.\n");
+        shell_emit_puts("Filesystem not mounted.\n");
         return -1;
     }
 
     struct vfs_usage_info usage;
     if (vfs_get_usage(&usage) != 0) {
-        console_puts("Usage query failed.\n");
+        shell_emit_puts("Usage query failed.\n");
         return -1;
     }
 
-    console_puts("entries=");
-    console_put_dec(usage.used_entries);
-    console_puts("/");
-    console_put_dec(usage.max_entries);
-    console_puts(" sectors=");
-    console_put_dec(usage.allocated_sectors);
-    console_puts(" bytes=");
-    console_put_dec(usage.total_file_bytes);
-    console_puts("\n");
+    shell_emit_puts("entries=");
+    shell_emit_put_dec(usage.used_entries);
+    shell_emit_puts("/");
+    shell_emit_put_dec(usage.max_entries);
+    shell_emit_puts(" sectors=");
+    shell_emit_put_dec(usage.allocated_sectors);
+    shell_emit_puts(" bytes=");
+    shell_emit_put_dec(usage.total_file_bytes);
+    shell_emit_puts("\n");
     return 0;
 }
 
-static int execute_single_command(const char *cmd);
-static int execute_chain(const char *line);
-
-static int try_expand_alias(const char *cmd, int *status) {
-    const char *p = cmd;
-    while (*p == ' ') {
-        p++;
+static void resolve_alias_stage(const char *stage, char *out_cmd, size_t cap) {
+    while (*stage == ' ') {
+        stage++;
     }
-    char name[SHELL_ALIAS_NAME_MAX];
-    size_t nlen = 0;
-    const char *start = p;
+    char first_tok[SHELL_ALIAS_NAME_MAX];
+    size_t tlen = 0;
+    const char *p = stage;
     while (*p != '\0' && *p != ' ') {
-        if (nlen + 1U < sizeof(name)) {
-            name[nlen++] = *p;
+        if (tlen + 1U < sizeof(first_tok)) {
+            first_tok[tlen++] = *p;
         }
         p++;
     }
-    name[nlen] = '\0';
-    const char *expansion = shell_get_alias(name);
-    if (expansion == 0) {
-        return 0;
-    }
-    if (alias_depth >= SHELL_ALIAS_DEPTH_MAX) {
-        *status = -1;
-        return 1;
+    first_tok[tlen] = '\0';
+
+    const char *expansion = shell_get_alias(first_tok);
+    if (expansion == 0 || str_equals(first_tok, "unalias")) {
+        copy_str(out_cmd, stage, cap);
+        return;
     }
 
-    char combined[SHELL_STAGE_MAX + SHELL_ALIAS_VAL_MAX];
     size_t pos = 0;
-    for (size_t i = 0; expansion[i] != '\0' && pos + 1U < sizeof(combined); i++) {
-        combined[pos++] = expansion[i];
+    for (size_t i = 0; expansion[i] != '\0' && pos + 1U < cap; i++) {
+        out_cmd[pos++] = expansion[i];
     }
-    while (*p != '\0' && pos + 1U < sizeof(combined)) {
-        combined[pos++] = *p++;
+    if (*p != '\0' && pos + 1U < cap) {
+        out_cmd[pos++] = ' ';
+        while (*p == ' ') {
+            p++;
+        }
+        for (size_t i = 0; p[i] != '\0' && pos + 1U < cap; i++) {
+            out_cmd[pos++] = p[i];
+        }
     }
-    combined[pos] = '\0';
-    (void)start;
-
-    alias_depth++;
-    *status = execute_chain(combined);
-    alias_depth--;
-    return 1;
+    out_cmd[pos] = '\0';
 }
 
 static int execute_single_command(const char *cmd) {
+    char resolved[SHELL_STAGE_MAX];
+    resolve_alias_stage(cmd, resolved, sizeof(resolved));
+    cmd = resolved;
+
     while (*cmd == ' ') {
         cmd++;
     }
@@ -1545,35 +1709,35 @@ static int execute_single_command(const char *cmd) {
         return 0;
     }
 
-    int alias_status = 0;
-    if (try_expand_alias(cmd, &alias_status)) {
-        return alias_status;
+    size_t clen = str_len(cmd);
+    if (clen > 3U && cmd[clen - 3U] == '.' && cmd[clen - 2U] == 's' && cmd[clen - 1U] == 'h') {
+        return shell_source_script(cmd);
     }
 
     if (str_equals(cmd, "help")) {
-        console_puts("Commands: help, uptime, ticks, meminfo, pci, disks, readtest, ls, find, repeat, history, set, env, alias, unalias, source, stat, cat, write, append, truncate, rm, cp, mv, compress, decompress, mkdir, rmdir, cd, pwd, df, clear\n");
+        shell_emit_puts("Commands: help, uptime, ticks, meminfo, pci, disks, readtest, ls, find, repeat, history, set, env, alias, unalias, source, stat, cat, write, append, truncate, rm, cp, mv, compress, decompress, mkdir, rmdir, cd, pwd, df, clear\n");
         return 0;
     }
     if (str_equals(cmd, "uptime")) {
         uint64_t ticks = pit_get_ticks();
         uint32_t freq = pit_get_frequency();
         uint64_t seconds = (freq > 0U) ? (ticks / freq) : 0U;
-        console_put_dec(seconds);
-        console_puts("s\n");
+        shell_emit_put_dec(seconds);
+        shell_emit_puts("s\n");
         return 0;
     }
     if (str_equals(cmd, "ticks")) {
-        console_put_dec(pit_get_ticks());
-        console_puts("\n");
+        shell_emit_put_dec(pit_get_ticks());
+        shell_emit_puts("\n");
         return 0;
     }
     if (str_equals(cmd, "meminfo")) {
         struct pmm_stats stats = pmm_get_stats();
-        console_puts("Total pages: ");
-        console_put_dec(stats.total_pages);
-        console_puts(" Free pages: ");
-        console_put_dec(stats.free_pages);
-        console_puts("\n");
+        shell_emit_puts("Total pages: ");
+        shell_emit_put_dec(stats.total_pages);
+        shell_emit_puts(" Free pages: ");
+        shell_emit_put_dec(stats.free_pages);
+        shell_emit_puts("\n");
         return 0;
     }
     if (str_equals(cmd, "pci")) {
@@ -1597,8 +1761,8 @@ static int execute_single_command(const char *cmd) {
     if (str_equals(cmd, "history") || str_starts_with(cmd, "history ")) {
         return run_history(cmd + 7);
     }
-    if (str_equals(cmd, "set") || str_starts_with(cmd, "set ")) {
-        return run_set(cmd + 3);
+    if (str_starts_with(cmd, "set ")) {
+        return run_set(cmd + 4);
     }
     if (str_equals(cmd, "env")) {
         return run_env();
@@ -1606,11 +1770,11 @@ static int execute_single_command(const char *cmd) {
     if (str_equals(cmd, "alias") || str_starts_with(cmd, "alias ")) {
         return run_alias(cmd + 5);
     }
-    if (str_equals(cmd, "unalias") || str_starts_with(cmd, "unalias ")) {
-        return run_unalias(cmd + 7);
+    if (str_starts_with(cmd, "unalias ")) {
+        return run_unalias(cmd + 8);
     }
-    if (str_equals(cmd, "source") || str_starts_with(cmd, "source ")) {
-        return run_source(cmd + 6);
+    if (str_starts_with(cmd, "source ")) {
+        return run_source(cmd + 7);
     }
     if (str_starts_with(cmd, "stat ")) {
         return run_stat(cmd + 5);
@@ -1662,29 +1826,49 @@ static int execute_single_command(const char *cmd) {
         return 0;
     }
 
-    if (vfs_is_mounted()) {
-        char path[VFS_PATH_MAX];
-        (void)next_token(cmd, path, sizeof(path));
-        size_t plen = str_len(path);
-        if (plen > 3U && path[plen - 3U] == '.' && path[plen - 2U] == 's' && path[plen - 1U] == 'h') {
-            return shell_source_script(path);
-        }
-    }
-
-    console_puts("Unknown command: ");
-    console_puts(cmd);
-    console_puts("\n");
+    shell_emit_puts("Unknown command: ");
+    shell_emit_puts(cmd);
+    shell_emit_puts("\n");
     return -1;
 }
 
-static int execute_chain(const char *line) {
+static int flush_redirected_output(enum redirect_mode mode, const char *target_file) {
+    if (mode == REDIRECT_NONE) {
+        return 0;
+    }
+    if (!vfs_is_mounted() || target_file[0] == '\0') {
+        console_puts("Redirection failed: ");
+        console_puts(target_file);
+        console_puts("\n");
+        return -1;
+    }
+    int rc = 0;
+    if (mode == REDIRECT_APPEND) {
+        rc = vfs_append_file(target_file, capture_buffer, capture_length);
+    } else {
+        rc = vfs_write_file(target_file, capture_buffer, capture_length);
+    }
+    if (rc != 0) {
+        console_puts("Redirection write failed: ");
+        console_puts(target_file);
+        console_puts("\n");
+        return -1;
+    }
+    return 0;
+}
+
+int shell_execute_line(const char *line) {
     if (line == 0 || *line == '\0') {
         return 0;
     }
 
+    char expanded[SHELL_LINE_MAX];
+    expand_vars(line, expanded, sizeof(expanded));
+    record_history(expanded);
+
     char stage[SHELL_STAGE_MAX];
     enum chain_op op = CHAIN_END;
-    const char *cursor = line;
+    const char *cursor = expanded;
     int last_status = 0;
     int skip_next_if_and = 0;
 
@@ -1698,7 +1882,25 @@ static int execute_chain(const char *line) {
         }
 
         if (!skip_next_if_and) {
-            last_status = execute_single_command(stage);
+            char pure_cmd[SHELL_STAGE_MAX];
+            char redir_file[VFS_PATH_MAX];
+            enum redirect_mode rmode = REDIRECT_NONE;
+            split_redirection(stage, pure_cmd, sizeof(pure_cmd), &rmode, redir_file, sizeof(redir_file));
+
+            if (rmode != REDIRECT_NONE) {
+                capture_buffer[0] = '\0';
+                capture_length = 0;
+                capture_active = 1;
+                int cmd_status = execute_single_command(pure_cmd);
+                capture_active = 0;
+                if (cmd_status == 0) {
+                    last_status = flush_redirected_output(rmode, redir_file);
+                } else {
+                    last_status = cmd_status;
+                }
+            } else {
+                last_status = execute_single_command(pure_cmd);
+            }
         } else {
             skip_next_if_and = 0;
         }
@@ -1713,16 +1915,6 @@ static int execute_chain(const char *line) {
     return last_status;
 }
 
-int shell_execute_line(const char *line) {
-    if (line == 0 || *line == '\0') {
-        return 0;
-    }
-
-    char expanded[SHELL_EXPAND_MAX];
-    expand_vars(line, expanded, sizeof(expanded));
-    return execute_chain(expanded);
-}
-
 void shell_init(void) {
     line_length = 0;
     cursor_pos = 0;
@@ -1731,7 +1923,9 @@ void shell_init(void) {
     history_count = 0;
     history_nav_index = -1;
     script_depth = 0;
-    alias_depth = 0;
+    capture_active = 0;
+    capture_length = 0;
+    capture_buffer[0] = '\0';
     for (size_t i = 0; i < SHELL_ENV_MAX; i++) {
         env_table[i].active = 0;
         env_table[i].name[0] = '\0';
@@ -1742,121 +1936,101 @@ void shell_init(void) {
         alias_table[i].name[0] = '\0';
         alias_table[i].expansion[0] = '\0';
     }
-    load_aliases_from_vfs();
     print_prompt();
-}
-
-static void insert_input_char(char c) {
-    if (line_length + 1U >= SHELL_LINE_MAX) {
-        return;
-    }
-    unsigned int prev_len = line_length;
-    unsigned int prev_cursor = cursor_pos;
-    for (unsigned int i = line_length; i > cursor_pos; i--) {
-        line_buffer[i] = line_buffer[i - 1U];
-    }
-    line_buffer[cursor_pos] = c;
-    line_length++;
-    cursor_pos++;
-    line_buffer[line_length] = '\0';
-    if (prev_cursor == prev_len) {
-        console_putc(c);
-    } else {
-        redraw_input_line(prev_len, prev_cursor);
-    }
-}
-
-static void delete_before_cursor(void) {
-    if (cursor_pos == 0U) {
-        return;
-    }
-    unsigned int prev_len = line_length;
-    unsigned int prev_cursor = cursor_pos;
-    for (unsigned int i = cursor_pos - 1U; i + 1U < line_length; i++) {
-        line_buffer[i] = line_buffer[i + 1U];
-    }
-    line_length--;
-    cursor_pos--;
-    line_buffer[line_length] = '\0';
-    if (prev_cursor == prev_len) {
-        console_putc('\b');
-    } else {
-        redraw_input_line(prev_len, prev_cursor);
-    }
-}
-
-static void handle_escape_char(char c) {
-    if (c == '[') {
-        return;
-    }
-    escape_state = ESC_NONE;
-    if (c == 'D') {
-        if (cursor_pos > 0U) {
-            cursor_pos--;
-            console_putc('\b');
-        }
-        return;
-    }
-    if (c == 'C') {
-        if (cursor_pos < line_length) {
-            console_putc(line_buffer[cursor_pos]);
-            cursor_pos++;
-        }
-        return;
-    }
-    if (c == 'A') {
-        if (history_count == 0) {
-            return;
-        }
-        if (history_nav_index < 0) {
-            load_history_into_line((int)history_count - 1);
-        } else if (history_nav_index > 0) {
-            load_history_into_line(history_nav_index - 1);
-        }
-        return;
-    }
-    if (c == 'B') {
-        if (history_nav_index < 0) {
-            return;
-        }
-        if ((size_t)history_nav_index + 1U < history_count) {
-            load_history_into_line(history_nav_index + 1);
-        } else {
-            load_history_into_line(-1);
-        }
+    if (vfs_is_mounted()) {
+        (void)shell_source_script(SHELL_ALIASES_FILE);
     }
 }
 
 void shell_handle_char(char c) {
-    if (escape_state == ESC_BRACKET) {
-        handle_escape_char(c);
+    if (escape_state == ESC_NONE && c == 0x1B) {
+        escape_state = ESC_BRACKET;
         return;
     }
-    if (c == '\x1b') {
-        escape_state = ESC_BRACKET;
+    if (escape_state == ESC_BRACKET) {
+        if (c == '[') {
+            return;
+        }
+        escape_state = ESC_NONE;
+        if (c == 'A') {
+            if (history_count > 0) {
+                int next_idx = (history_nav_index < 0)
+                    ? (int)(history_count - 1U)
+                    : ((history_nav_index > 0) ? (history_nav_index - 1) : 0);
+                load_history_into_line(next_idx);
+            }
+            return;
+        }
+        if (c == 'B') {
+            if (history_nav_index >= 0) {
+                int next_idx = history_nav_index + 1;
+                if ((size_t)next_idx >= history_count) {
+                    load_history_into_line(-1);
+                } else {
+                    load_history_into_line(next_idx);
+                }
+            }
+            return;
+        }
+        if (c == 'D') {
+            if (cursor_pos > 0U) {
+                cursor_pos--;
+                console_putc('\b');
+            }
+            return;
+        }
+        if (c == 'C') {
+            if (cursor_pos < line_length) {
+                console_putc(line_buffer[cursor_pos]);
+                cursor_pos++;
+            }
+            return;
+        }
+        return;
+    }
+
+    if (c == '\t') {
+        handle_tab_completion();
         return;
     }
 
     if (c == '\n' || c == '\r') {
         console_putc('\n');
         line_buffer[line_length] = '\0';
-        record_history(line_buffer);
+        history_nav_index = -1;
         (void)shell_execute_line(line_buffer);
         line_length = 0;
         cursor_pos = 0;
-        history_nav_index = -1;
         line_buffer[0] = '\0';
         print_prompt();
         return;
     }
 
-    if (c == '\b') {
-        delete_before_cursor();
+    if (c == '\b' || c == 0x7F) {
+        if (cursor_pos > 0U && line_length > 0U) {
+            unsigned int prev_len = line_length;
+            unsigned int prev_cursor = cursor_pos;
+            for (unsigned int i = cursor_pos - 1U; i + 1U < line_length; i++) {
+                line_buffer[i] = line_buffer[i + 1U];
+            }
+            line_length--;
+            cursor_pos--;
+            line_buffer[line_length] = '\0';
+            redraw_input_line(prev_len, prev_cursor);
+        }
         return;
     }
 
-    if ((unsigned char)c >= 32U || c == '\t') {
-        insert_input_char(c);
-        history_nav_index = -1;
+    if (line_length + 1U < SHELL_LINE_MAX) {
+        unsigned int prev_len = line_length;
+        unsigned int prev_cursor = cursor_pos;
+        for (unsigned int i = line_length; i > cursor_pos; i--) {
+            line_buffer[i] = line_buffer[i - 1U];
+        }
+        line_buffer[cursor_pos] = c;
+        line_length++;
+        cursor_pos++;
+        line_buffer[line_length] = '\0';
+        redraw_input_line(prev_len, prev_cursor);
     }
 }
