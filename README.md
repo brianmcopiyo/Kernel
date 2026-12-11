@@ -44,7 +44,7 @@ The kernel is a small educational operating-system core. It runs as a 64-bit ELF
 
 | Path | Role |
 | --- | --- |
-| `core/` | Kernel entry, interactive shell, and package store |
+| `core/` | Kernel entry, interactive shell, package store, and user accounts |
 | `boot/` | Limine requests and boot protocol headers |
 | `arch/x86_64/` | GDT, IDT, PIC, PIT, and port I/O |
 | `mm/` | Physical memory, virtual memory, and heap |
@@ -521,6 +521,23 @@ The staged ELF is also written to `/boot/kernel.elf` on RFS1. Before rebooting, 
 After staging, `store list` shows `pending=<version>` for `system`, and `store check` prints the pending version, staging path, and `/boot/kernel.elf`.
 
 ---
+
+## 8.1 User accounts and file permissions
+
+On startup the kernel creates built-in accounts `root` (UID `0`, admin privilege) and `user` (UID `1000`, standard privilege). Account records are stored in `/etc/users.db`, and the active session starts as `root`.
+
+| Command | Description |
+| --- | --- |
+| `whoami` | Print the active user name |
+| `id` | Print the active UID, user name, and role |
+| `user list` | List active accounts |
+| `user add <name> [role]` | Add an account; `role` may be `admin` or `user`. Restricted to admin privilege |
+| `user del <name>` | Remove an account. Restricted to admin privilege. `root` and the active user cannot be removed |
+| `su <name>` | Switch the active user session |
+| `chown <user> <path>` | Set the owner recorded in `/etc/perms.db`. Restricted to admin privilege |
+| `chmod <rw\|ro\|rwx\|r-x\|none> <path>` | Set read and write bits recorded in `/etc/perms.db` |
+
+File ownership and mode bits in `/etc/perms.db` are checked together with path normalization and the protected prefixes `/sys`, `/boot`, `/etc`, `/kernel`, `/aliases.cfg`, `/packages.db`, `/store`, and `/store/registry.db`. `root` may read and write files subject to those protected-path and policy rules. Non-root users cannot modify protected files or unowned files that lack write permission. Newly created files are owned by the active user. `store exec` applies the same ownership checks. Status labels are amber and user names, UIDs, roles, paths, and data are green; piped and redirected output stays free of ANSI sequences. `su` works from `>` and from the `store>` session.
 
 ## 9. Command reference
 
