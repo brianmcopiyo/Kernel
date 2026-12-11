@@ -20,6 +20,9 @@ SRCS := \
 	core/store.c \
 	core/auth.c \
 	core/smp.c \
+	core/smp/lock.c \
+	core/smp/dispatch.c \
+	core/smp/cmd.c \
 	core/memory.c \
 	core/gpu.c \
 	drivers/net/e1000.c \
