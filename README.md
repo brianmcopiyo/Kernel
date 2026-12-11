@@ -47,7 +47,7 @@ The kernel scans PCI, initializes the AHCI controller at class `1/6`, registers 
 
 AHCI DMA reads and writes 512-byte sectors. Registered disks appear as `sd*` devices. `disks` lists active AHCI ports and registered block devices. `readtest` reads sector 0 of the first block device and prints its first 16 bytes in hexadecimal.
 
-The filesystem uses magic `RFS1` (`0x52465331`). The superblock occupies LBA 1 and holds up to 32 entries. Each entry is a file or a directory and records its parent directory. The root directory is the starting working directory. File data starts at LBA 8. Names are at most 31 characters, and paths may be absolute or relative, including `.` and `..`. `mkdir` creates an empty folder under the resolved parent. `rmdir` removes an empty directory that is not the current working directory. Recursive removal deletes a directory together with its files and nested directories. File copy duplicates stored bytes and preserves the compression flag. Capacity reporting counts used entries, allocated file sectors, and stored file bytes. Compression stores a lossless run-length encoding of a file and marks it compressed. Decompression restores the original bytes into an uncompressed file. `cd` changes the current directory, and `pwd` prints its path. `ls` lists the current directory and marks folders with a trailing slash. `mv` renames an entry or moves it into another directory. Append rebuilds a file with its previous contents plus the new bytes and reallocates sectors when needed. An appended file cannot exceed 4096 bytes. Truncation keeps the leading bytes of a file, or extends it with zero bytes, then rewrites the file and persists the superblock. A truncated file cannot exceed 4096 bytes. Directory changes and folder updates persist through the superblock. Rename updates an entry name, and a move also updates the parent directory. If the destination path names an existing directory, the entry is placed inside that directory under its current name. A destination name that already exists in the target directory is rejected. A directory cannot be moved into itself or into one of its descendants. These updates persist through the superblock. Moving a directory keeps its descendants attached and refreshes their parent links.
+The filesystem uses magic `RFS1` (`0x52465331`). The superblock occupies LBA 1 and holds up to 32 entries. Each entry is a file or a directory and records its parent directory. The root directory is the starting working directory. File data starts at LBA 8. Names are at most 31 characters, and paths may be absolute or relative, including `.` and `..`. `mkdir` creates an empty folder under the resolved parent. `rmdir` removes an empty directory that is not the current working directory. `rmdir -r` deletes a directory together with its files and nested directories. `cp` copies a file. `df` reports filesystem capacity. `compress` writes a compressed copy, and `decompress` restores the original bytes. File copy duplicates stored bytes and preserves the compression flag. Capacity reporting counts used entries, allocated file sectors, and stored file bytes. Compression stores a lossless run-length encoding of a file and marks it compressed. Decompression restores the original bytes into an uncompressed file. `cd` changes the current directory, and `pwd` prints its path. `ls` lists the current directory and marks folders with a trailing slash. `mv` renames an entry or moves it into another directory. Append rebuilds a file with its previous contents plus the new bytes and reallocates sectors when needed. An appended file cannot exceed 4096 bytes. Truncation keeps the leading bytes of a file, or extends it with zero bytes, then rewrites the file and persists the superblock. A truncated file cannot exceed 4096 bytes. Directory changes and folder updates persist through the superblock. Rename updates an entry name, and a move also updates the parent directory. If the destination path names an existing directory, the entry is placed inside that directory under its current name. A destination name that already exists in the target directory is rejected. A directory cannot be moved into itself or into one of its descendants. These updates persist through the superblock. Moving a directory keeps its descendants attached and refreshes their parent links.
 
 Example session:
 
@@ -67,8 +67,19 @@ cat docs/note.txt
 mv docs/note.txt docs/readme.txt
 mv docs/readme.txt docs
 cat docs/readme.txt
+cp docs/readme.txt docs/copy.txt
+compress docs/copy.txt docs/copy.rz
+decompress docs/copy.rz docs/copy.out
+cat docs/copy.out
+df
 rm docs/readme.txt
+rm docs/copy.txt
+rm docs/copy.rz
+rm docs/copy.out
 rmdir docs
+mkdir tree
+write tree/leaf.txt data
+rmdir -r tree
 ls
 rm hello.txt
 ```
@@ -85,15 +96,19 @@ rm hello.txt
 | `disks` | List AHCI ports and block devices |
 | `readtest` | Read sector 0 and print the first 16 bytes |
 | `ls` | List files and directories in the current directory |
-| `stat <filename>` | Print name, size, starting sector, and type |
+| `stat <filename>` | Print name, size, starting sector, type, and compression state |
 | `cat <filename>` | Print file contents |
 | `write <filename> <text>` | Create or replace a file |
 | `append <filename> <text>` | Append text to a file, creating it if needed |
 | `truncate <filename> <size>` | Set a file size, keeping leading bytes or extending with zeros |
 | `rm <filename>` | Delete a file |
+| `cp <src> <dst>` | Copy a file |
 | `mv <old> <new>` | Rename or move a file or directory |
 | `mkdir <path>` | Create a directory |
-| `rmdir <path>` | Remove an empty directory |
+| `rmdir [-r] <path>` | Remove an empty directory, or remove a directory tree with `-r` |
 | `cd <path>` | Change the current directory |
 | `pwd` | Print the current directory path |
+| `df` | Print entry usage, allocated sectors, and stored file bytes |
+| `compress <src> <dst>` | Write a lossless compressed copy of a file |
+| `decompress <src> <dst>` | Restore a compressed file into an uncompressed file |
 | `clear` | Clear the console |
