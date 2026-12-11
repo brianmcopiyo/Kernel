@@ -18,6 +18,8 @@ static mem_alloc_record_t alloc_table[MEM_MAX_ALLOCS];
 static uint32_t alloc_sequence = 0;
 static int memory_ready = 0;
 
+static int find_free_record(void);
+
 static int text_equal(const char *a, const char *b) {
     size_t i = 0;
     if (a == 0 || b == 0) {
@@ -211,6 +213,7 @@ static void account_usable(mem_pool_id_t pool, uint64_t base, uint64_t length) {
 static int extent_bounds_ok(mem_pool_id_t pool, uint64_t address, uint64_t pages) {
     uint64_t bytes;
     uint64_t end;
+    const mem_pool_t *record;
     if ((uint32_t)pool >= MEM_MAX_POOLS || address == 0 || pages == 0) {
         return 0;
     }
@@ -228,13 +231,69 @@ static int extent_bounds_ok(mem_pool_id_t pool, uint64_t address, uint64_t pages
     if (end <= address) {
         return 0;
     }
-    if (pool == MEM_POOL_DMA && address >= MEM_HIGH_LIMIT) {
+    if (pool == MEM_POOL_DMA && end > MEM_DMA_LIMIT) {
         return 0;
     }
-    if (pool == MEM_POOL_HIGH && end < MEM_HIGH_LIMIT && address < MEM_HIGH_LIMIT) {
-        return 1;
+    if (pool == MEM_POOL_NORMAL && address >= MEM_HIGH_LIMIT) {
+        return 0;
+    }
+    if (pool == MEM_POOL_HIGH && address < MEM_HIGH_LIMIT) {
+        return 0;
+    }
+    record = &pool_table[(uint32_t)pool];
+    if (record->limit_addr > record->base_addr && pool == MEM_POOL_DEVICE) {
+        if (address < record->base_addr && end > MEM_DMA_LIMIT) {
+            return 1;
+        }
     }
     return 1;
+}
+
+static int pool_range_ok(mem_pool_id_t pool, uint64_t address, uint64_t pages) {
+    return extent_bounds_ok(pool, address, pages);
+}
+
+static int allocate_pool_pages(mem_pool_id_t pool, uint64_t pages, uint64_t *out_phys) {
+    uint64_t held[64];
+    uint32_t held_count = 0;
+    uint32_t attempt;
+    int found = 0;
+    if (out_phys == 0 || pages == 0) {
+        return -1;
+    }
+    for (attempt = 0; attempt < 64U; attempt++) {
+        void *phys_ptr = pages == 1 ? pmm_alloc_page() : pmm_alloc_pages((size_t)pages);
+        uint64_t phys;
+        if (phys_ptr == 0) {
+            break;
+        }
+        phys = (uint64_t)(uintptr_t)phys_ptr;
+        if (pool_range_ok(pool, phys, pages)) {
+            *out_phys = phys;
+            found = 1;
+            break;
+        }
+        held[held_count++] = phys;
+    }
+    for (attempt = 0; attempt < held_count; attempt++) {
+        pmm_free_pages((void *)(uintptr_t)held[attempt], (size_t)pages);
+    }
+    return found ? 0 : -1;
+}
+
+static void restore_cached_extent(mem_pool_id_t pool, uint64_t address, uint64_t pages) {
+    int slot = find_free_record();
+    if (slot < 0 || address == 0 || pages == 0) {
+        return;
+    }
+    alloc_table[slot].pool = pool;
+    alloc_table[slot].address = address;
+    alloc_table[slot].offset = address;
+    alloc_table[slot].pages = pages;
+    alloc_table[slot].charged = pages * PMM_PAGE_SIZE;
+    alloc_table[slot].bytes = 0;
+    alloc_table[slot].cached = 1;
+    alloc_table[slot].active = 0;
 }
 
 void mem_init(void) {
@@ -397,7 +456,8 @@ static int take_cached_extent(mem_pool_id_t pool, uint64_t pages, uint64_t *out_
     int best = -1;
     uint32_t i;
     for (i = 0; i < MEM_MAX_ALLOCS; i++) {
-        if (alloc_table[i].cached && alloc_table[i].pool == pool && alloc_table[i].pages >= pages) {
+        if (alloc_table[i].cached && alloc_table[i].pool == pool && alloc_table[i].pages >= pages &&
+            pool_range_ok(pool, alloc_table[i].address, pages)) {
             if (best < 0 || alloc_table[i].pages < alloc_table[best].pages) {
                 best = (int)i;
             }
@@ -556,19 +616,17 @@ uint64_t mem_pool_alloc(mem_pool_id_t pool, uint64_t bytes) {
         reused = 1;
     }
     if (!reused) {
-        phys_ptr = pages == 1 ? pmm_alloc_page() : pmm_alloc_pages((size_t)pages);
-        if (phys_ptr == 0) {
+        if (allocate_pool_pages(pool, pages, &phys) != 0 || phys == 0) {
             spinlock_release(&mem_lock);
             return 0;
         }
-        phys = (uint64_t)(uintptr_t)phys_ptr;
-        if (phys == 0) {
-            spinlock_release(&mem_lock);
-            return 0;
-        }
+        phys_ptr = (void *)(uintptr_t)phys;
+        (void)phys_ptr;
     }
     if (!extent_bounds_ok(pool, phys, pages)) {
-        if (!reused) {
+        if (reused) {
+            restore_cached_extent(pool, phys, pages);
+        } else {
             pmm_free_pages((void *)(uintptr_t)phys, (size_t)pages);
         }
         spinlock_release(&mem_lock);
@@ -578,14 +636,27 @@ uint64_t mem_pool_alloc(mem_pool_id_t pool, uint64_t bytes) {
         uint64_t virt_addr = 0;
         uint64_t dma_addr = 0;
         if (bind_frame_mapping(phys, pages, &virt_addr, &dma_addr) != 0) {
-            if (!reused) {
+            if (reused) {
+                restore_cached_extent(pool, phys, pages);
+            } else {
                 pmm_free_pages((void *)(uintptr_t)phys, (size_t)pages);
             }
             spinlock_release(&mem_lock);
             return 0;
         }
-        if (pool == MEM_POOL_DMA && dma_addr >= MEM_HIGH_LIMIT) {
-            if (!reused) {
+        if (pool == MEM_POOL_DMA && (dma_addr >= MEM_DMA_LIMIT || dma_addr != phys)) {
+            if (reused) {
+                restore_cached_extent(pool, phys, pages);
+            } else {
+                pmm_free_pages((void *)(uintptr_t)phys, (size_t)pages);
+            }
+            spinlock_release(&mem_lock);
+            return 0;
+        }
+        if (dma_addr != phys || virt_addr == 0) {
+            if (reused) {
+                restore_cached_extent(pool, phys, pages);
+            } else {
                 pmm_free_pages((void *)(uintptr_t)phys, (size_t)pages);
             }
             spinlock_release(&mem_lock);
@@ -640,19 +711,20 @@ int mem_pool_free(mem_pool_id_t pool, uint64_t bytes) {
     record = &alloc_table[found];
     if (bytes > pool_table[idx].total_bytes || record->charged > pool_table[idx].used_bytes ||
         !extent_bounds_ok(pool, record->address, record->pages) ||
-        record->charged != record->pages * PMM_PAGE_SIZE || check_guard(record) != 0) {
+        record->charged != record->pages * PMM_PAGE_SIZE || check_guard(record) != 0 ||
+        record->frame != record->address || record->dma_addr != record->address ||
+        record->virt_addr == 0 ||
+        vmm_virt_to_phys((const void *)(uintptr_t)record->virt_addr) != record->address) {
+        spinlock_release(&mem_lock);
+        return -1;
+    }
+    if (pool == MEM_POOL_DMA && record->dma_addr + record->charged > MEM_DMA_LIMIT) {
         spinlock_release(&mem_lock);
         return -1;
     }
     pool_table[idx].used_bytes -= record->charged;
     if (pool_table[idx].alloc_count > 0) {
         pool_table[idx].alloc_count--;
-    }
-        if (record->frame != record->address || record->dma_addr != record->address ||
-        record->virt_addr == 0 ||
-        vmm_virt_to_phys((const void *)(uintptr_t)record->virt_addr) != record->address) {
-        spinlock_release(&mem_lock);
-        return -1;
     }
     record->active = 0;
     record->cached = 1;
