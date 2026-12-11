@@ -9,6 +9,7 @@
 
 static keyboard_char_callback_t char_callback = 0;
 static uint8_t shift_held = 0;
+static uint8_t extended_scancode = 0;
 
 static char apply_shift(char c) {
     if (c >= 'a' && c <= 'z') {
@@ -51,6 +52,14 @@ static const char scancode_set1[128] = {
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
 };
 
+static void emit_char(char c) {
+    if (char_callback != 0) {
+        char_callback(c);
+    } else {
+        console_putc(c);
+    }
+}
+
 void ps2_keyboard_init(void) {
     while ((port_inb(PS2_STATUS_PORT) & PS2_STATUS_OBF) != 0) {
         (void)port_inb(PS2_DATA_PORT);
@@ -65,7 +74,28 @@ void ps2_keyboard_set_callback(keyboard_char_callback_t cb) {
 void ps2_keyboard_handle_interrupt(void) {
     if ((port_inb(PS2_STATUS_PORT) & PS2_STATUS_OBF) != 0) {
         uint8_t scancode = port_inb(PS2_DATA_PORT);
-        if (scancode == 0x2AU || scancode == 0x36U) {
+        if (scancode == 0xE0U) {
+            extended_scancode = 1;
+        } else if (extended_scancode != 0) {
+            extended_scancode = 0;
+            if ((scancode & 0x80U) == 0) {
+                char arrow = 0;
+                if (scancode == 0x48U) {
+                    arrow = 'A';
+                } else if (scancode == 0x50U) {
+                    arrow = 'B';
+                } else if (scancode == 0x4DU) {
+                    arrow = 'C';
+                } else if (scancode == 0x4BU) {
+                    arrow = 'D';
+                }
+                if (arrow != 0) {
+                    emit_char('\x1b');
+                    emit_char('[');
+                    emit_char(arrow);
+                }
+            }
+        } else if (scancode == 0x2AU || scancode == 0x36U) {
             shift_held = 1;
         } else if (scancode == 0xAAU || scancode == 0xB6U) {
             shift_held = 0;
@@ -75,11 +105,7 @@ void ps2_keyboard_handle_interrupt(void) {
                 if (shift_held != 0) {
                     c = apply_shift(c);
                 }
-                if (char_callback != 0) {
-                    char_callback(c);
-                } else {
-                    console_putc(c);
-                }
+                emit_char(c);
             }
         }
     }

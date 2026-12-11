@@ -6,5 +6,8 @@ void shell_handle_char(char c);
 int shell_execute_line(const char *line);
 int shell_set_var(const char *name, const char *value);
 const char *shell_get_var(const char *name);
+int shell_set_alias(const char *name, const char *expansion);
+const char *shell_get_alias(const char *name);
+int shell_source_script(const char *path);
 
 #endif

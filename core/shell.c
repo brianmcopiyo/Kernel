@@ -14,8 +14,13 @@
 #define SHELL_ENV_MAX 16U
 #define SHELL_ENV_NAME_MAX 32U
 #define SHELL_ENV_VAL_MAX 64U
+#define SHELL_ALIAS_MAX 16U
+#define SHELL_ALIAS_NAME_MAX 24U
+#define SHELL_ALIAS_VAL_MAX 80U
+#define SHELL_SCRIPT_DEPTH_MAX 4U
+#define SHELL_ALIASES_FILE "/aliases.cfg"
 #define SHELL_EXPAND_MAX 512U
-#define SHELL_EXECUTE_DEPTH_MAX 48U
+#define SHELL_ALIAS_DEPTH_MAX 8U
 
 enum chain_op {
     CHAIN_END = 0,
@@ -35,6 +40,11 @@ enum entry_sort_mode {
     SORT_SIZE = 2
 };
 
+enum esc_state {
+    ESC_NONE = 0,
+    ESC_BRACKET = 1
+};
+
 struct list_options {
     enum entry_filter_mode filter;
     enum entry_sort_mode sort;
@@ -52,14 +62,25 @@ struct shell_env_entry {
     int active;
 };
 
+struct shell_alias_entry {
+    char name[SHELL_ALIAS_NAME_MAX];
+    char expansion[SHELL_ALIAS_VAL_MAX];
+    int active;
+};
+
 static char line_buffer[SHELL_LINE_MAX];
 static unsigned int line_length = 0;
+static unsigned int cursor_pos = 0;
+static enum esc_state escape_state = ESC_NONE;
 
 static char history_entries[SHELL_HISTORY_MAX][SHELL_LINE_MAX];
 static size_t history_count = 0;
+static int history_nav_index = -1;
 
 static struct shell_env_entry env_table[SHELL_ENV_MAX];
-static unsigned int execute_depth = 0;
+static struct shell_alias_entry alias_table[SHELL_ALIAS_MAX];
+static unsigned int script_depth = 0;
+static unsigned int alias_depth = 0;
 
 static int str_equals(const char *a, const char *b) {
     while (*a != '\0' && *b != '\0') {
@@ -142,6 +163,10 @@ static int is_var_char(char c) {
            c == '_';
 }
 
+static int is_alias_char(char c) {
+    return is_var_char(c) || c == '-';
+}
+
 int shell_set_var(const char *name, const char *value) {
     if (name == 0 || *name == '\0' || value == 0) {
         return -1;
@@ -185,157 +210,142 @@ const char *shell_get_var(const char *name) {
     return 0;
 }
 
-static void expand_vars(const char *src, char *dst, size_t cap) {
-    if (cap == 0) {
-        return;
+int shell_set_alias(const char *name, const char *expansion) {
+    if (name == 0 || *name == '\0' || expansion == 0 || *expansion == '\0') {
+        return -1;
     }
-    if (src == 0) {
-        dst[0] = '\0';
-        return;
-    }
-
-    size_t out = 0;
-    while (*src != '\0' && out + 1U < cap) {
-        if (*src != '$') {
-            dst[out++] = *src++;
-            continue;
-        }
-
-        src++;
-        if (*src == '$') {
-            dst[out++] = '$';
-            src++;
-            continue;
-        }
-
-        int braced = 0;
-        if (*src == '{') {
-            braced = 1;
-            src++;
-        }
-
-        if (!is_var_char(*src) || (*src >= '0' && *src <= '9')) {
-            dst[out++] = '$';
-            if (braced && out + 1U < cap) {
-                dst[out++] = '{';
-            }
-            continue;
-        }
-
-        char name[SHELL_ENV_NAME_MAX];
-        size_t nlen = 0;
-        int too_long = 0;
-        while (is_var_char(*src)) {
-            if (nlen + 1U < sizeof(name)) {
-                name[nlen++] = *src;
-            } else {
-                too_long = 1;
-            }
-            src++;
-        }
-        name[nlen] = '\0';
-        if (braced && *src == '}') {
-            src++;
-        }
-
-        const char *val = too_long ? 0 : shell_get_var(name);
-        if (val == 0) {
-            val = "";
-        }
-        while (*val != '\0' && out + 1U < cap) {
-            dst[out++] = *val++;
-        }
-    }
-    dst[out] = '\0';
-}
-
-static int is_blank_line(const char *s) {
-    if (s == 0) {
-        return 1;
-    }
-    while (*s == ' ') {
-        s++;
-    }
-    return *s == '\0';
-}
-
-static void history_add(const char *line) {
-    if (line == 0 || is_blank_line(line)) {
-        return;
-    }
-    if (history_count == SHELL_HISTORY_MAX) {
-        for (size_t i = 1; i < SHELL_HISTORY_MAX; i++) {
-            copy_str(history_entries[i - 1U], history_entries[i], SHELL_LINE_MAX);
-        }
-        history_count--;
-    }
-    copy_str(history_entries[history_count], line, SHELL_LINE_MAX);
-    history_count++;
-}
-
-static int resolve_history_recall(const char *line, char *out, size_t cap) {
-    const char *p = line;
-    while (*p == ' ') {
-        p++;
-    }
-    if (p[0] != '!') {
-        copy_str(out, line, cap);
-        return 0;
-    }
-
-    if (p[1] == '!') {
-        const char *rest = p + 2;
-        while (*rest == ' ') {
-            rest++;
-        }
-        if (*rest != '\0' || history_count == 0) {
+    for (size_t i = 0; name[i] != '\0'; i++) {
+        if (!is_alias_char(name[i])) {
             return -1;
         }
-        copy_str(out, history_entries[history_count - 1U], cap);
-        return 1;
     }
 
-    if (p[1] >= '0' && p[1] <= '9') {
-        size_t idx = 0;
-        const char *q = p + 1;
-        while (*q >= '0' && *q <= '9') {
-            idx = (idx * 10U) + (size_t)(*q - '0');
-            q++;
+    size_t free_idx = SHELL_ALIAS_MAX;
+    for (size_t i = 0; i < SHELL_ALIAS_MAX; i++) {
+        if (alias_table[i].active && str_equals(alias_table[i].name, name)) {
+            copy_str(alias_table[i].expansion, expansion, sizeof(alias_table[i].expansion));
+            return 0;
         }
-        while (*q == ' ') {
-            q++;
+        if (!alias_table[i].active && free_idx == SHELL_ALIAS_MAX) {
+            free_idx = i;
         }
-        if (*q != '\0' || idx == 0 || idx > history_count) {
-            return -1;
-        }
-        copy_str(out, history_entries[idx - 1U], cap);
-        return 1;
     }
 
-    if (p[1] == '\0') {
+    if (free_idx == SHELL_ALIAS_MAX) {
         return -1;
     }
 
-    const char *prefix = p + 1;
-    size_t prefix_len = 0;
-    while (prefix[prefix_len] != '\0' && prefix[prefix_len] != ' ') {
-        prefix_len++;
-    }
-    if (prefix_len == 0) {
+    copy_str(alias_table[free_idx].name, name, sizeof(alias_table[free_idx].name));
+    copy_str(alias_table[free_idx].expansion, expansion, sizeof(alias_table[free_idx].expansion));
+    alias_table[free_idx].active = 1;
+    return 0;
+}
+
+static int shell_unset_alias(const char *name) {
+    if (name == 0 || *name == '\0') {
         return -1;
     }
-    for (size_t i = history_count; i > 0; i--) {
-        const char *entry = history_entries[i - 1U];
-        size_t k = 0;
-        while (k < prefix_len && entry[k] == prefix[k]) {
-            k++;
-        }
-        if (k == prefix_len) {
-            copy_str(out, entry, cap);
-            return 1;
+    for (size_t i = 0; i < SHELL_ALIAS_MAX; i++) {
+        if (alias_table[i].active && str_equals(alias_table[i].name, name)) {
+            alias_table[i].active = 0;
+            alias_table[i].name[0] = '\0';
+            alias_table[i].expansion[0] = '\0';
+            return 0;
         }
     }
     return -1;
+}
+
+const char *shell_get_alias(const char *name) {
+    if (name == 0 || *name == '\0') {
+        return 0;
+    }
+    for (size_t i = 0; i < SHELL_ALIAS_MAX; i++) {
+        if (alias_table[i].active && str_equals(alias_table[i].name, name)) {
+            return alias_table[i].expansion;
+        }
+    }
+    return 0;
+}
+
+static int persist_aliases_to_vfs(void) {
+    if (!vfs_is_mounted()) {
+        return -1;
+    }
+    char out_buf[SHELL_CAT_BUF_MAX];
+    size_t pos = 0;
+    for (size_t i = 0; i < SHELL_ALIAS_MAX && pos + 8U < sizeof(out_buf); i++) {
+        if (!alias_table[i].active) {
+            continue;
+        }
+        const char *prefix = "alias ";
+        for (size_t k = 0; prefix[k] != '\0' && pos + 1U < sizeof(out_buf); k++) {
+            out_buf[pos++] = prefix[k];
+        }
+        for (size_t k = 0; alias_table[i].name[k] != '\0' && pos + 1U < sizeof(out_buf); k++) {
+            out_buf[pos++] = alias_table[i].name[k];
+        }
+        if (pos + 1U < sizeof(out_buf)) {
+            out_buf[pos++] = '=';
+        }
+        for (size_t k = 0; alias_table[i].expansion[k] != '\0' && pos + 1U < sizeof(out_buf); k++) {
+            out_buf[pos++] = alias_table[i].expansion[k];
+        }
+        if (pos + 1U < sizeof(out_buf)) {
+            out_buf[pos++] = '\n';
+        }
+    }
+    out_buf[pos] = '\0';
+    return vfs_write_file(SHELL_ALIASES_FILE, out_buf, pos);
+}
+
+static void expand_vars(const char *src, char *dst, size_t dst_cap) {
+    if (dst_cap == 0) {
+        return;
+    }
+    size_t out_pos = 0;
+    size_t i = 0;
+    while (src[i] != '\0' && out_pos + 1U < dst_cap) {
+        if (src[i] == '$' && is_var_char(src[i + 1U])) {
+            char var_name[SHELL_ENV_NAME_MAX];
+            size_t vlen = 0;
+            i++;
+            while (is_var_char(src[i])) {
+                if (vlen + 1U < sizeof(var_name)) {
+                    var_name[vlen++] = src[i];
+                }
+                i++;
+            }
+            var_name[vlen] = '\0';
+
+            const char *val = shell_get_var(var_name);
+            if (val != 0) {
+                for (size_t j = 0; val[j] != '\0' && out_pos + 1U < dst_cap; j++) {
+                    dst[out_pos++] = val[j];
+                }
+            }
+        } else {
+            dst[out_pos++] = src[i++];
+        }
+    }
+    dst[out_pos] = '\0';
+}
+
+static void record_history(const char *cmd) {
+    if (cmd == 0 || *cmd == '\0' || str_starts_with(cmd, "history")) {
+        return;
+    }
+    if (history_count > 0 && str_equals(history_entries[history_count - 1U], cmd)) {
+        return;
+    }
+    if (history_count < SHELL_HISTORY_MAX) {
+        copy_str(history_entries[history_count++], cmd, SHELL_LINE_MAX);
+        return;
+    }
+    for (size_t i = 0; i + 1U < SHELL_HISTORY_MAX; i++) {
+        copy_str(history_entries[i], history_entries[i + 1U], SHELL_LINE_MAX);
+    }
+    copy_str(history_entries[SHELL_HISTORY_MAX - 1U], cmd, SHELL_LINE_MAX);
 }
 
 static const char *next_token(const char *p, char *out_tok, size_t out_cap) {
@@ -396,6 +406,44 @@ static const char *next_chain_stage(const char *cursor, char *out_stage, size_t 
 
 static void print_prompt(void) {
     console_puts("> ");
+}
+
+static void redraw_input_line(unsigned int prev_len, unsigned int prev_cursor) {
+    while (prev_cursor > 0U) {
+        console_putc('\b');
+        prev_cursor--;
+    }
+    for (unsigned int i = 0; i < line_length; i++) {
+        console_putc(line_buffer[i]);
+    }
+    for (unsigned int i = line_length; i < prev_len; i++) {
+        console_putc(' ');
+    }
+    for (unsigned int i = line_length; i < prev_len; i++) {
+        console_putc('\b');
+    }
+    unsigned int tail = line_length;
+    while (tail > cursor_pos) {
+        console_putc('\b');
+        tail--;
+    }
+}
+
+static void load_history_into_line(int idx) {
+    unsigned int prev_len = line_length;
+    unsigned int prev_cursor = cursor_pos;
+    if (idx < 0 || (size_t)idx >= history_count) {
+        line_buffer[0] = '\0';
+        line_length = 0;
+        cursor_pos = 0;
+        history_nav_index = -1;
+    } else {
+        copy_str(line_buffer, history_entries[(size_t)idx], sizeof(line_buffer));
+        line_length = (unsigned int)str_len(line_buffer);
+        cursor_pos = line_length;
+        history_nav_index = idx;
+    }
+    redraw_input_line(prev_len, prev_cursor);
 }
 
 static void print_hex_byte(uint8_t byte) {
@@ -690,11 +738,6 @@ static int run_find(const char *arg) {
     return 0;
 }
 
-static int execute_single_command(const char *cmd);
-static int execute_chain(const char *line);
-
-int shell_execute_line(const char *line);
-
 static int run_repeat(const char *arg) {
     char tok[64];
     size_t count = 0;
@@ -727,6 +770,285 @@ static int run_repeat(const char *arg) {
         last_status = shell_execute_line(cur);
     }
     return last_status;
+}
+
+static int run_history(const char *arg) {
+    char tok[32];
+    const char *rest = next_token(arg, tok, sizeof(tok));
+    if (tok[0] == '\0') {
+        for (size_t i = 0; i < history_count; i++) {
+            console_put_dec(i + 1U);
+            console_puts(": ");
+            console_puts(history_entries[i]);
+            console_puts("\n");
+        }
+        return 0;
+    }
+
+    if (str_equals(tok, "run")) {
+        char idx_tok[32];
+        (void)next_token(rest, idx_tok, sizeof(idx_tok));
+        size_t idx = 0;
+        if (parse_size_dec(idx_tok, &idx) != 0 || idx == 0 || idx > history_count) {
+            console_puts("Usage: history run <1..N>\n");
+            return -1;
+        }
+        return shell_execute_line(history_entries[idx - 1U]);
+    }
+
+    console_puts("Usage: history [run <index>]\n");
+    return -1;
+}
+
+static int run_set(const char *arg) {
+    char name[SHELL_ENV_NAME_MAX];
+    const char *val = next_token(arg, name, sizeof(name));
+    if (name[0] == '\0') {
+        console_puts("Usage: set <NAME> <VALUE>\n");
+        return -1;
+    }
+
+    char split_name[SHELL_ENV_NAME_MAX];
+    char split_val[SHELL_ENV_VAL_MAX];
+    size_t eq = 0;
+    while (name[eq] != '\0' && name[eq] != '=') {
+        eq++;
+    }
+    if (name[eq] == '=') {
+        size_t i = 0;
+        while (i < eq && i + 1U < sizeof(split_name)) {
+            split_name[i] = name[i];
+            i++;
+        }
+        split_name[i] = '\0';
+        copy_str(split_val, name + eq + 1U, sizeof(split_val));
+        if (split_name[0] == '\0') {
+            console_puts("Usage: set <NAME> <VALUE>\n");
+            return -1;
+        }
+        if (shell_set_var(split_name, split_val) != 0) {
+            console_puts("Set failed: ");
+            console_puts(split_name);
+            console_puts("\n");
+            return -1;
+        }
+        console_puts(split_name);
+        console_puts("=");
+        console_puts(split_val);
+        console_puts("\n");
+        return 0;
+    }
+
+    if (*val == '\0') {
+        console_puts("Usage: set <NAME> <VALUE>\n");
+        return -1;
+    }
+    if (shell_set_var(name, val) != 0) {
+        console_puts("Set failed: ");
+        console_puts(name);
+        console_puts("\n");
+        return -1;
+    }
+    console_puts(name);
+    console_puts("=");
+    console_puts(val);
+    console_puts("\n");
+    return 0;
+}
+
+static int run_env(void) {
+    for (size_t i = 0; i < SHELL_ENV_MAX; i++) {
+        if (env_table[i].active) {
+            console_puts("  ");
+            console_puts(env_table[i].name);
+            console_puts("=");
+            console_puts(env_table[i].value);
+            console_puts("\n");
+        }
+    }
+    return 0;
+}
+
+static int run_alias(const char *arg) {
+    while (*arg == ' ') {
+        arg++;
+    }
+    if (*arg == '\0') {
+        for (size_t i = 0; i < SHELL_ALIAS_MAX; i++) {
+            if (alias_table[i].active) {
+                console_puts("  ");
+                console_puts(alias_table[i].name);
+                console_puts("=");
+                console_puts(alias_table[i].expansion);
+                console_puts("\n");
+            }
+        }
+        return 0;
+    }
+
+    char name[SHELL_ALIAS_NAME_MAX];
+    size_t nlen = 0;
+    const char *p = arg;
+    while (*p != '\0' && *p != '=' && *p != ' ') {
+        if (nlen + 1U < sizeof(name)) {
+            name[nlen++] = *p;
+        }
+        p++;
+    }
+    name[nlen] = '\0';
+
+    const char *expansion = 0;
+    if (*p == '=') {
+        expansion = p + 1;
+    } else {
+        while (*p == ' ') {
+            p++;
+        }
+        expansion = p;
+    }
+
+    if (name[0] == '\0' || expansion == 0 || *expansion == '\0') {
+        console_puts("Usage: alias <name>=<command> or alias <name> <command>\n");
+        return -1;
+    }
+
+    if (shell_set_alias(name, expansion) != 0) {
+        console_puts("Alias failed: ");
+        console_puts(name);
+        console_puts("\n");
+        return -1;
+    }
+
+    (void)persist_aliases_to_vfs();
+    console_puts("alias ");
+    console_puts(name);
+    console_puts("=");
+    console_puts(expansion);
+    console_puts("\n");
+    return 0;
+}
+
+static int run_unalias(const char *arg) {
+    char name[SHELL_ALIAS_NAME_MAX];
+    (void)next_token(arg, name, sizeof(name));
+    if (name[0] == '\0') {
+        console_puts("Usage: unalias <name>\n");
+        return -1;
+    }
+    if (shell_unset_alias(name) != 0) {
+        console_puts("Alias not found: ");
+        console_puts(name);
+        console_puts("\n");
+        return -1;
+    }
+    (void)persist_aliases_to_vfs();
+    console_puts("Removed alias ");
+    console_puts(name);
+    console_puts("\n");
+    return 0;
+}
+
+int shell_source_script(const char *path) {
+    if (path == 0 || *path == '\0') {
+        return -1;
+    }
+    if (!vfs_is_mounted()) {
+        console_puts("Filesystem not mounted.\n");
+        return -1;
+    }
+    if (script_depth >= SHELL_SCRIPT_DEPTH_MAX) {
+        console_puts("Script nesting limit reached.\n");
+        return -1;
+    }
+
+    char buf[SHELL_CAT_BUF_MAX];
+    size_t read_bytes = 0;
+    if (vfs_read_file(path, buf, SHELL_CAT_BUF_MAX - 1U, &read_bytes) != 0) {
+        console_puts("Script not found: ");
+        console_puts(path);
+        console_puts("\n");
+        return -1;
+    }
+    buf[read_bytes] = '\0';
+
+    script_depth++;
+    int last_status = 0;
+    size_t i = 0;
+    while (i < read_bytes) {
+        char line[SHELL_LINE_MAX];
+        size_t llen = 0;
+        while (i < read_bytes && buf[i] != '\n' && buf[i] != '\r') {
+            if (llen + 1U < sizeof(line)) {
+                line[llen++] = buf[i];
+            }
+            i++;
+        }
+        while (i < read_bytes && (buf[i] == '\n' || buf[i] == '\r')) {
+            i++;
+        }
+        line[llen] = '\0';
+        if (line[0] == '\0' || line[0] == '#') {
+            continue;
+        }
+        last_status = shell_execute_line(line);
+    }
+    script_depth--;
+    return last_status;
+}
+
+static void load_aliases_from_vfs(void) {
+    if (!vfs_is_mounted()) {
+        return;
+    }
+
+    char buf[SHELL_CAT_BUF_MAX];
+    size_t read_bytes = 0;
+    if (vfs_read_file(SHELL_ALIASES_FILE, buf, SHELL_CAT_BUF_MAX - 1U, &read_bytes) != 0) {
+        return;
+    }
+    buf[read_bytes] = '\0';
+
+    size_t i = 0;
+    while (i < read_bytes) {
+        char line[SHELL_LINE_MAX];
+        size_t llen = 0;
+        while (i < read_bytes && buf[i] != '\n' && buf[i] != '\r') {
+            if (llen + 1U < sizeof(line)) {
+                line[llen++] = buf[i];
+            }
+            i++;
+        }
+        while (i < read_bytes && (buf[i] == '\n' || buf[i] == '\r')) {
+            i++;
+        }
+        line[llen] = '\0';
+        if (!str_starts_with(line, "alias ")) {
+            continue;
+        }
+        const char *p = line + 6;
+        char name[SHELL_ALIAS_NAME_MAX];
+        size_t nlen = 0;
+        while (*p != '\0' && *p != '=') {
+            if (nlen + 1U < sizeof(name)) {
+                name[nlen++] = *p;
+            }
+            p++;
+        }
+        name[nlen] = '\0';
+        if (*p == '=' && name[0] != '\0' && p[1] != '\0') {
+            (void)shell_set_alias(name, p + 1);
+        }
+    }
+}
+
+static int run_source(const char *arg) {
+    char path[VFS_PATH_MAX];
+    (void)next_token(arg, path, sizeof(path));
+    if (path[0] == '\0') {
+        console_puts("Usage: source <script>\n");
+        return -1;
+    }
+    return shell_source_script(path);
 }
 
 static int run_stat(const char *arg) {
@@ -1171,103 +1493,48 @@ static int run_df(void) {
     return 0;
 }
 
-static int run_history(const char *arg) {
-    char tok[16];
-    const char *cur = arg;
-    while (*cur == ' ') {
-        cur++;
-    }
-    if (*cur == '\0') {
-        for (size_t i = 0; i < history_count; i++) {
-            console_put_dec(i + 1U);
-            console_puts("  ");
-            console_puts(history_entries[i]);
-            console_puts("\n");
-        }
-        return 0;
-    }
+static int execute_single_command(const char *cmd);
+static int execute_chain(const char *line);
 
-    (void)next_token(cur, tok, sizeof(tok));
-    size_t idx = 0;
-    if (parse_size_dec(tok, &idx) != 0 || idx == 0 || idx > history_count) {
-        console_puts("History entry not found.\n");
-        return -1;
+static int try_expand_alias(const char *cmd, int *status) {
+    const char *p = cmd;
+    while (*p == ' ') {
+        p++;
     }
-    return shell_execute_line(history_entries[idx - 1U]);
-}
-
-static int run_env(void) {
-    for (size_t i = 0; i < SHELL_ENV_MAX; i++) {
-        if (!env_table[i].active) {
-            continue;
-        }
-        console_puts(env_table[i].name);
-        console_puts("=");
-        console_puts(env_table[i].value);
-        console_puts("\n");
-    }
-    return 0;
-}
-
-static int run_set(const char *arg) {
-    const char *cur = arg;
-    while (*cur == ' ') {
-        cur++;
-    }
-    if (*cur == '\0') {
-        return run_env();
-    }
-
-    char name[SHELL_ENV_NAME_MAX];
+    char name[SHELL_ALIAS_NAME_MAX];
     size_t nlen = 0;
-    while (*cur != '\0' && *cur != ' ' && *cur != '=') {
+    const char *start = p;
+    while (*p != '\0' && *p != ' ') {
         if (nlen + 1U < sizeof(name)) {
-            name[nlen++] = *cur;
+            name[nlen++] = *p;
         }
-        cur++;
+        p++;
     }
     name[nlen] = '\0';
-    if (name[0] == '\0') {
-        console_puts("Usage: set <name>=<value>\n");
-        return -1;
-    }
-
-    if (*cur == '=') {
-        cur++;
-        if (shell_set_var(name, cur) != 0) {
-            console_puts("Set failed: ");
-            console_puts(name);
-            console_puts("\n");
-            return -1;
-        }
+    const char *expansion = shell_get_alias(name);
+    if (expansion == 0) {
         return 0;
     }
-
-    while (*cur == ' ') {
-        cur++;
-    }
-    if (*cur == '\0') {
-        const char *val = shell_get_var(name);
-        if (val == 0) {
-            console_puts("Variable not found: ");
-            console_puts(name);
-            console_puts("\n");
-            return -1;
-        }
-        console_puts(name);
-        console_puts("=");
-        console_puts(val);
-        console_puts("\n");
-        return 0;
+    if (alias_depth >= SHELL_ALIAS_DEPTH_MAX) {
+        *status = -1;
+        return 1;
     }
 
-    if (shell_set_var(name, cur) != 0) {
-        console_puts("Set failed: ");
-        console_puts(name);
-        console_puts("\n");
-        return -1;
+    char combined[SHELL_STAGE_MAX + SHELL_ALIAS_VAL_MAX];
+    size_t pos = 0;
+    for (size_t i = 0; expansion[i] != '\0' && pos + 1U < sizeof(combined); i++) {
+        combined[pos++] = expansion[i];
     }
-    return 0;
+    while (*p != '\0' && pos + 1U < sizeof(combined)) {
+        combined[pos++] = *p++;
+    }
+    combined[pos] = '\0';
+    (void)start;
+
+    alias_depth++;
+    *status = execute_chain(combined);
+    alias_depth--;
+    return 1;
 }
 
 static int execute_single_command(const char *cmd) {
@@ -1278,8 +1545,13 @@ static int execute_single_command(const char *cmd) {
         return 0;
     }
 
+    int alias_status = 0;
+    if (try_expand_alias(cmd, &alias_status)) {
+        return alias_status;
+    }
+
     if (str_equals(cmd, "help")) {
-        console_puts("Commands: help, uptime, ticks, meminfo, pci, disks, readtest, ls, find, repeat, history, set, env, stat, cat, write, append, truncate, rm, cp, mv, compress, decompress, mkdir, rmdir, cd, pwd, df, clear\n");
+        console_puts("Commands: help, uptime, ticks, meminfo, pci, disks, readtest, ls, find, repeat, history, set, env, alias, unalias, source, stat, cat, write, append, truncate, rm, cp, mv, compress, decompress, mkdir, rmdir, cd, pwd, df, clear\n");
         return 0;
     }
     if (str_equals(cmd, "uptime")) {
@@ -1331,6 +1603,15 @@ static int execute_single_command(const char *cmd) {
     if (str_equals(cmd, "env")) {
         return run_env();
     }
+    if (str_equals(cmd, "alias") || str_starts_with(cmd, "alias ")) {
+        return run_alias(cmd + 5);
+    }
+    if (str_equals(cmd, "unalias") || str_starts_with(cmd, "unalias ")) {
+        return run_unalias(cmd + 7);
+    }
+    if (str_equals(cmd, "source") || str_starts_with(cmd, "source ")) {
+        return run_source(cmd + 6);
+    }
     if (str_starts_with(cmd, "stat ")) {
         return run_stat(cmd + 5);
     }
@@ -1381,6 +1662,15 @@ static int execute_single_command(const char *cmd) {
         return 0;
     }
 
+    if (vfs_is_mounted()) {
+        char path[VFS_PATH_MAX];
+        (void)next_token(cmd, path, sizeof(path));
+        size_t plen = str_len(path);
+        if (plen > 3U && path[plen - 3U] == '.' && path[plen - 2U] == 's' && path[plen - 1U] == 'h') {
+            return shell_source_script(path);
+        }
+    }
+
     console_puts("Unknown command: ");
     console_puts(cmd);
     console_puts("\n");
@@ -1427,77 +1717,146 @@ int shell_execute_line(const char *line) {
     if (line == 0 || *line == '\0') {
         return 0;
     }
-    if (execute_depth >= SHELL_EXECUTE_DEPTH_MAX) {
-        return -1;
-    }
 
-    execute_depth++;
-
-    char recalled[SHELL_LINE_MAX];
-    int recall = resolve_history_recall(line, recalled, sizeof(recalled));
-    if (recall < 0) {
-        console_puts("History entry not found.\n");
-        execute_depth--;
-        return -1;
-    }
-
-    const char *source = (recall > 0) ? recalled : line;
     char expanded[SHELL_EXPAND_MAX];
-    expand_vars(source, expanded, sizeof(expanded));
-    int status = execute_chain(expanded);
-    execute_depth--;
-    return status;
+    expand_vars(line, expanded, sizeof(expanded));
+    return execute_chain(expanded);
 }
 
 void shell_init(void) {
     line_length = 0;
+    cursor_pos = 0;
     line_buffer[0] = '\0';
+    escape_state = ESC_NONE;
     history_count = 0;
-    execute_depth = 0;
+    history_nav_index = -1;
+    script_depth = 0;
+    alias_depth = 0;
     for (size_t i = 0; i < SHELL_ENV_MAX; i++) {
         env_table[i].active = 0;
         env_table[i].name[0] = '\0';
         env_table[i].value[0] = '\0';
     }
+    for (size_t i = 0; i < SHELL_ALIAS_MAX; i++) {
+        alias_table[i].active = 0;
+        alias_table[i].name[0] = '\0';
+        alias_table[i].expansion[0] = '\0';
+    }
+    load_aliases_from_vfs();
     print_prompt();
 }
 
+static void insert_input_char(char c) {
+    if (line_length + 1U >= SHELL_LINE_MAX) {
+        return;
+    }
+    unsigned int prev_len = line_length;
+    unsigned int prev_cursor = cursor_pos;
+    for (unsigned int i = line_length; i > cursor_pos; i--) {
+        line_buffer[i] = line_buffer[i - 1U];
+    }
+    line_buffer[cursor_pos] = c;
+    line_length++;
+    cursor_pos++;
+    line_buffer[line_length] = '\0';
+    if (prev_cursor == prev_len) {
+        console_putc(c);
+    } else {
+        redraw_input_line(prev_len, prev_cursor);
+    }
+}
+
+static void delete_before_cursor(void) {
+    if (cursor_pos == 0U) {
+        return;
+    }
+    unsigned int prev_len = line_length;
+    unsigned int prev_cursor = cursor_pos;
+    for (unsigned int i = cursor_pos - 1U; i + 1U < line_length; i++) {
+        line_buffer[i] = line_buffer[i + 1U];
+    }
+    line_length--;
+    cursor_pos--;
+    line_buffer[line_length] = '\0';
+    if (prev_cursor == prev_len) {
+        console_putc('\b');
+    } else {
+        redraw_input_line(prev_len, prev_cursor);
+    }
+}
+
+static void handle_escape_char(char c) {
+    if (c == '[') {
+        return;
+    }
+    escape_state = ESC_NONE;
+    if (c == 'D') {
+        if (cursor_pos > 0U) {
+            cursor_pos--;
+            console_putc('\b');
+        }
+        return;
+    }
+    if (c == 'C') {
+        if (cursor_pos < line_length) {
+            console_putc(line_buffer[cursor_pos]);
+            cursor_pos++;
+        }
+        return;
+    }
+    if (c == 'A') {
+        if (history_count == 0) {
+            return;
+        }
+        if (history_nav_index < 0) {
+            load_history_into_line((int)history_count - 1);
+        } else if (history_nav_index > 0) {
+            load_history_into_line(history_nav_index - 1);
+        }
+        return;
+    }
+    if (c == 'B') {
+        if (history_nav_index < 0) {
+            return;
+        }
+        if ((size_t)history_nav_index + 1U < history_count) {
+            load_history_into_line(history_nav_index + 1);
+        } else {
+            load_history_into_line(-1);
+        }
+    }
+}
+
 void shell_handle_char(char c) {
+    if (escape_state == ESC_BRACKET) {
+        handle_escape_char(c);
+        return;
+    }
+    if (c == '\x1b') {
+        escape_state = ESC_BRACKET;
+        return;
+    }
+
     if (c == '\n' || c == '\r') {
         console_putc('\n');
         line_buffer[line_length] = '\0';
-
-        char snapshot[SHELL_LINE_MAX];
-        char recalled[SHELL_LINE_MAX];
-        copy_str(snapshot, line_buffer, sizeof(snapshot));
-        int recall = 0;
-        if (!is_blank_line(snapshot)) {
-            recall = resolve_history_recall(snapshot, recalled, sizeof(recalled));
-        }
-
-        (void)shell_execute_line(snapshot);
-        if (!is_blank_line(snapshot) && recall >= 0) {
-            history_add(recall > 0 ? recalled : snapshot);
-        }
-
+        record_history(line_buffer);
+        (void)shell_execute_line(line_buffer);
         line_length = 0;
+        cursor_pos = 0;
+        history_nav_index = -1;
         line_buffer[0] = '\0';
         print_prompt();
         return;
     }
 
     if (c == '\b') {
-        if (line_length > 0U) {
-            line_length--;
-            line_buffer[line_length] = '\0';
-            console_putc('\b');
-        }
+        delete_before_cursor();
         return;
     }
 
-    if (line_length + 1U < SHELL_LINE_MAX) {
-        line_buffer[line_length++] = c;
-        line_buffer[line_length] = '\0';
-        console_putc(c);
+    if ((unsigned char)c >= 32U || c == '\t') {
+        insert_input_char(c);
+        history_nav_index = -1;
     }
 }
