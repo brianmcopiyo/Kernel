@@ -1,6 +1,8 @@
 ENTRY(kmain)
 
 variant_profile_width = 32;
+variant_profile_page = 4096;
+variant_profile_space = 4294967295;
 
 PHDRS
 {
