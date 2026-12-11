@@ -4,6 +4,7 @@
 #include "../arch/x86_64/idt.h"
 #include "../arch/x86_64/pic.h"
 #include "../arch/x86_64/pit.h"
+#include "../block/block.h"
 #include "../boot/requests.h"
 #include "../drivers/serial/uart16550.h"
 #include "../drivers/gpu/framebuffer.h"
@@ -12,6 +13,7 @@
 #include "../drivers/input/ps2_keyboard.h"
 #include "../drivers/pci/pci.h"
 #include "../drivers/storage/ahci.h"
+#include "../fs/vfs.h"
 #include "../mm/pmm.h"
 #include "../mm/vmm.h"
 #include "../mm/heap.h"
@@ -58,6 +60,10 @@ void kmain(void) {
 
     if (ahci_init() == 0) {
         uart16550_puts(COM1_BASE_PORT, "AHCI initialized.\n");
+    }
+
+    if (block_get_count() > 0 && vfs_mount_block(0) == 0) {
+        uart16550_puts(COM1_BASE_PORT, "Filesystem mounted.\n");
     }
 
     struct pmm_stats stats = pmm_get_stats();
