@@ -426,7 +426,7 @@ Launch the interactive store app with `store` or `app store`. The session uses t
 
 Store status and policy labels are amber. Package names, versions, paths, and data are green. Captured pipeline and redirection output stays free of ANSI escape sequences. Displayed pipeline results are also emitted without ANSI escape sequences.
 
-Installed packages are recorded in `/packages.db` and `/apps/registry.db`. Each package payload is written as `/pkg.<name>`, and each installed app also lives in its own `/apps/<name>/` directory with `manifest.cfg` and `app.bin`. The catalog holds up to 8 packages, names may be up to 19 characters, and payloads may be up to 2048 bytes.
+Installed packages are recorded in `/packages.db` and `/apps/registry.db`. Registry writes use one record per line, reject malformed names, versions, signature flags, and app paths on load, and verify the stored bytes after each write. A spinlock protects the package and registry tables. Each package payload is written as `/pkg.<name>`, and each installed app also lives in its own `/apps/<name>/` directory with `manifest.cfg` and `app.bin`. The catalog holds up to 8 packages, names may be up to 19 characters, and payloads may be up to 2048 bytes.
 
 `app <name>` launches a registered app from `/apps/<name>/manifest.cfg`. If the manifest has no `exec=` command, the launch reports the app directory. Uninstalling an app removes `/apps/<name>/`, `/pkg.<name>`, and the matching registry entries.
 
@@ -484,6 +484,9 @@ The store normalizes package and app paths before access checks. Normalization r
 | `/packages.db` | The installed-package registry |
 | `/store` | The directory and every path under it |
 | `/store/registry.db` | The store registry path |
+| `/apps/registry.db` | The application registry |
+| `/etc/users.db` | The user account database |
+| `/etc/perms.db` | The file permission database |
 
 Unsigned packages cannot write, overwrite, rename, truncate, copy onto, or delete protected paths. Unsigned reads of protected paths are denied while the unsigned path restriction is enforced, which is the default. `store policy restrict off` allows unsigned apps to read protected paths, and protected writes remain blocked.
 
@@ -503,7 +506,7 @@ Shell commands typed by the console operator can still manage protected files.
 
 `store update system` downloads `/package/system`, verifies the signature, and accepts only a 64-bit little-endian x86_64 ELF payload. When the offered version is higher than the running version, the ELF is staged at `/store/staging/kernel.elf` on the RFS1 volume. Pending reboot state is recorded in `/store/system.next`. The live kernel image and memory stay unchanged while the update is staged.
 
-The staged ELF is also written to `/boot/kernel.elf` on RFS1. Before rebooting, place that file on the Limine boot medium at `boot():/boot/kernel.elf`, which is the path Limine loads. `store apply` repeats that placement from the staged ELF and reports both the RFS1 boot path and the Limine destination.
+The staged ELF is also written to `/boot/kernel.elf` on RFS1. Placement succeeds only when the staged image and the boot image have the same length and bytes, and when `/store/system.next` records `/store/staging/kernel.elf`, `/boot/kernel.elf`, and `boot():/boot/kernel.elf`. Before rebooting, place that verified file on the Limine boot medium at `boot():/boot/kernel.elf`, which is the path Limine loads. `store apply` repeats that placement from the staged ELF, verifies the copies again, and reports both the RFS1 boot path and the Limine destination.
 
 `store update` also stages a higher system version and then updates installed packages. `store install system` is rejected because the system package is built in. `store uninstall system` is rejected so the core system cannot be uninstalled.
 
@@ -513,7 +516,7 @@ After staging, `store list` shows `pending=<version>` for `system`, and `store c
 
 ## 8.1 User accounts and file permissions
 
-On startup the kernel creates built-in accounts `root` (UID `0`, admin privilege) and `user` (UID `1000`, standard privilege). Account records are stored in `/etc/users.db`, and the active session starts as `root`.
+On startup the kernel creates built-in accounts `root` (UID `0`, admin privilege) and `user` (UID `1000`, standard privilege). Account records are stored in `/etc/users.db`, and the active session starts as `root`. User records must contain a valid name, a numeric UID, and the role `admin` or `user`. Permission records must contain an absolute path, a valid owner name, and a two-character mode of `r` or `-` followed by `w` or `-`. Invalid records are skipped on load, built-in accounts are restored, and saved databases are read back to confirm the written bytes. A spinlock protects the user and permission tables.
 
 | Command | Description |
 | --- | --- |
@@ -526,7 +529,7 @@ On startup the kernel creates built-in accounts `root` (UID `0`, admin privilege
 | `chown <user> <path>` | Set the owner recorded in `/etc/perms.db`. Restricted to admin privilege |
 | `chmod <rw\|ro\|rwx\|r-x\|none> <path>` | Set read and write bits recorded in `/etc/perms.db` |
 
-File ownership and mode bits in `/etc/perms.db` are checked together with path normalization and the protected prefixes `/sys`, `/boot`, `/etc`, `/kernel`, `/aliases.cfg`, `/packages.db`, `/store`, and `/store/registry.db`. `root` may read and write files subject to those protected-path and policy rules. Non-root users cannot modify protected files or unowned files that lack write permission. Newly created files are owned by the active user. `store exec` applies the same ownership checks. Status labels are amber and user names, UIDs, roles, paths, and data are green; piped and redirected output stays free of ANSI sequences. Processor, memory, and GPU status labels use the same amber role, while names, IDs, addresses, sizes, resolutions, and values use green. `su` works from `>` and from the `store>` session. Package install, update, uninstall, apply, and policy changes require admin privilege.
+File ownership and mode bits in `/etc/perms.db` are checked together with path normalization and the protected prefixes `/sys`, `/boot`, `/etc`, `/kernel`, `/aliases.cfg`, `/packages.db`, `/store`, `/store/registry.db`, `/apps/registry.db`, `/etc/users.db`, and `/etc/perms.db`. Paths that contain control characters are rejected. `root` may read and write files subject to those protected-path and policy rules. Non-root users cannot modify protected files, database files, staged boot images, or unowned files that lack write permission. Newly created files are owned by the active user. `store exec` applies the same ownership checks. A spinlock serializes shell command execution and protects RFS1 directory state during concurrent access. Status labels are amber and user names, UIDs, roles, paths, and data are green; piped and redirected output stays free of ANSI sequences. Processor, memory, and GPU status labels use the same amber role, while names, IDs, addresses, sizes, resolutions, and values use green. `su` works from `>` and from the `store>` session. Package install, update, uninstall, apply, and policy changes require admin privilege.
 
 ## 9. Command reference
 

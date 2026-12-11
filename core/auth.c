@@ -1,8 +1,10 @@
 #include "auth.h"
 #include "shell.h"
 #include "store.h"
+#include "smp.h"
 #include "../fs/vfs.h"
 
+static spinlock_t auth_lock;
 static auth_user_t user_table[AUTH_MAX_USERS];
 static int user_count = 0;
 static int current_index = 0;
@@ -84,17 +86,69 @@ static char ascii_lower(char c) {
     return c;
 }
 
-static int parse_int(const char *s) {
-    if (s == 0 || s[0] == '\0') {
-        return 0;
-    }
+static int uid_text_ok(const char *s, int *out) {
     int v = 0;
     size_t i = 0;
-    while (s[i] >= '0' && s[i] <= '9') {
+    if (s == 0 || s[0] == '\0' || out == 0) {
+        return 0;
+    }
+    while (s[i] != '\0' && s[i] != '\r') {
+        if (s[i] < '0' || s[i] > '9') {
+            return 0;
+        }
+        if (v > 100000) {
+            return 0;
+        }
         v = v * 10 + (s[i] - '0');
         i++;
     }
-    return v;
+    if (i == 0) {
+        return 0;
+    }
+    *out = v;
+    return 1;
+}
+
+static void strip_cr(char *s) {
+    size_t n;
+    if (s == 0) {
+        return;
+    }
+    n = text_length(s);
+    while (n > 0 && (s[n - 1U] == '\r' || s[n - 1U] == ' ')) {
+        s[--n] = '\0';
+    }
+}
+
+static int persist_checked(const char *path, const char *data, size_t len) {
+    char check[4096];
+    size_t got = 0;
+    size_t i;
+    if (path == 0 || data == 0 || len >= sizeof(check)) {
+        return -1;
+    }
+    if (vfs_write_file(path, data, len) != 0) {
+        return -1;
+    }
+    if (vfs_read_file(path, check, sizeof(check), &got) != 0 || got != len) {
+        return -1;
+    }
+    for (i = 0; i < len; i++) {
+        if (check[i] != data[i]) {
+            return -1;
+        }
+    }
+    return 0;
+}
+
+static int database_path(const char *norm) {
+    return text_equal(norm, "/etc/users.db") ||
+           text_equal(norm, "/etc/perms.db") ||
+           text_equal(norm, "/apps/registry.db") ||
+           text_equal(norm, "/packages.db") ||
+           text_equal(norm, "/store/system.next") ||
+           text_equal(norm, "/store/staging/kernel.elf") ||
+           text_equal(norm, "/boot/kernel.elf");
 }
 
 static void lower_copy(char *dst, size_t cap, const char *src) {
@@ -253,7 +307,7 @@ static void save_users_db(void) {
         text_append(users_buffer, sizeof(users_buffer), user_table[i].is_admin ? "admin" : "user");
         text_append(users_buffer, sizeof(users_buffer), "\n");
     }
-    (void)vfs_write_file("/etc/users.db", users_buffer, text_length(users_buffer));
+    (void)persist_checked("/etc/users.db", users_buffer, text_length(users_buffer));
     auth_end_bypass();
 }
 
@@ -275,7 +329,7 @@ static void save_perms_db(void) {
         text_append(perms_buffer, sizeof(perms_buffer), perm_table[i].allow_write ? "w" : "-");
         text_append(perms_buffer, sizeof(perms_buffer), "\n");
     }
-    (void)vfs_write_file("/etc/perms.db", perms_buffer, text_length(perms_buffer));
+    (void)persist_checked("/etc/perms.db", perms_buffer, text_length(perms_buffer));
     auth_end_bypass();
 }
 
@@ -299,30 +353,46 @@ static void load_users_db(void) {
             i++;
         }
         line[lpos] = '\0';
+        strip_cr(line);
         if (line[0] == '\0') {
             continue;
         }
         char *uid_text = 0;
         char *role_text = 0;
+        int colons = 0;
         for (size_t k = 0; line[k] != '\0'; k++) {
             if (line[k] == ':') {
+                colons++;
                 if (uid_text == 0) {
                     line[k] = '\0';
                     uid_text = &line[k + 1U];
                 } else if (role_text == 0) {
                     line[k] = '\0';
                     role_text = &line[k + 1U];
-                    break;
                 }
             }
         }
-        if (line[0] == '\0' || !name_valid(line)) {
+        if (colons != 2 || line[0] == '\0' || !name_valid(line) || uid_text == 0 || role_text == 0) {
+            continue;
+        }
+        strip_cr(role_text);
+        if (!text_equal(role_text, "admin") && !text_equal(role_text, "user")) {
             continue;
         }
         char lower[AUTH_MAX_NAME];
         lower_copy(lower, sizeof(lower), line);
-        int uid = uid_text != 0 ? parse_int(uid_text) : next_uid++;
-        int admin = (role_text != 0 && text_equal(role_text, "admin")) ? 1 : 0;
+        int uid = 0;
+        if (!uid_text_ok(uid_text, &uid)) {
+            continue;
+        }
+        if (text_equal(lower, "root")) {
+            if (uid != 0 || !text_equal(role_text, "admin")) {
+                continue;
+            }
+        } else if (uid == 0) {
+            continue;
+        }
+        int admin = text_equal(role_text, "admin") ? 1 : 0;
         int idx = find_user_index(lower);
         if (idx >= 0) {
             if (!text_equal(lower, "root") && !text_equal(lower, "user")) {
@@ -364,29 +434,52 @@ static void load_perms_db(void) {
             i++;
         }
         line[lpos] = '\0';
+        strip_cr(line);
         if (line[0] == '\0') {
             continue;
         }
         char *owner = 0;
         char *mode = 0;
+        int bars = 0;
         for (size_t k = 0; line[k] != '\0'; k++) {
             if (line[k] == '|') {
+                bars++;
                 if (owner == 0) {
                     line[k] = '\0';
                     owner = &line[k + 1U];
                 } else if (mode == 0) {
                     line[k] = '\0';
                     mode = &line[k + 1U];
-                    break;
                 }
             }
         }
-        if (line[0] != '\0' && owner != 0 && mode != 0) {
+        if (bars != 2 || line[0] == '\0' || owner == 0 || mode == 0) {
+            continue;
+        }
+        strip_cr(owner);
+        strip_cr(mode);
+        if (!name_valid(owner) || mode[0] == '\0' || mode[1] == '\0' || mode[2] != '\0') {
+            continue;
+        }
+        if ((mode[0] != 'r' && mode[0] != '-') || (mode[1] != 'w' && mode[1] != '-')) {
+            continue;
+        }
+        if (line[0] != '/' && line[0] != '\\') {
+            continue;
+        }
+        {
             char norm[AUTH_MAX_PATH];
             normalize_perm_path(line, norm, sizeof(norm));
+            if (norm[0] != '/') {
+                continue;
+            }
             auth_perm_entry_t *entry = find_or_add_perm(norm, 1);
             if (entry != 0) {
                 lower_copy(entry->owner, sizeof(entry->owner), owner);
+                if (find_user_index(entry->owner) < 0 && !text_equal(entry->owner, "root")) {
+                    entry->owner[0] = '\0';
+                    text_copy(entry->owner, sizeof(entry->owner), "root");
+                }
                 entry->allow_read = mode[0] == 'r' ? 1 : 0;
                 entry->allow_write = mode[1] == 'w' ? 1 : 0;
             }
@@ -420,6 +513,8 @@ static void ensure_builtin_users(void) {
 }
 
 void auth_init(void) {
+    spinlock_init(&auth_lock);
+    spinlock_acquire(&auth_lock);
     user_count = 0;
     perm_count = 0;
     next_uid = 1001;
@@ -449,73 +544,108 @@ void auth_init(void) {
     save_users_db();
     save_perms_db();
     auth_end_bypass();
+    spinlock_release(&auth_lock);
 }
 
 const char *auth_current_user(void) {
+    const char *name;
+    spinlock_acquire(&auth_lock);
     if (current_index < 0 || current_index >= user_count || !user_table[current_index].active) {
-        return "root";
+        name = "root";
+    } else {
+        name = user_table[current_index].username;
     }
-    return user_table[current_index].username;
+    spinlock_release(&auth_lock);
+    return name;
 }
 
 int auth_current_uid(void) {
+    int uid;
+    spinlock_acquire(&auth_lock);
     if (current_index < 0 || current_index >= user_count) {
-        return 0;
+        uid = 0;
+    } else {
+        uid = user_table[current_index].uid;
     }
-    return user_table[current_index].uid;
+    spinlock_release(&auth_lock);
+    return uid;
 }
 
 int auth_is_admin(void) {
+    int admin;
+    spinlock_acquire(&auth_lock);
     if (current_index < 0 || current_index >= user_count) {
-        return 1;
+        admin = 1;
+    } else {
+        admin = user_table[current_index].is_admin ? 1 : 0;
     }
-    return user_table[current_index].is_admin ? 1 : 0;
+    spinlock_release(&auth_lock);
+    return admin;
 }
 
 int auth_is_ready(void) {
-    return auth_ready_flag;
+    int ready;
+    spinlock_acquire(&auth_lock);
+    ready = auth_ready_flag;
+    spinlock_release(&auth_lock);
+    return ready;
 }
 
 void auth_begin_bypass(void) {
+    spinlock_acquire(&auth_lock);
     bypass_depth++;
+    spinlock_release(&auth_lock);
 }
 
 void auth_end_bypass(void) {
+    spinlock_acquire(&auth_lock);
     if (bypass_depth > 0) {
         bypass_depth--;
     }
+    spinlock_release(&auth_lock);
 }
 
 int auth_bypass_active(void) {
-    return bypass_depth > 0;
+    int active;
+    spinlock_acquire(&auth_lock);
+    active = bypass_depth > 0;
+    spinlock_release(&auth_lock);
+    return active;
 }
 
 int auth_switch_user(const char *username) {
-    int idx = find_user_index(username);
+    int idx;
+    spinlock_acquire(&auth_lock);
+    idx = find_user_index(username);
     if (idx < 0) {
         emit_amber("error ");
         emit_green("unknown user");
         emit_newline();
+        spinlock_release(&auth_lock);
         return -1;
     }
     current_index = idx;
     emit_amber("user ");
     emit_green(user_table[current_index].username);
     emit_newline();
+    spinlock_release(&auth_lock);
     return 0;
 }
 
 int auth_add_user(const char *username, int is_admin) {
+    spinlock_acquire(&auth_lock);
     if (!auth_is_admin()) {
         emit_amber("denied ");
         emit_green("root required");
         emit_newline();
+        spinlock_release(&auth_lock);
         return -1;
     }
     if (!name_valid(username) || user_count >= AUTH_MAX_USERS) {
         emit_amber("error ");
         emit_green("invalid user");
         emit_newline();
+        spinlock_release(&auth_lock);
         return -1;
     }
     char lower[AUTH_MAX_NAME];
@@ -524,6 +654,7 @@ int auth_add_user(const char *username, int is_admin) {
         emit_amber("exists ");
         emit_green(lower);
         emit_newline();
+        spinlock_release(&auth_lock);
         return -1;
     }
     int slot = -1;
@@ -546,14 +677,17 @@ int auth_add_user(const char *username, int is_admin) {
     emit_amber(" uid ");
     emit_green_int(user_table[slot].uid);
     emit_newline();
+    spinlock_release(&auth_lock);
     return 0;
 }
 
 int auth_remove_user(const char *username) {
+    spinlock_acquire(&auth_lock);
     if (!auth_is_admin()) {
         emit_amber("denied ");
         emit_green("root required");
         emit_newline();
+        spinlock_release(&auth_lock);
         return -1;
     }
     char lower[AUTH_MAX_NAME];
@@ -567,12 +701,14 @@ int auth_remove_user(const char *username) {
         emit_amber("not-found ");
         emit_green(lower);
         emit_newline();
+        spinlock_release(&auth_lock);
         return -1;
     }
     if (text_equal(user_table[idx].username, "root") || idx == current_index) {
         emit_amber("rejected ");
         emit_green("cannot remove root or active user");
         emit_newline();
+        spinlock_release(&auth_lock);
         return -1;
     }
     user_table[idx].active = 0;
@@ -580,20 +716,24 @@ int auth_remove_user(const char *username) {
     emit_amber("removed ");
     emit_green(user_table[idx].username);
     emit_newline();
+    spinlock_release(&auth_lock);
     return 0;
 }
 
 int auth_set_owner(const char *path, const char *owner) {
+    spinlock_acquire(&auth_lock);
     if (!auth_is_admin()) {
         emit_amber("denied ");
         emit_green("root required");
         emit_newline();
+        spinlock_release(&auth_lock);
         return -1;
     }
     if (path == 0 || path[0] == '\0' || owner == 0 || owner[0] == '\0' || find_user_index(owner) < 0) {
         emit_amber("error ");
         emit_green("invalid owner");
         emit_newline();
+        spinlock_release(&auth_lock);
         return -1;
     }
     char norm[AUTH_MAX_PATH];
@@ -603,6 +743,7 @@ int auth_set_owner(const char *path, const char *owner) {
         emit_amber("error ");
         emit_green("permission table full");
         emit_newline();
+        spinlock_release(&auth_lock);
         return -1;
     }
     lower_copy(entry->owner, sizeof(entry->owner), owner);
@@ -615,14 +756,17 @@ int auth_set_owner(const char *path, const char *owner) {
     emit_amber(" user ");
     emit_green(entry->owner);
     emit_newline();
+    spinlock_release(&auth_lock);
     return 0;
 }
 
 int auth_set_mode(const char *path, int allow_read, int allow_write) {
+    spinlock_acquire(&auth_lock);
     if (path == 0 || path[0] == '\0') {
         emit_amber("error ");
         emit_green("invalid path");
         emit_newline();
+        spinlock_release(&auth_lock);
         return -1;
     }
     char norm[AUTH_MAX_PATH];
@@ -632,6 +776,7 @@ int auth_set_mode(const char *path, int allow_read, int allow_write) {
         emit_amber("error ");
         emit_green("permission table full");
         emit_newline();
+        spinlock_release(&auth_lock);
         return -1;
     }
     const char *cur = auth_current_user();
@@ -639,12 +784,14 @@ int auth_set_mode(const char *path, int allow_read, int allow_write) {
         emit_amber("denied ");
         emit_green(norm);
         emit_newline();
+        spinlock_release(&auth_lock);
         return -1;
     }
-    if (!auth_is_admin() && store_is_protected_path(norm)) {
+    if (!auth_is_admin() && (store_is_protected_path(norm) || database_path(norm))) {
         emit_amber("denied ");
         emit_green(norm);
         emit_newline();
+        spinlock_release(&auth_lock);
         return -1;
     }
     entry->allow_read = allow_read ? 1 : 0;
@@ -663,15 +810,23 @@ int auth_set_mode(const char *path, int allow_read, int allow_write) {
         emit_green("none");
     }
     emit_newline();
+    spinlock_release(&auth_lock);
     return 0;
 }
 
 int auth_check_file_access(const char *actor, const char *path, int is_write) {
+    int allowed;
+    spinlock_acquire(&auth_lock);
     if (path == 0 || path[0] == '\0') {
+        spinlock_release(&auth_lock);
         return 0;
     }
     char norm[AUTH_MAX_PATH];
     normalize_perm_path(path, norm, sizeof(norm));
+    if (norm[0] != '/') {
+        spinlock_release(&auth_lock);
+        return 0;
+    }
 
     const char *who = (actor != 0 && actor[0] != '\0') ? actor : auth_current_user();
     char lower[AUTH_MAX_NAME];
@@ -687,62 +842,88 @@ int auth_check_file_access(const char *actor, const char *path, int is_write) {
         }
     }
 
-    int exists = vfs_is_mounted() && vfs_find_file(norm, 0) == 0;
-    int protected_path = store_is_protected_path(norm);
+    char actor_name[AUTH_MAX_NAME];
+    char path_name[AUTH_MAX_PATH];
+    int admin_flag = is_adm;
+    int write_flag = is_write ? 1 : 0;
+    text_copy(actor_name, sizeof(actor_name), lower);
+    text_copy(path_name, sizeof(path_name), norm);
+    spinlock_release(&auth_lock);
 
-    if (!exists) {
+    int exists = vfs_is_mounted() && vfs_find_file(path_name, 0) == 0;
+    int protected_path = store_is_protected_path(path_name);
+
+    spinlock_acquire(&auth_lock);
+    text_copy(lower, sizeof(lower), actor_name);
+    text_copy(norm, sizeof(norm), path_name);
+    is_adm = admin_flag;
+    is_write = write_flag;
+
+    if (is_write && database_path(norm) && !is_adm) {
+        allowed = 0;
+    } else if (!exists) {
         if (!is_write) {
-            return 1;
+            allowed = 1;
+        } else if (protected_path && !is_adm) {
+            allowed = 0;
+        } else {
+            allowed = 1;
         }
-        if (protected_path && !is_adm) {
-            return 0;
+    } else if (protected_path && is_write && !is_adm) {
+        allowed = 0;
+    } else if (is_adm) {
+        allowed = 1;
+    } else {
+        auth_perm_entry_t *entry = find_perm(norm);
+        if (entry == 0) {
+            allowed = is_write ? 0 : 1;
+        } else if (text_equal(entry->owner, lower)) {
+            allowed = is_write ? entry->allow_write : entry->allow_read;
+        } else {
+            allowed = is_write ? 0 : entry->allow_read;
         }
-        return 1;
     }
-
-    if (protected_path && is_write && !is_adm) {
-        return 0;
-    }
-
-    if (is_adm) {
-        return 1;
-    }
-
-    auth_perm_entry_t *entry = find_perm(norm);
-    if (entry == 0) {
-        return is_write ? 0 : 1;
-    }
-    if (text_equal(entry->owner, lower)) {
-        return is_write ? entry->allow_write : entry->allow_read;
-    }
-    return is_write ? 0 : entry->allow_read;
+    spinlock_release(&auth_lock);
+    return allowed;
 }
 
 int auth_guard_path(const char *path, int is_write) {
-    if (!auth_ready_flag || bypass_depth > 0) {
+    int ready;
+    int bypass;
+    spinlock_acquire(&auth_lock);
+    ready = auth_ready_flag;
+    bypass = bypass_depth > 0;
+    spinlock_release(&auth_lock);
+    if (!ready || bypass) {
         return 0;
     }
     return auth_check_file_access(auth_current_user(), path, is_write) ? 0 : -1;
 }
 
 void auth_note_created(const char *path) {
+    spinlock_acquire(&auth_lock);
     if (!auth_ready_flag || bypass_depth > 0 || path == 0 || path[0] == '\0') {
+        spinlock_release(&auth_lock);
         return;
     }
     char norm[AUTH_MAX_PATH];
     normalize_perm_path(path, norm, sizeof(norm));
     auth_perm_entry_t *entry = find_or_add_perm(norm, 1);
     if (entry == 0) {
+        spinlock_release(&auth_lock);
         return;
     }
     text_copy(entry->owner, sizeof(entry->owner), auth_current_user());
     entry->allow_read = 1;
     entry->allow_write = 1;
     save_perms_db();
+    spinlock_release(&auth_lock);
 }
 
 void auth_note_removed(const char *path) {
+    spinlock_acquire(&auth_lock);
     if (!auth_ready_flag || bypass_depth > 0 || path == 0 || path[0] == '\0') {
+        spinlock_release(&auth_lock);
         return;
     }
     char norm[AUTH_MAX_PATH];
@@ -768,6 +949,7 @@ void auth_note_removed(const char *path) {
     if (changed) {
         save_perms_db();
     }
+    spinlock_release(&auth_lock);
 }
 
 static void list_users(void) {
@@ -841,7 +1023,9 @@ int auth_execute_command(const char *line) {
         return auth_switch_user(user);
     }
     if (text_equal(line, "user") || text_equal(line, "user list")) {
+        spinlock_acquire(&auth_lock);
         list_users();
+        spinlock_release(&auth_lock);
         return 0;
     }
     if (text_starts(line, "user add ")) {

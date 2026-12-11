@@ -2895,6 +2895,8 @@ static int dispatch_single_command(const char *cmd) {
     return -1;
 }
 
+static spinlock_t shell_lock;
+
 static int flush_redirected_output(enum redirect_mode mode, const char *target_file) {
     if (mode == REDIRECT_NONE) {
         return 0;
@@ -3002,8 +3004,9 @@ static int execute_pipeline_stage(const char *stage_expr) {
 }
 
 int shell_execute_line(const char *line) {
+    spinlock_acquire(&shell_lock);
     if (line == 0 || *line == '\0') {
-        return 0;
+        do { __typeof__(0) lock_rc = (0); spinlock_release(&shell_lock); return lock_rc; } while (0);
     }
 
     char expanded[SHELL_LINE_MAX];
@@ -3041,10 +3044,11 @@ int shell_execute_line(const char *line) {
         }
     }
 
-    return last_status;
+    do { __typeof__(last_status) lock_rc = (last_status); spinlock_release(&shell_lock); return lock_rc; } while (0);
 }
 
 void shell_init(void) {
+    spinlock_init(&shell_lock);
     auth_init();
     store_init();
     line_length = 0;

@@ -5,6 +5,7 @@
 #include "../drivers/console/console.h"
 #include "shell.h"
 #include "auth.h"
+#include "smp.h"
 
 #define STORE_REGISTRY_PATH "/packages.db"
 #define STORE_HTTP_MAX 4096U
@@ -36,6 +37,7 @@ struct package_image {
     int archive;
 };
 
+static spinlock_t store_lock;
 static struct installed_package installed_table[STORE_CATALOG_MAX];
 static size_t installed_count = 0;
 static int unsigned_allowed = 1;
@@ -48,6 +50,7 @@ static void load_allow(const char *name, char *out, size_t cap);
 static int find_installed(const char *name);
 static void store_emit_label(const char *s);
 static void store_emit_data(const char *s);
+static int text_contains(const char *hay, const char *needle);
 
 static void set_error(const char *text) {
     size_t i = 0;
@@ -59,7 +62,11 @@ static void set_error(const char *text) {
 }
 
 const char *store_last_error(void) {
-    return last_error;
+    const char *text;
+    spinlock_acquire(&store_lock);
+    text = last_error;
+    spinlock_release(&store_lock);
+    return text;
 }
 
 static size_t text_len(const char *s) {
@@ -215,6 +222,26 @@ static int hex_equal(const char *a, const char *b) {
     return 1;
 }
 
+static int persist_registry_file(const char *path, const char *data, size_t len) {
+    char check[STORE_HTTP_MAX];
+    size_t got = 0;
+    if (path == 0 || data == 0 || len >= sizeof(check)) {
+        return -1;
+    }
+    if (vfs_write_file(path, data, len) != 0) {
+        return -1;
+    }
+    if (vfs_read_file(path, check, sizeof(check), &got) != 0 || got != len) {
+        return -1;
+    }
+    for (size_t i = 0; i < len; i++) {
+        if (check[i] != data[i]) {
+            return -1;
+        }
+    }
+    return 0;
+}
+
 static int load_registry(void) {
     installed_count = 0;
     if (!vfs_is_mounted()) {
@@ -237,9 +264,12 @@ static int load_registry(void) {
         }
         char name[STORE_NAME_MAX];
         size_t n = 0;
+        int truncated = 0;
         while (i < len && buf[i] != ' ' && buf[i] != '\n' && buf[i] != '\r') {
             if (n + 1U < sizeof(name)) {
                 name[n++] = buf[i];
+            } else {
+                truncated = 1;
             }
             i++;
         }
@@ -248,26 +278,33 @@ static int load_registry(void) {
             i++;
         }
         unsigned int version = 0;
+        int digits = 0;
         while (i < len && buf[i] >= '0' && buf[i] <= '9') {
             version = (version * 10U) + (unsigned int)(buf[i] - '0');
+            digits++;
             i++;
         }
         while (i < len && buf[i] == ' ') {
             i++;
         }
-        int signed_package = 0;
-        if (i < len && buf[i] == '1') {
-            signed_package = 1;
+        int signed_package = -1;
+        if (i < len && (buf[i] == '0' || buf[i] == '1')) {
+            signed_package = buf[i] == '1' ? 1 : 0;
+            i++;
         }
         while (i < len && buf[i] != '\n') {
             i++;
         }
-        if (name[0] != '\0') {
-            copy_text(installed_table[installed_count].name, name, sizeof(installed_table[installed_count].name));
-            installed_table[installed_count].version = version;
-            installed_table[installed_count].signed_package = signed_package;
-            installed_count++;
+        if (truncated || !name_ok(name) || digits == 0 || signed_package < 0 || text_equal(name, "system")) {
+            continue;
         }
+        if (find_installed(name) >= 0) {
+            continue;
+        }
+        copy_text(installed_table[installed_count].name, name, sizeof(installed_table[installed_count].name));
+        installed_table[installed_count].version = version == 0 ? 1U : version;
+        installed_table[installed_count].signed_package = signed_package;
+        installed_count++;
     }
     return 0;
 }
@@ -284,7 +321,7 @@ static int save_registry(void) {
         append_text(buf, sizeof(buf), &pos, installed_table[i].signed_package ? "1" : "0");
         append_text(buf, sizeof(buf), &pos, "\n");
     }
-    if (vfs_write_file(STORE_REGISTRY_PATH, buf, pos) != 0) {
+    if (persist_registry_file(STORE_REGISTRY_PATH, buf, pos) != 0) {
         set_error("Registry write failed.");
         return -1;
     }
@@ -404,17 +441,18 @@ static int parse_catalog_line(const char *line, struct store_catalog_entry *entr
 }
 
 int store_list(struct store_catalog_entry *entries, size_t cap, size_t *out_count) {
+    spinlock_acquire(&store_lock);
     last_error[0] = '\0';
     if (entries == 0 || out_count == 0) {
         set_error("Invalid catalog request.");
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&store_lock); return lock_rc; } while (0);
     }
     if (load_registry() != 0) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&store_lock); return lock_rc; } while (0);
     }
     size_t len = 0;
     if (fetch_path("/catalog", http_body, sizeof(http_body), &len) != 0) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&store_lock); return lock_rc; } while (0);
     }
     size_t count = 0;
     size_t i = 0;
@@ -508,7 +546,7 @@ int store_list(struct store_catalog_entry *entries, size_t cap, size_t *out_coun
         count++;
     }
     *out_count = count;
-    return 0;
+    do { __typeof__(0) lock_rc = (0); spinlock_release(&store_lock); return lock_rc; } while (0);
 }
 
 static int field_value(const char *body, size_t len, const char *key, char *out, size_t cap) {
@@ -867,10 +905,13 @@ unsigned int store_system_version(void) {
 int store_system_pending(unsigned int *out_version, char *out_path, size_t path_cap) {
     char buf[160];
     size_t len = 0;
+    spinlock_acquire(&store_lock);
     if (!vfs_is_mounted()) {
+        spinlock_release(&store_lock);
         return 0;
     }
     if (vfs_read_file(STORE_SYSTEM_PENDING_PATH, buf, sizeof(buf) - 1U, &len) != 0) {
+        spinlock_release(&store_lock);
         return 0;
     }
     buf[len] = '\0';
@@ -880,6 +921,7 @@ int store_system_pending(unsigned int *out_version, char *out_path, size_t path_
         i++;
     }
     if (i >= len) {
+        spinlock_release(&store_lock);
         return 0;
     }
     while (i < len && buf[i] >= '0' && buf[i] <= '9') {
@@ -887,6 +929,13 @@ int store_system_pending(unsigned int *out_version, char *out_path, size_t path_
         i++;
     }
     if (version == 0) {
+        spinlock_release(&store_lock);
+        return 0;
+    }
+    if (!text_contains(buf, STORE_SYSTEM_STAGE_PATH) ||
+        !text_contains(buf, STORE_SYSTEM_BOOT_PATH) ||
+        !text_contains(buf, STORE_SYSTEM_LIMINE_PATH)) {
+        spinlock_release(&store_lock);
         return 0;
     }
     if (out_version != 0) {
@@ -895,19 +944,21 @@ int store_system_pending(unsigned int *out_version, char *out_path, size_t path_
     if (out_path != 0 && path_cap > 0) {
         copy_text(out_path, STORE_SYSTEM_STAGE_PATH, path_cap);
     }
+    spinlock_release(&store_lock);
     return 1;
 }
 
 int store_check(struct store_system_status *out_status) {
+    spinlock_acquire(&store_lock);
     last_error[0] = '\0';
     if (out_status == 0) {
         set_error("Invalid system check.");
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&store_lock); return lock_rc; } while (0);
     }
     struct store_catalog_entry entries[STORE_CATALOG_MAX];
     size_t count = 0;
     if (store_list(entries, STORE_CATALOG_MAX, &count) != 0) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&store_lock); return lock_rc; } while (0);
     }
     out_status->current_version = STORE_SYSTEM_VERSION;
     out_status->available_version = STORE_SYSTEM_VERSION;
@@ -923,7 +974,7 @@ int store_check(struct store_system_status *out_status) {
             break;
         }
     }
-    return 0;
+    do { __typeof__(0) lock_rc = (0); spinlock_release(&store_lock); return lock_rc; } while (0);
 }
 
 static void drop_sidecars(const char *name) {
@@ -1169,6 +1220,84 @@ static void remove_app_dir(const char *name) {
     (void)vfs_rmdir(dir, 1);
 }
 
+static int app_path_ok(const char *name, const char *path) {
+    char expect[64];
+    size_t pos = 0;
+    if (name == 0 || path == 0) {
+        return 0;
+    }
+    if (text_equal(name, "system")) {
+        return text_equal(path, "/boot") || text_equal(path, "/boot/");
+    }
+    expect[0] = '\0';
+    append_text(expect, sizeof(expect), &pos, "/apps/");
+    append_text(expect, sizeof(expect), &pos, name);
+    return text_equal(path, expect);
+}
+
+static int load_app_registry(void) {
+    char buf[STORE_PAYLOAD_MAX];
+    size_t len = 0;
+    size_t i = 0;
+    if (!vfs_is_mounted()) {
+        return 0;
+    }
+    if (vfs_read_file("/apps/registry.db", buf, sizeof(buf) - 1U, &len) != 0) {
+        return 0;
+    }
+    buf[len] = '\0';
+    while (i < len) {
+        char line[160];
+        size_t lpos = 0;
+        char *version_text = 0;
+        char *signed_text = 0;
+        char *path_text = 0;
+        int bars = 0;
+        while (i < len && buf[i] != '\n' && lpos + 1U < sizeof(line)) {
+            line[lpos++] = buf[i++];
+        }
+        if (i < len && buf[i] == '\n') {
+            i++;
+        }
+        line[lpos] = '\0';
+        if (line[0] == '\0' || line[0] == '\r') {
+            continue;
+        }
+        for (size_t k = 0; line[k] != '\0'; k++) {
+            if (line[k] == '|') {
+                bars++;
+                line[k] = '\0';
+                if (version_text == 0) {
+                    version_text = &line[k + 1U];
+                } else if (signed_text == 0) {
+                    signed_text = &line[k + 1U];
+                } else if (path_text == 0) {
+                    path_text = &line[k + 1U];
+                }
+            }
+        }
+        if (bars < 3 || version_text == 0 || signed_text == 0 || path_text == 0) {
+            continue;
+        }
+        if (!name_ok(line) && !text_equal(line, "system")) {
+            continue;
+        }
+        if (signed_text[0] != '0' && signed_text[0] != '1') {
+            continue;
+        }
+        {
+            size_t plen = text_len(path_text);
+            while (plen > 0 && (path_text[plen - 1U] == '\r' || path_text[plen - 1U] == '|')) {
+                path_text[--plen] = '\0';
+            }
+        }
+        if (!app_path_ok(line, path_text)) {
+            continue;
+        }
+    }
+    return 0;
+}
+
 static int save_app_registry(void) {
     if (!vfs_is_mounted()) {
         return 0;
@@ -1176,6 +1305,7 @@ static int save_app_registry(void) {
     if (load_registry() != 0) {
         return -1;
     }
+    (void)load_app_registry();
     char out[STORE_PAYLOAD_MAX];
     size_t pos = 0;
     out[0] = '\0';
@@ -1211,7 +1341,7 @@ static int save_app_registry(void) {
             return -1;
         }
     }
-    if (vfs_write_file("/apps/registry.db", out, pos) != 0) {
+    if (persist_registry_file("/apps/registry.db", out, pos) != 0) {
         set_error("App registry write failed.");
         return -1;
     }
@@ -1262,6 +1392,67 @@ static int payload_is_elf(const char *payload, size_t len) {
     return 1;
 }
 
+static int text_contains(const char *hay, const char *needle) {
+    size_t i = 0;
+    if (hay == 0 || needle == 0 || needle[0] == '\0') {
+        return 0;
+    }
+    while (hay[i] != '\0') {
+        size_t k = 0;
+        while (needle[k] != '\0' && hay[i + k] == needle[k]) {
+            k++;
+        }
+        if (needle[k] == '\0') {
+            return 1;
+        }
+        i++;
+    }
+    return 0;
+}
+
+static int verify_boot_image(void) {
+    char staged[STORE_PAYLOAD_MAX];
+    char boot[STORE_PAYLOAD_MAX];
+    size_t staged_len = 0;
+    size_t boot_len = 0;
+    if (vfs_read_file(STORE_SYSTEM_STAGE_PATH, staged, sizeof(staged), &staged_len) != 0) {
+        set_error("No staged system update.");
+        return -1;
+    }
+    if (vfs_read_file(STORE_SYSTEM_BOOT_PATH, boot, sizeof(boot), &boot_len) != 0) {
+        set_error("Boot image missing.");
+        return -1;
+    }
+    if (staged_len == 0 || staged_len != boot_len || !payload_is_elf(staged, staged_len)) {
+        set_error("Staged boot image mismatch.");
+        return -1;
+    }
+    for (size_t i = 0; i < staged_len; i++) {
+        if (staged[i] != boot[i]) {
+            set_error("Staged boot image mismatch.");
+            return -1;
+        }
+    }
+    return 0;
+}
+
+static int verify_pending_state(void) {
+    char buf[192];
+    size_t len = 0;
+    if (vfs_read_file(STORE_SYSTEM_PENDING_PATH, buf, sizeof(buf) - 1U, &len) != 0 || len == 0) {
+        set_error("System pending state missing.");
+        return -1;
+    }
+    buf[len] = '\0';
+    if (!text_contains(buf, STORE_SYSTEM_STAGE_PATH) ||
+        !text_contains(buf, STORE_SYSTEM_BOOT_PATH) ||
+        !text_contains(buf, STORE_SYSTEM_LIMINE_PATH)) {
+        set_error("System pending state is inconsistent.");
+        return -1;
+    }
+    return verify_boot_image();
+}
+
 static int place_boot_image(void) {
     char buf[STORE_PAYLOAD_MAX];
     size_t len = 0;
@@ -1281,7 +1472,7 @@ static int place_boot_image(void) {
         set_error("Boot image write failed.");
         return -1;
     }
-    return 0;
+    return verify_boot_image();
 }
 
 static int stage_system(const struct package_image *image) {
@@ -1318,34 +1509,44 @@ static int stage_system(const struct package_image *image) {
         set_error("System pending state write failed.");
         return -1;
     }
+    if (verify_pending_state() != 0) {
+        (void)vfs_delete_file(STORE_SYSTEM_STAGE_PATH);
+        (void)vfs_delete_file(STORE_SYSTEM_BOOT_PATH);
+        (void)vfs_delete_file(STORE_SYSTEM_PENDING_PATH);
+        return -1;
+    }
     return 0;
 }
 
 int store_apply(unsigned int *out_version) {
+    spinlock_acquire(&store_lock);
     last_error[0] = '\0';
     if (!auth_is_admin()) {
         set_error("Administrator privilege required.");
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&store_lock); return lock_rc; } while (0);
     }
     if (!vfs_is_mounted()) {
         set_error("Filesystem not mounted.");
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&store_lock); return lock_rc; } while (0);
     }
     unsigned int version = 0;
     if (!store_system_pending(&version, 0, 0)) {
         set_error("No staged system update.");
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&store_lock); return lock_rc; } while (0);
     }
     auth_begin_bypass();
     int placed = place_boot_image();
+    if (placed == 0 && verify_pending_state() != 0) {
+        placed = -1;
+    }
     auth_end_bypass();
     if (placed != 0) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&store_lock); return lock_rc; } while (0);
     }
     if (out_version != 0) {
         *out_version = version;
     }
-    return 0;
+    do { __typeof__(0) lock_rc = (0); spinlock_release(&store_lock); return lock_rc; } while (0);
 }
 
 static int update_system(unsigned int *out_version, int *out_changed) {
@@ -1375,39 +1576,40 @@ static int update_system(unsigned int *out_version, int *out_changed) {
 }
 
 int store_install(const char *name, unsigned int *out_version, int *out_signed) {
+    spinlock_acquire(&store_lock);
     last_error[0] = '\0';
     if (!auth_is_admin()) {
         set_error("Administrator privilege required.");
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&store_lock); return lock_rc; } while (0);
     }
     if (load_registry() != 0) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&store_lock); return lock_rc; } while (0);
     }
     if (!name_ok(name)) {
         set_error("Invalid package name.");
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&store_lock); return lock_rc; } while (0);
     }
     if (text_equal(name, "system")) {
         set_error("The system package is built in.");
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&store_lock); return lock_rc; } while (0);
     }
     if (text_equal(name, "store")) {
         set_error("Package already installed.");
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&store_lock); return lock_rc; } while (0);
     }
     if (find_installed(name) >= 0) {
         set_error("Package already installed.");
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&store_lock); return lock_rc; } while (0);
     }
     struct package_image image;
     if (download_package(name, &image) != 0) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&store_lock); return lock_rc; } while (0);
     }
     auth_begin_bypass();
     int installed = write_installed(name, &image, 0);
     auth_end_bypass();
     if (installed != 0) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&store_lock); return lock_rc; } while (0);
     }
     if (out_version != 0) {
         *out_version = image.version;
@@ -1415,7 +1617,7 @@ int store_install(const char *name, unsigned int *out_version, int *out_signed) 
     if (out_signed != 0) {
         *out_signed = image.signed_package;
     }
-    return 0;
+    do { __typeof__(0) lock_rc = (0); spinlock_release(&store_lock); return lock_rc; } while (0);
 }
 
 static int remove_path_allowed(const char *path) {
@@ -1559,15 +1761,16 @@ static int update_one(const char *name, unsigned int *out_version, int *out_chan
 }
 
 int store_update(const char *name, unsigned int *out_version, int *out_changed) {
+    spinlock_acquire(&store_lock);
     last_error[0] = '\0';
     if (!auth_is_admin()) {
         set_error("Administrator privilege required.");
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&store_lock); return lock_rc; } while (0);
     }
     auth_begin_bypass();
     if (load_registry() != 0) {
         auth_end_bypass();
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&store_lock); return lock_rc; } while (0);
     }
     if (name != 0 && name[0] != '\0') {
         int rc = 0;
@@ -1579,7 +1782,7 @@ int store_update(const char *name, unsigned int *out_version, int *out_changed) 
             rc = update_one(name, out_version, out_changed);
         }
         auth_end_bypass();
-        return rc;
+        do { __typeof__(rc) lock_rc = (rc); spinlock_release(&store_lock); return lock_rc; } while (0);
     }
     int changed_any = 0;
     unsigned int last_version = 0;
@@ -1588,7 +1791,7 @@ int store_update(const char *name, unsigned int *out_version, int *out_changed) 
     if (update_system(&system_version, &system_changed) != 0) {
         if (!text_equal(last_error, "Package not found.")) {
             auth_end_bypass();
-            return -1;
+            do { __typeof__(-1) lock_rc = (-1); spinlock_release(&store_lock); return lock_rc; } while (0);
         }
         last_error[0] = '\0';
         system_changed = 0;
@@ -1602,7 +1805,7 @@ int store_update(const char *name, unsigned int *out_version, int *out_changed) 
     if (update_store_app(&store_version, &store_changed) != 0) {
         if (!text_equal(last_error, "Package not found.")) {
             auth_end_bypass();
-            return -1;
+            do { __typeof__(-1) lock_rc = (-1); spinlock_release(&store_lock); return lock_rc; } while (0);
         }
         last_error[0] = '\0';
         store_changed = 0;
@@ -1619,7 +1822,7 @@ int store_update(const char *name, unsigned int *out_version, int *out_changed) 
             *out_version = changed_any ? last_version : STORE_SYSTEM_VERSION;
         }
         auth_end_bypass();
-        return 0;
+        do { __typeof__(0) lock_rc = (0); spinlock_release(&store_lock); return lock_rc; } while (0);
     }
     size_t count = installed_count;
     char names[STORE_CATALOG_MAX][STORE_NAME_MAX];
@@ -1631,7 +1834,7 @@ int store_update(const char *name, unsigned int *out_version, int *out_changed) 
         int changed = 0;
         if (update_one(names[i], &version, &changed) != 0) {
             auth_end_bypass();
-            return -1;
+            do { __typeof__(-1) lock_rc = (-1); spinlock_release(&store_lock); return lock_rc; } while (0);
         }
         if (changed) {
             changed_any = 1;
@@ -1645,30 +1848,31 @@ int store_update(const char *name, unsigned int *out_version, int *out_changed) 
         *out_version = last_version;
     }
     auth_end_bypass();
-    return 0;
+    do { __typeof__(0) lock_rc = (0); spinlock_release(&store_lock); return lock_rc; } while (0);
 }
 
 int store_uninstall(const char *name) {
+    spinlock_acquire(&store_lock);
     last_error[0] = '\0';
     if (!auth_is_admin()) {
         set_error("Administrator privilege required.");
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&store_lock); return lock_rc; } while (0);
     }
     if (load_registry() != 0) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&store_lock); return lock_rc; } while (0);
     }
     if (!name_ok(name)) {
         set_error("Invalid package name.");
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&store_lock); return lock_rc; } while (0);
     }
     if (text_equal(name, "system")) {
         set_error("The system package cannot be uninstalled.");
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&store_lock); return lock_rc; } while (0);
     }
     int idx = find_installed(name);
     if (idx < 0) {
         set_error("Package not installed.");
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&store_lock); return lock_rc; } while (0);
     }
     auth_begin_bypass();
     remove_owned_files(name);
@@ -1679,50 +1883,56 @@ int store_uninstall(const char *name) {
     installed_count--;
     if (save_registry() != 0) {
         auth_end_bypass();
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&store_lock); return lock_rc; } while (0);
     }
     int saved = save_app_registry();
     auth_end_bypass();
-    return saved;
+    do { __typeof__(saved) lock_rc = (saved); spinlock_release(&store_lock); return lock_rc; } while (0);
 }
 
 int store_set_unsigned_allowed(int allowed) {
+    spinlock_acquire(&store_lock);
     if (!auth_is_admin()) {
         set_error("Administrator privilege required.");
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&store_lock); return lock_rc; } while (0);
     }
     unsigned_allowed = allowed ? 1 : 0;
-    return 0;
+    do { __typeof__(0) lock_rc = (0); spinlock_release(&store_lock); return lock_rc; } while (0);
 }
 
 int store_unsigned_allowed(void) {
-    return unsigned_allowed;
+    spinlock_acquire(&store_lock);
+    do { __typeof__(unsigned_allowed) lock_rc = (unsigned_allowed); spinlock_release(&store_lock); return lock_rc; } while (0);
 }
 
 int store_set_unsigned_restrict(int enforced) {
+    spinlock_acquire(&store_lock);
     if (!auth_is_admin()) {
         set_error("Administrator privilege required.");
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&store_lock); return lock_rc; } while (0);
     }
     vfs_set_unsigned_restrict(enforced);
-    return 0;
+    do { __typeof__(0) lock_rc = (0); spinlock_release(&store_lock); return lock_rc; } while (0);
 }
 
 int store_unsigned_restrict(void) {
-    return vfs_unsigned_restrict();
+    spinlock_acquire(&store_lock);
+    do { __typeof__(vfs_unsigned_restrict()) lock_rc = (vfs_unsigned_restrict()); spinlock_release(&store_lock); return lock_rc; } while (0);
 }
 
 int store_set_signed_protect(int allowed) {
+    spinlock_acquire(&store_lock);
     if (!auth_is_admin()) {
         set_error("Administrator privilege required.");
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&store_lock); return lock_rc; } while (0);
     }
     vfs_set_signed_protect(allowed);
-    return 0;
+    do { __typeof__(0) lock_rc = (0); spinlock_release(&store_lock); return lock_rc; } while (0);
 }
 
 int store_signed_protect(void) {
-    return vfs_signed_protect();
+    spinlock_acquire(&store_lock);
+    do { __typeof__(vfs_signed_protect()) lock_rc = (vfs_signed_protect()); spinlock_release(&store_lock); return lock_rc; } while (0);
 }
 
 static const char *next_word(const char *p, char *out, size_t cap) {
@@ -1820,6 +2030,7 @@ static void append_out_uint(char *out, size_t cap, size_t *pos, unsigned int val
 }
 
 int store_app_command(const char *args, char *out, size_t cap, size_t *out_len) {
+    spinlock_acquire(&store_lock);
     last_error[0] = '\0';
     if (out_len != 0) {
         *out_len = 0;
@@ -1833,10 +2044,10 @@ int store_app_command(const char *args, char *out, size_t cap, size_t *out_len) 
     rest = next_word(rest, first, sizeof(first));
     if (app[0] == '\0' || op[0] == '\0' || first[0] == '\0') {
         set_error("Usage: store exec <app> <read|write|append|stat|rm> <path>");
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&store_lock); return lock_rc; } while (0);
     }
     if (begin_app(app) != 0) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&store_lock); return lock_rc; } while (0);
     }
     int rc = -1;
     if (text_equal(op, "read")) {
@@ -1940,10 +2151,12 @@ int store_app_command(const char *args, char *out, size_t cap, size_t *out_len) 
         set_error("Unknown app file operation.");
     }
     end_app();
-    return rc;
+    do { __typeof__(rc) lock_rc = (rc); spinlock_release(&store_lock); return lock_rc; } while (0);
 }
 
 void store_init(void) {
+    spinlock_init(&store_lock);
+    spinlock_acquire(&store_lock);
     session_active = 0;
     unsigned_allowed = 1;
     last_error[0] = '\0';
@@ -1954,9 +2167,11 @@ void store_init(void) {
     if (vfs_is_mounted()) {
         auth_begin_bypass();
         ensure_store_app_dir();
+        (void)load_app_registry();
         (void)save_app_registry();
         auth_end_bypass();
     }
+    spinlock_release(&store_lock);
 }
 
 void store_normalize_path(const char *src, char *dst, size_t dst_cap) {
@@ -2005,23 +2220,24 @@ static int read_manifest_exec(const char *name, char *out, size_t cap) {
 }
 
 int store_launch_registered_app(const char *app_name, const char *args) {
+    spinlock_acquire(&store_lock);
     if (app_name == 0 || app_name[0] == '\0') {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&store_lock); return lock_rc; } while (0);
     }
     if (text_equal(app_name, "store")) {
         store_set_session_active(1);
         if (args != 0 && args[0] != '\0') {
-            return store_execute_command(args);
+            do { __typeof__(store_execute_command(args)) lock_rc = (store_execute_command(args)); spinlock_release(&store_lock); return lock_rc; } while (0);
         }
-        return 0;
+        do { __typeof__(0) lock_rc = (0); spinlock_release(&store_lock); return lock_rc; } while (0);
     }
     if (load_registry() != 0) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&store_lock); return lock_rc; } while (0);
     }
     int idx = find_installed(app_name);
     if (idx < 0 && !text_equal(app_name, "system")) {
         set_error("App not installed.");
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&store_lock); return lock_rc; } while (0);
     }
     if (!text_equal(app_name, "system")) {
         char manifest[96];
@@ -2033,7 +2249,7 @@ int store_launch_registered_app(const char *app_name, const char *args) {
         if (vfs_find_file(manifest, 0) == 0 &&
             !auth_check_file_access(auth_current_user(), manifest, 0)) {
             set_error("Permission denied.");
-            return -1;
+            do { __typeof__(-1) lock_rc = (-1); spinlock_release(&store_lock); return lock_rc; } while (0);
         }
     }
     char exec_cmd[96];
@@ -2046,7 +2262,12 @@ int store_launch_registered_app(const char *app_name, const char *args) {
             append_text(full, sizeof(full), &pos, " ");
             append_text(full, sizeof(full), &pos, args);
         }
-        return shell_execute_line(full);
+        {
+            int launch_rc;
+            spinlock_release(&store_lock);
+            launch_rc = shell_execute_line(full);
+            return launch_rc;
+        }
     }
     store_emit_label("App ");
     store_emit_data(app_name);
@@ -2059,26 +2280,30 @@ int store_launch_registered_app(const char *app_name, const char *args) {
         store_emit_data(dir);
     }
     store_emit_data("\n");
-    return 0;
+    do { __typeof__(0) lock_rc = (0); spinlock_release(&store_lock); return lock_rc; } while (0);
 }
 
 int store_is_session_active(void) {
-    return session_active;
+    spinlock_acquire(&store_lock);
+    do { __typeof__(session_active) lock_rc = (session_active); spinlock_release(&store_lock); return lock_rc; } while (0);
 }
 
 void store_set_session_active(int active) {
+    spinlock_acquire(&store_lock);
     session_active = active ? 1 : 0;
+    spinlock_release(&store_lock);
 }
 
 int store_check_path_access(const char *app_name, const char *path, int is_write) {
+    spinlock_acquire(&store_lock);
     if (app_name == 0 || path == 0 || app_name[0] == '\0' || path[0] == '\0') {
-        return 0;
+        do { __typeof__(0) lock_rc = (0); spinlock_release(&store_lock); return lock_rc; } while (0);
     }
     if (!auth_check_file_access(auth_current_user(), path, is_write)) {
-        return 0;
+        do { __typeof__(0) lock_rc = (0); spinlock_release(&store_lock); return lock_rc; } while (0);
     }
     if (load_registry() != 0) {
-        return 0;
+        do { __typeof__(0) lock_rc = (0); spinlock_release(&store_lock); return lock_rc; } while (0);
     }
     int idx = find_installed(app_name);
     char allow[96];
@@ -2090,12 +2315,12 @@ int store_check_path_access(const char *app_name, const char *path, int is_write
     } else if (text_equal(app_name, "store") || text_equal(app_name, "system")) {
         signed_package = 1;
     } else {
-        return 0;
+        do { __typeof__(0) lock_rc = (0); spinlock_release(&store_lock); return lock_rc; } while (0);
     }
     vfs_set_app_policy(signed_package, allow);
     int allowed = vfs_path_allowed(path, is_write ? VFS_OP_WRITE : VFS_OP_READ);
     vfs_set_app_policy(0, "");
-    return allowed;
+    do { __typeof__(allowed) lock_rc = (allowed); spinlock_release(&store_lock); return lock_rc; } while (0);
 }
 
 static const char *next_store_token(const char *p, char *out, size_t cap) {
@@ -2148,6 +2373,7 @@ static void store_print_error(void) {
 }
 
 int store_execute_command(const char *args) {
+    spinlock_acquire(&store_lock);
     char op[24];
     char name[32];
     const char *arg = args == 0 ? "" : args;
@@ -2165,14 +2391,14 @@ int store_execute_command(const char *args) {
     (void)next_store_token(rest, name, sizeof(name));
     if (op[0] == '\0') {
         store_emit_label("Usage: list|check|install|update|apply|uninstall|unsigned|policy|acl|exec\n");
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&store_lock); return lock_rc; } while (0);
     }
     if (text_equal(op, "list")) {
         struct store_catalog_entry entries[STORE_CATALOG_MAX];
         size_t count = 0;
         if (store_list(entries, STORE_CATALOG_MAX, &count) != 0) {
             store_print_error();
-            return -1;
+            do { __typeof__(-1) lock_rc = (-1); spinlock_release(&store_lock); return lock_rc; } while (0);
         }
         store_emit_label("Catalog: ");
         store_emit_dec((unsigned int)count);
@@ -2206,13 +2432,13 @@ int store_execute_command(const char *args) {
             }
             store_emit_data("\n");
         }
-        return 0;
+        do { __typeof__(0) lock_rc = (0); spinlock_release(&store_lock); return lock_rc; } while (0);
     }
     if (text_equal(op, "check")) {
         struct store_system_status status;
         if (store_check(&status) != 0) {
             store_print_error();
-            return -1;
+            do { __typeof__(-1) lock_rc = (-1); spinlock_release(&store_lock); return lock_rc; } while (0);
         }
         store_emit_data("system");
         store_emit_label(" current=");
@@ -2235,7 +2461,7 @@ int store_execute_command(const char *args) {
         size_t count = 0;
         if (store_list(entries, STORE_CATALOG_MAX, &count) != 0) {
             store_print_error();
-            return -1;
+            do { __typeof__(-1) lock_rc = (-1); spinlock_release(&store_lock); return lock_rc; } while (0);
         }
         unsigned int store_local = STORE_APP_VERSION;
         unsigned int store_available = STORE_APP_VERSION;
@@ -2274,18 +2500,18 @@ int store_execute_command(const char *args) {
                 store_emit_data("\n");
             }
         }
-        return 0;
+        do { __typeof__(0) lock_rc = (0); spinlock_release(&store_lock); return lock_rc; } while (0);
     }
     if (text_equal(op, "install")) {
         if (name[0] == '\0') {
             store_emit_label("Usage: install <app>\n");
-            return -1;
+            do { __typeof__(-1) lock_rc = (-1); spinlock_release(&store_lock); return lock_rc; } while (0);
         }
         unsigned int version = 0;
         int signed_package = 0;
         if (store_install(name, &version, &signed_package) != 0) {
             store_print_error();
-            return -1;
+            do { __typeof__(-1) lock_rc = (-1); spinlock_release(&store_lock); return lock_rc; } while (0);
         }
         store_emit_label("Installed ");
         store_emit_data(name);
@@ -2293,14 +2519,14 @@ int store_execute_command(const char *args) {
         store_emit_dec(version);
         store_emit_label(signed_package ? " signed" : " unsigned");
         store_emit_data("\n");
-        return 0;
+        do { __typeof__(0) lock_rc = (0); spinlock_release(&store_lock); return lock_rc; } while (0);
     }
     if (text_equal(op, "update")) {
         unsigned int version = 0;
         int changed = 0;
         if (store_update(name, &version, &changed) != 0) {
             store_print_error();
-            return -1;
+            do { __typeof__(-1) lock_rc = (-1); spinlock_release(&store_lock); return lock_rc; } while (0);
         }
         if (!changed) {
             if (text_equal(name, "system") || name[0] == '\0') {
@@ -2309,7 +2535,7 @@ int store_execute_command(const char *args) {
                 store_emit_dec(name[0] == '\0' ? store_system_version() : version);
                 store_emit_data("\n");
                 if (name[0] != '\0') {
-                    return 0;
+                    do { __typeof__(0) lock_rc = (0); spinlock_release(&store_lock); return lock_rc; } while (0);
                 }
             }
             store_emit_label("Already current");
@@ -2320,7 +2546,7 @@ int store_execute_command(const char *args) {
                 store_emit_dec(version);
             }
             store_emit_data("\n");
-            return 0;
+            do { __typeof__(0) lock_rc = (0); spinlock_release(&store_lock); return lock_rc; } while (0);
         }
         if (text_equal(name, "system")) {
             store_emit_label("Staged ");
@@ -2340,7 +2566,7 @@ int store_execute_command(const char *args) {
             store_emit_data(STORE_SYSTEM_LIMINE_PATH);
             store_emit_label(" before reboot");
             store_emit_data("\n");
-            return 0;
+            do { __typeof__(0) lock_rc = (0); spinlock_release(&store_lock); return lock_rc; } while (0);
         }
         store_emit_label("Updated ");
         if (name[0] != '\0') {
@@ -2375,13 +2601,13 @@ int store_execute_command(const char *args) {
                 store_emit_data("\n");
             }
         }
-        return 0;
+        do { __typeof__(0) lock_rc = (0); spinlock_release(&store_lock); return lock_rc; } while (0);
     }
     if (text_equal(op, "apply")) {
         unsigned int version = 0;
         if (store_apply(&version) != 0) {
             store_print_error();
-            return -1;
+            do { __typeof__(-1) lock_rc = (-1); spinlock_release(&store_lock); return lock_rc; } while (0);
         }
         store_emit_label("Prepared ");
         store_emit_data("system");
@@ -2398,38 +2624,38 @@ int store_execute_command(const char *args) {
         store_emit_data(STORE_SYSTEM_LIMINE_PATH);
         store_emit_label(" before reboot");
         store_emit_data("\n");
-        return 0;
+        do { __typeof__(0) lock_rc = (0); spinlock_release(&store_lock); return lock_rc; } while (0);
     }
     if (text_equal(op, "uninstall")) {
         if (name[0] == '\0') {
             store_emit_label("Usage: uninstall <app>\n");
-            return -1;
+            do { __typeof__(-1) lock_rc = (-1); spinlock_release(&store_lock); return lock_rc; } while (0);
         }
         if (store_uninstall(name) != 0) {
             store_print_error();
-            return -1;
+            do { __typeof__(-1) lock_rc = (-1); spinlock_release(&store_lock); return lock_rc; } while (0);
         }
         store_emit_label("Uninstalled ");
         store_emit_data(name);
         store_emit_data("\n");
-        return 0;
+        do { __typeof__(0) lock_rc = (0); spinlock_release(&store_lock); return lock_rc; } while (0);
     }
     if (text_equal(op, "unsigned")) {
         if (text_equal(name, "on")) {
             if (store_set_unsigned_allowed(1) != 0) {
                 store_print_error();
-                return -1;
+                do { __typeof__(-1) lock_rc = (-1); spinlock_release(&store_lock); return lock_rc; } while (0);
             }
         } else if (text_equal(name, "off")) {
             if (store_set_unsigned_allowed(0) != 0) {
                 store_print_error();
-                return -1;
+                do { __typeof__(-1) lock_rc = (-1); spinlock_release(&store_lock); return lock_rc; } while (0);
             }
         }
         store_emit_label("Unsigned packages: ");
         store_emit_data(store_unsigned_allowed() ? "allowed" : "blocked");
         store_emit_data("\n");
-        return 0;
+        do { __typeof__(0) lock_rc = (0); spinlock_release(&store_lock); return lock_rc; } while (0);
     }
     if (text_equal(op, "policy") || text_equal(op, "acl")) {
         char action[24];
@@ -2440,41 +2666,41 @@ int store_execute_command(const char *args) {
             if (text_equal(value, "on")) {
                 if (store_set_unsigned_allowed(1) != 0) {
                     store_print_error();
-                    return -1;
+                    do { __typeof__(-1) lock_rc = (-1); spinlock_release(&store_lock); return lock_rc; } while (0);
                 }
             } else if (text_equal(value, "off")) {
                 if (store_set_unsigned_allowed(0) != 0) {
                     store_print_error();
-                    return -1;
+                    do { __typeof__(-1) lock_rc = (-1); spinlock_release(&store_lock); return lock_rc; } while (0);
                 }
             }
         } else if (text_equal(action, "restrict")) {
             if (text_equal(value, "on")) {
                 if (store_set_unsigned_restrict(1) != 0) {
                     store_print_error();
-                    return -1;
+                    do { __typeof__(-1) lock_rc = (-1); spinlock_release(&store_lock); return lock_rc; } while (0);
                 }
             } else if (text_equal(value, "off")) {
                 if (store_set_unsigned_restrict(0) != 0) {
                     store_print_error();
-                    return -1;
+                    do { __typeof__(-1) lock_rc = (-1); spinlock_release(&store_lock); return lock_rc; } while (0);
                 }
             }
         } else if (text_equal(action, "signed")) {
             if (text_equal(value, "on")) {
                 if (store_set_signed_protect(1) != 0) {
                     store_print_error();
-                    return -1;
+                    do { __typeof__(-1) lock_rc = (-1); spinlock_release(&store_lock); return lock_rc; } while (0);
                 }
             } else if (text_equal(value, "off")) {
                 if (store_set_signed_protect(0) != 0) {
                     store_print_error();
-                    return -1;
+                    do { __typeof__(-1) lock_rc = (-1); spinlock_release(&store_lock); return lock_rc; } while (0);
                 }
             }
         } else if (action[0] != '\0') {
             store_emit_label("Usage: policy [unsigned|restrict|signed] [on|off]\n");
-            return -1;
+            do { __typeof__(-1) lock_rc = (-1); spinlock_release(&store_lock); return lock_rc; } while (0);
         }
         store_emit_label("Unsigned packages: ");
         store_emit_data(store_unsigned_allowed() ? "allowed" : "blocked");
@@ -2493,14 +2719,14 @@ int store_execute_command(const char *args) {
             store_emit_data(vfs_protected_name(i));
             store_emit_data("\n");
         }
-        return 0;
+        do { __typeof__(0) lock_rc = (0); spinlock_release(&store_lock); return lock_rc; } while (0);
     }
     if (text_equal(op, "exec")) {
         char out[STORE_PAYLOAD_MAX];
         size_t out_len = 0;
         if (store_app_command(rest, out, sizeof(out), &out_len) != 0) {
             store_print_error();
-            return -1;
+            do { __typeof__(-1) lock_rc = (-1); spinlock_release(&store_lock); return lock_rc; } while (0);
         }
         store_emit_label("App result: ");
         if (out_len > 0) {
@@ -2512,8 +2738,8 @@ int store_execute_command(const char *args) {
             store_emit_data("ok");
             store_emit_data("\n");
         }
-        return 0;
+        do { __typeof__(0) lock_rc = (0); spinlock_release(&store_lock); return lock_rc; } while (0);
     }
     store_emit_label("Usage: list|check|install|update|apply|uninstall|unsigned|policy|acl|exec\n");
-    return -1;
+    do { __typeof__(-1) lock_rc = (-1); spinlock_release(&store_lock); return lock_rc; } while (0);
 }

@@ -1,6 +1,9 @@
 #include "vfs.h"
 #include "../block/block.h"
 #include "../core/auth.h"
+#include "../core/smp.h"
+
+static spinlock_t vfs_lock;
 
 #define VFS_SUPERBLOCK_LBA 1ULL
 #define VFS_DATA_START_LBA 8U
@@ -48,7 +51,10 @@ static const char *const protected_paths[] = {
     "/aliases.cfg",
     "/packages.db",
     "/store",
-    "/store/registry.db"
+    "/store/registry.db",
+    "/apps/registry.db",
+    "/etc/users.db",
+    "/etc/perms.db"
 };
 
 static char path_lower(char c) {
@@ -61,6 +67,13 @@ static char path_lower(char c) {
 int vfs_normalize_path(const char *path, char *out, size_t cap) {
     if (path == 0 || out == 0 || cap < 2U) {
         return -1;
+    }
+
+    for (size_t c = 0; path[c] != '\0'; c++) {
+        unsigned char ch = (unsigned char)path[c];
+        if (ch < 32U) {
+            return -1;
+        }
     }
 
     char joined[VFS_PATH_MAX * 2U];
@@ -960,22 +973,24 @@ static int rle_decompress(const uint8_t *src, size_t len, uint8_t *dst, size_t d
 }
 
 int vfs_mount_block(size_t block_index) {
+    spinlock_init(&vfs_lock);
+    spinlock_acquire(&vfs_lock);
     mounted = 0;
     current_dir_index = 0xFFU;
     rebuild_cwd_path();
 
     if (block_index >= block_get_count()) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
 
     size_t sb_sectors = (sizeof(struct vfs_superblock) + BLOCK_SECTOR_SIZE - 1U) / BLOCK_SECTOR_SIZE;
     uint8_t raw_buf[BLOCK_SECTOR_SIZE * 8U];
     if (sb_sectors == 0 || sb_sectors > 8U) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
 
     if (block_read_sectors(block_index, VFS_SUPERBLOCK_LBA, (uint32_t)sb_sectors, raw_buf) != 0) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
 
     const uint8_t *src = raw_buf;
@@ -985,21 +1000,23 @@ int vfs_mount_block(size_t block_index) {
     }
 
     if (active_sb.magic != VFS_MAGIC || active_sb.entry_count > VFS_MAX_ENTRIES) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
 
     mounted_block_index = block_index;
     mounted = 1;
-    return 0;
+    do { __typeof__(0) lock_rc = (0); spinlock_release(&vfs_lock); return lock_rc; } while (0);
 }
 
 int vfs_is_mounted(void) {
-    return mounted;
+    spinlock_acquire(&vfs_lock);
+    do { __typeof__(mounted) lock_rc = (mounted); spinlock_release(&vfs_lock); return lock_rc; } while (0);
 }
 
 size_t vfs_entry_count(void) {
+    spinlock_acquire(&vfs_lock);
     if (!mounted) {
-        return 0;
+        do { __typeof__(0) lock_rc = (0); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
     size_t count = 0;
     for (size_t i = 0; i < active_sb.entry_count; i++) {
@@ -1007,12 +1024,13 @@ size_t vfs_entry_count(void) {
             count++;
         }
     }
-    return count;
+    do { __typeof__(count) lock_rc = (count); spinlock_release(&vfs_lock); return lock_rc; } while (0);
 }
 
 int vfs_get_entry(size_t index, struct vfs_file_info *out_info) {
+    spinlock_acquire(&vfs_lock);
     if (!mounted || out_info == 0) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
 
     size_t seen = 0;
@@ -1020,102 +1038,107 @@ int vfs_get_entry(size_t index, struct vfs_file_info *out_info) {
         if (active_sb.entries[i].parent_index == current_dir_index) {
             if (seen == index) {
                 fill_file_info(i, out_info);
-                return 0;
+                do { __typeof__(0) lock_rc = (0); spinlock_release(&vfs_lock); return lock_rc; } while (0);
             }
             seen++;
         }
     }
-    return -1;
+    do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
 }
 
 int vfs_find_file(const char *name, struct vfs_file_info *out_info) {
+    spinlock_acquire(&vfs_lock);
     if (!mounted || name == 0 || *name == '\0') {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
 
     size_t idx = 0;
     if (resolve_path_entry(name, 0, &idx) != 0 || idx >= active_sb.entry_count) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
 
     if (out_info != 0) {
         fill_file_info(idx, out_info);
     }
-    return 0;
+    do { __typeof__(0) lock_rc = (0); spinlock_release(&vfs_lock); return lock_rc; } while (0);
 }
 
 int vfs_stat(const char *name, struct vfs_file_info *out_info) {
+    spinlock_acquire(&vfs_lock);
     if (guard_path(name, VFS_OP_READ) != 0) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
     if (auth_guard_path(name, 0) != 0) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
-    return vfs_find_file(name, out_info);
+    do { __typeof__(vfs_find_file(name, out_info)) lock_rc = (vfs_find_file(name, out_info)); spinlock_release(&vfs_lock); return lock_rc; } while (0);
 }
 
 int vfs_read_file(const char *name, void *buf, size_t max_len, size_t *out_read) {
+    spinlock_acquire(&vfs_lock);
     if (!mounted || name == 0 || buf == 0 || max_len == 0) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
     if (guard_path(name, VFS_OP_READ) != 0) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
     if (auth_guard_path(name, 0) != 0) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
 
     size_t idx = 0;
     if (resolve_path_entry(name, VFS_TYPE_FILE, &idx) != 0 || idx >= active_sb.entry_count) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
 
-    return read_entry_bytes(idx, (uint8_t *)buf, max_len, out_read);
+    do { __typeof__(read_entry_bytes(idx, (uint8_t *)buf, max_len, out_read)) lock_rc = (read_entry_bytes(idx, (uint8_t *)buf, max_len, out_read)); spinlock_release(&vfs_lock); return lock_rc; } while (0);
 }
 
 int vfs_write_file(const char *name, const void *buf, size_t len) {
+    spinlock_acquire(&vfs_lock);
     if (guard_path(name, VFS_OP_WRITE) != 0) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
     if (auth_guard_path(name, 1) != 0) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
     int existed = vfs_find_file(name, 0) == 0;
     int rc = write_file_bytes(name, buf, len, 0);
     if (rc == 0 && !existed) {
         auth_note_created(name);
     }
-    return rc;
+    do { __typeof__(rc) lock_rc = (rc); spinlock_release(&vfs_lock); return lock_rc; } while (0);
 }
 
 int vfs_append_file(const char *name, const void *buf, size_t len) {
+    spinlock_acquire(&vfs_lock);
     if (!mounted || name == 0 || *name == '\0' || (buf == 0 && len > 0)) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
     if (guard_path(name, VFS_OP_WRITE) != 0) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
     if (auth_guard_path(name, 1) != 0) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
 
     size_t idx = 0;
     if (resolve_path_entry(name, VFS_TYPE_FILE, &idx) != 0) {
-        return vfs_write_file(name, buf, len);
+        do { __typeof__(vfs_write_file(name, buf, len)) lock_rc = (vfs_write_file(name, buf, len)); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
 
     struct vfs_file_info existing;
     fill_file_info(idx, &existing);
 
     if ((size_t)existing.size + len > VFS_MAX_FILE_BYTES) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
 
     uint8_t combined[VFS_MAX_FILE_BYTES];
     size_t read_bytes = 0;
     if (existing.size > 0) {
         if (vfs_read_file(name, combined, (size_t)existing.size, &read_bytes) != 0) {
-            return -1;
+            do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
         }
     }
 
@@ -1124,23 +1147,24 @@ int vfs_append_file(const char *name, const void *buf, size_t len) {
         combined[read_bytes + i] = add_src[i];
     }
 
-    return vfs_write_file(name, combined, read_bytes + len);
+    do { __typeof__(vfs_write_file(name, combined, read_bytes + len)) lock_rc = (vfs_write_file(name, combined, read_bytes + len)); spinlock_release(&vfs_lock); return lock_rc; } while (0);
 }
 
 int vfs_truncate_file(const char *name, size_t new_size) {
+    spinlock_acquire(&vfs_lock);
     if (!mounted || name == 0 || *name == '\0' || new_size > VFS_MAX_FILE_BYTES) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
     if (guard_path(name, VFS_OP_WRITE) != 0) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
     if (auth_guard_path(name, 1) != 0) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
 
     size_t idx = 0;
     if (resolve_path_entry(name, VFS_TYPE_FILE, &idx) != 0 || idx >= active_sb.entry_count) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
 
     struct vfs_file_info existing;
@@ -1155,66 +1179,68 @@ int vfs_truncate_file(const char *name, size_t new_size) {
     size_t read_bytes = 0;
     if (copy_len > 0) {
         if (vfs_read_file(name, buffer, copy_len, &read_bytes) != 0) {
-            return -1;
+            do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
         }
     }
 
-    return vfs_write_file(name, buffer, new_size);
+    do { __typeof__(vfs_write_file(name, buffer, new_size)) lock_rc = (vfs_write_file(name, buffer, new_size)); spinlock_release(&vfs_lock); return lock_rc; } while (0);
 }
 
 int vfs_delete_file(const char *name) {
+    spinlock_acquire(&vfs_lock);
     if (!mounted || name == 0 || *name == '\0') {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
     if (guard_path(name, VFS_OP_WRITE) != 0) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
     if (auth_guard_path(name, 1) != 0) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
 
     size_t found_idx = 0;
     if (resolve_path_entry(name, VFS_TYPE_FILE, &found_idx) != 0 || found_idx >= active_sb.entry_count) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
 
     int rc = remove_entry_at(found_idx);
     if (rc == 0) {
         auth_note_removed(name);
     }
-    return rc;
+    do { __typeof__(rc) lock_rc = (rc); spinlock_release(&vfs_lock); return lock_rc; } while (0);
 }
 
 int vfs_copy_file(const char *src_path, const char *dst_path) {
+    spinlock_acquire(&vfs_lock);
     if (!mounted || src_path == 0 || dst_path == 0 || *src_path == '\0' || *dst_path == '\0') {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
     if (guard_path(src_path, VFS_OP_READ) != 0 || guard_path(dst_path, VFS_OP_WRITE) != 0) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
     if (auth_guard_path(src_path, 0) != 0) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
 
     size_t src_idx = 0;
     if (resolve_path_entry(src_path, VFS_TYPE_FILE, &src_idx) != 0 || src_idx >= active_sb.entry_count) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
 
     char target_path[VFS_PATH_MAX];
     if (resolve_destination_path(src_path, dst_path, target_path, VFS_PATH_MAX) != 0) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
     if (guard_path(target_path, VFS_OP_WRITE) != 0) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
     if (auth_guard_path(target_path, 1) != 0) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
 
     size_t dst_idx = 0;
     if (resolve_path_entry(target_path, VFS_TYPE_FILE, &dst_idx) == 0 && dst_idx == src_idx) {
-        return 0;
+        do { __typeof__(0) lock_rc = (0); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
     int dst_existed = vfs_find_file(target_path, 0) == 0;
 
@@ -1222,7 +1248,7 @@ int vfs_copy_file(const char *src_path, const char *dst_path) {
     uint8_t flags = active_sb.entries[src_idx].entry_flags;
     if (active_sb.entries[src_idx].size_bytes > 0) {
         if (read_entry_bytes(src_idx, transfer_buffer, VFS_MAX_FILE_BYTES, &read_bytes) != 0) {
-            return -1;
+            do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
         }
     }
 
@@ -1230,23 +1256,24 @@ int vfs_copy_file(const char *src_path, const char *dst_path) {
     if (rc == 0 && !dst_existed) {
         auth_note_created(target_path);
     }
-    return rc;
+    do { __typeof__(rc) lock_rc = (rc); spinlock_release(&vfs_lock); return lock_rc; } while (0);
 }
 
 int vfs_rename_file(const char *old_path, const char *new_path) {
+    spinlock_acquire(&vfs_lock);
     if (!mounted || old_path == 0 || new_path == 0 || *old_path == '\0' || *new_path == '\0') {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
     if (guard_tree_write(old_path) != 0 || guard_path(new_path, VFS_OP_WRITE) != 0) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
     if (auth_guard_path(old_path, 1) != 0 || auth_guard_path(new_path, 1) != 0) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
 
     size_t src_idx = 0;
     if (resolve_path_entry(old_path, 0, &src_idx) != 0 || src_idx >= active_sb.entry_count) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
 
     uint8_t dest_parent = 0xFFU;
@@ -1259,21 +1286,21 @@ int vfs_rename_file(const char *old_path, const char *new_path) {
         dest_parent = (uint8_t)dest_dir_idx;
         copy_name_safe(dest_leaf, active_sb.entries[src_idx].name);
     } else if (resolve_parent_and_leaf(new_path, &dest_parent, dest_leaf) != 0) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
 
     if (entry_type_of(&active_sb.entries[src_idx]) == VFS_TYPE_DIR) {
         if (dest_parent == (uint8_t)src_idx || directory_is_within(dest_parent, src_idx)) {
-            return -1;
+            do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
         }
     }
 
     size_t existing_idx = 0;
     if (find_entry_in_dir(dest_parent, dest_leaf, 0, &existing_idx) == 0) {
         if (existing_idx == src_idx) {
-            return 0;
+            do { __typeof__(0) lock_rc = (0); spinlock_release(&vfs_lock); return lock_rc; } while (0);
         }
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
 
     copy_name_safe(active_sb.entries[src_idx].name, dest_leaf);
@@ -1282,51 +1309,52 @@ int vfs_rename_file(const char *old_path, const char *new_path) {
         refresh_subtree_parents(src_idx);
     }
     rebuild_cwd_path();
-    return persist_superblock();
+    do { __typeof__(persist_superblock()) lock_rc = (persist_superblock()); spinlock_release(&vfs_lock); return lock_rc; } while (0);
 }
 
 int vfs_compress_file(const char *src_path, const char *dst_path, size_t *out_compressed_size) {
+    spinlock_acquire(&vfs_lock);
     if (!mounted || src_path == 0 || dst_path == 0 || *src_path == '\0' || *dst_path == '\0') {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
     if (auth_guard_path(src_path, 0) != 0) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
 
     size_t src_idx = 0;
     if (resolve_path_entry(src_path, VFS_TYPE_FILE, &src_idx) != 0 || src_idx >= active_sb.entry_count) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
     if ((active_sb.entries[src_idx].entry_flags & VFS_FLAG_COMPRESSED) != 0) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
 
     size_t read_bytes = 0;
     if (active_sb.entries[src_idx].size_bytes > 0) {
         if (read_entry_bytes(src_idx, transfer_buffer, VFS_MAX_FILE_BYTES, &read_bytes) != 0) {
-            return -1;
+            do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
         }
     }
 
     size_t compressed_len = 0;
     if (rle_compress(transfer_buffer, read_bytes, compress_buffer, sizeof(compress_buffer), &compressed_len) != 0) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
     if (compressed_len > VFS_MAX_FILE_BYTES) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
 
     char target_path[VFS_PATH_MAX];
     if (resolve_destination_path(src_path, dst_path, target_path, VFS_PATH_MAX) != 0) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
     if (auth_guard_path(target_path, 1) != 0) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
     int dst_existed = vfs_find_file(target_path, 0) == 0;
 
     if (write_file_bytes(target_path, compress_buffer, compressed_len, VFS_FLAG_COMPRESSED) != 0) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
     if (!dst_existed) {
         auth_note_created(target_path);
@@ -1335,48 +1363,49 @@ int vfs_compress_file(const char *src_path, const char *dst_path, size_t *out_co
     if (out_compressed_size != 0) {
         *out_compressed_size = compressed_len;
     }
-    return 0;
+    do { __typeof__(0) lock_rc = (0); spinlock_release(&vfs_lock); return lock_rc; } while (0);
 }
 
 int vfs_decompress_file(const char *src_path, const char *dst_path, size_t *out_decompressed_size) {
+    spinlock_acquire(&vfs_lock);
     if (!mounted || src_path == 0 || dst_path == 0 || *src_path == '\0' || *dst_path == '\0') {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
     if (auth_guard_path(src_path, 0) != 0) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
 
     size_t src_idx = 0;
     if (resolve_path_entry(src_path, VFS_TYPE_FILE, &src_idx) != 0 || src_idx >= active_sb.entry_count) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
     if ((active_sb.entries[src_idx].entry_flags & VFS_FLAG_COMPRESSED) == 0) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
 
     size_t read_bytes = 0;
     if (active_sb.entries[src_idx].size_bytes > 0) {
         if (read_entry_bytes(src_idx, transfer_buffer, VFS_MAX_FILE_BYTES, &read_bytes) != 0) {
-            return -1;
+            do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
         }
     }
 
     size_t decompressed_len = 0;
     if (rle_decompress(transfer_buffer, read_bytes, decompress_buffer, VFS_MAX_FILE_BYTES, &decompressed_len) != 0) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
 
     char target_path[VFS_PATH_MAX];
     if (resolve_destination_path(src_path, dst_path, target_path, VFS_PATH_MAX) != 0) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
     if (auth_guard_path(target_path, 1) != 0) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
     int dst_existed = vfs_find_file(target_path, 0) == 0;
 
     if (write_file_bytes(target_path, decompress_buffer, decompressed_len, 0) != 0) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
     if (!dst_existed) {
         auth_note_created(target_path);
@@ -1385,32 +1414,33 @@ int vfs_decompress_file(const char *src_path, const char *dst_path, size_t *out_
     if (out_decompressed_size != 0) {
         *out_decompressed_size = decompressed_len;
     }
-    return 0;
+    do { __typeof__(0) lock_rc = (0); spinlock_release(&vfs_lock); return lock_rc; } while (0);
 }
 
 int vfs_mkdir(const char *name) {
+    spinlock_acquire(&vfs_lock);
     if (!mounted || name == 0 || *name == '\0') {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
     if (guard_path(name, VFS_OP_WRITE) != 0) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
     if (auth_guard_path(name, 1) != 0) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
 
     uint8_t parent_dir = 0xFFU;
     char leaf[VFS_NAME_MAX];
     if (resolve_parent_and_leaf(name, &parent_dir, leaf) != 0) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
 
     size_t existing_idx = 0;
     if (find_entry_in_dir(parent_dir, leaf, 0, &existing_idx) == 0) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
     if (active_sb.entry_count >= VFS_MAX_ENTRIES) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
 
     size_t target_idx = active_sb.entry_count;
@@ -1427,50 +1457,51 @@ int vfs_mkdir(const char *name) {
     if (rc == 0) {
         auth_note_created(name);
     }
-    return rc;
+    do { __typeof__(rc) lock_rc = (rc); spinlock_release(&vfs_lock); return lock_rc; } while (0);
 }
 
 int vfs_rmdir(const char *name, int recursive) {
+    spinlock_acquire(&vfs_lock);
     if (!mounted || name == 0 || *name == '\0') {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
     if (recursive) {
         if (guard_tree_write(name) != 0) {
-            return -1;
+            do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
         }
     } else if (guard_path(name, VFS_OP_WRITE) != 0) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
     if (auth_guard_path(name, 1) != 0) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
 
     size_t idx = 0;
     if (resolve_path_entry(name, VFS_TYPE_DIR, &idx) != 0 || idx >= active_sb.entry_count) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
 
     if (entry_type_of(&active_sb.entries[idx]) != VFS_TYPE_DIR) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
     if (current_dir_is_inside(idx)) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
 
     if (!recursive) {
         if (directory_has_children(idx)) {
-            return -1;
+            do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
         }
         int removed = remove_entry_at(idx);
         if (removed == 0) {
             auth_note_removed(name);
         }
-        return removed;
+        do { __typeof__(removed) lock_rc = (removed); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
 
     for (;;) {
         if (resolve_path_entry(name, VFS_TYPE_DIR, &idx) != 0 || idx >= active_sb.entry_count) {
-            return -1;
+            do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
         }
 
         size_t victim = VFS_MAX_ENTRIES;
@@ -1484,50 +1515,56 @@ int vfs_rmdir(const char *name, int recursive) {
             break;
         }
         if (remove_entry_at(victim) != 0) {
-            return -1;
+            do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
         }
     }
 
     if (resolve_path_entry(name, VFS_TYPE_DIR, &idx) != 0 || idx >= active_sb.entry_count) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
     int rc = remove_entry_at(idx);
     if (rc == 0) {
         auth_note_removed(name);
     }
-    return rc;
+    do { __typeof__(rc) lock_rc = (rc); spinlock_release(&vfs_lock); return lock_rc; } while (0);
 }
 
 int vfs_chdir(const char *path) {
+    spinlock_acquire(&vfs_lock);
     if (!mounted || path == 0 || *path == '\0') {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
 
     size_t idx = 0;
     if (resolve_path_entry(path, VFS_TYPE_DIR, &idx) != 0) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
     if (idx != 0xFFU) {
         if (idx >= active_sb.entry_count) {
-            return -1;
+            do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
         }
         if (entry_type_of(&active_sb.entries[idx]) != VFS_TYPE_DIR) {
-            return -1;
+            do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
         }
     }
 
     current_dir_index = (uint8_t)idx;
     rebuild_cwd_path();
-    return 0;
+    do { __typeof__(0) lock_rc = (0); spinlock_release(&vfs_lock); return lock_rc; } while (0);
 }
 
 const char *vfs_getcwd(void) {
-    return current_dir_path;
+    const char *path;
+    spinlock_acquire(&vfs_lock);
+    path = current_dir_path;
+    spinlock_release(&vfs_lock);
+    return path;
 }
 
 int vfs_get_usage(struct vfs_usage_info *out_usage) {
+    spinlock_acquire(&vfs_lock);
     if (!mounted || out_usage == 0) {
-        return -1;
+        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&vfs_lock); return lock_rc; } while (0);
     }
 
     uint32_t allocated_sectors = 0;
@@ -1549,5 +1586,5 @@ int vfs_get_usage(struct vfs_usage_info *out_usage) {
     out_usage->max_entries = VFS_MAX_ENTRIES;
     out_usage->allocated_sectors = allocated_sectors;
     out_usage->total_file_bytes = total_file_bytes;
-    return 0;
+    do { __typeof__(0) lock_rc = (0); spinlock_release(&vfs_lock); return lock_rc; } while (0);
 }
