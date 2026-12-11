@@ -26,6 +26,12 @@ static void print_prompt(void) {
     console_puts("> ");
 }
 
+static void print_hex_byte(uint8_t byte) {
+    static const char hex_chars[] = "0123456789ABCDEF";
+    console_putc(hex_chars[(byte >> 4) & 0x0FU]);
+    console_putc(hex_chars[byte & 0x0FU]);
+}
+
 static void print_pci_devices(void) {
     size_t count = pci_get_device_count();
     console_puts("PCI devices: ");
@@ -75,13 +81,39 @@ static void print_disks(void) {
     }
 }
 
+static void run_readtest(void) {
+    if (block_get_count() == 0) {
+        console_puts("No block device available.\n");
+        return;
+    }
+
+    uint8_t sector[BLOCK_SECTOR_SIZE];
+    for (size_t i = 0; i < BLOCK_SECTOR_SIZE; i++) {
+        sector[i] = 0;
+    }
+
+    if (block_read_sectors(0, 0, 1, sector) != 0) {
+        console_puts("Sector 0 read failed.\n");
+        return;
+    }
+
+    const struct block_device *dev = block_get_device(0);
+    console_puts(dev->name);
+    console_puts(" sector 0:");
+    for (size_t i = 0; i < 16U; i++) {
+        console_putc(' ');
+        print_hex_byte(sector[i]);
+    }
+    console_puts("\n");
+}
+
 static void execute_command(const char *cmd) {
     if (*cmd == '\0') {
         return;
     }
 
     if (str_equals(cmd, "help")) {
-        console_puts("Commands: help, uptime, ticks, meminfo, pci, disks, clear\n");
+        console_puts("Commands: help, uptime, ticks, meminfo, pci, disks, readtest, clear\n");
     } else if (str_equals(cmd, "uptime")) {
         uint64_t ticks = pit_get_ticks();
         uint32_t freq = pit_get_frequency();
@@ -102,6 +134,8 @@ static void execute_command(const char *cmd) {
         print_pci_devices();
     } else if (str_equals(cmd, "disks")) {
         print_disks();
+    } else if (str_equals(cmd, "readtest")) {
+        run_readtest();
     } else if (str_equals(cmd, "clear")) {
         console_init(0xE6EDF3U, 0x141820U);
     } else {

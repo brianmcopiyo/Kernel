@@ -351,6 +351,16 @@ int ahci_write_sectors(uint32_t port_number, uint64_t lba, uint32_t count, const
     return ahci_dma_transfer(port_number, lba, count, (void *)buf, 1);
 }
 
+static int block_ahci_read(void *ctx, uint64_t lba, uint32_t count, void *buf) {
+    uint32_t port_number = (uint32_t)(uintptr_t)ctx;
+    return ahci_read_sectors(port_number, lba, count, buf);
+}
+
+static int block_ahci_write(void *ctx, uint64_t lba, uint32_t count, const void *buf) {
+    uint32_t port_number = (uint32_t)(uintptr_t)ctx;
+    return ahci_write_sectors(port_number, lba, count, buf);
+}
+
 static void register_sata_block_device(uint32_t port_num) {
     struct block_device dev;
     dev.name[0] = 's';
@@ -359,9 +369,9 @@ static void register_sata_block_device(uint32_t port_num) {
     dev.name[3] = '\0';
     dev.sector_count = 0;
     dev.sector_size = BLOCK_SECTOR_SIZE;
-    dev.read = 0;
-    dev.write = 0;
-    dev.ctx = 0;
+    dev.read = block_ahci_read;
+    dev.write = block_ahci_write;
+    dev.ctx = (void *)(uintptr_t)port_num;
     (void)block_register(&dev);
 }
 
