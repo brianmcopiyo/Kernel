@@ -252,13 +252,38 @@ static void run_write(const char *arg) {
     console_puts("\n");
 }
 
+static void run_rm(const char *arg) {
+    while (*arg == ' ') {
+        arg++;
+    }
+    if (*arg == '\0') {
+        console_puts("Usage: rm <filename>\n");
+        return;
+    }
+    if (!vfs_is_mounted()) {
+        console_puts("Filesystem not mounted.\n");
+        return;
+    }
+
+    if (vfs_delete_file(arg) != 0) {
+        console_puts("Remove failed: ");
+        console_puts(arg);
+        console_puts("\n");
+        return;
+    }
+
+    console_puts("Removed ");
+    console_puts(arg);
+    console_puts("\n");
+}
+
 static void execute_command(const char *cmd) {
     if (*cmd == '\0') {
         return;
     }
 
     if (str_equals(cmd, "help")) {
-        console_puts("Commands: help, uptime, ticks, meminfo, pci, disks, readtest, ls, stat, cat, write, clear\n");
+        console_puts("Commands: help, uptime, ticks, meminfo, pci, disks, readtest, ls, stat, cat, write, rm, clear\n");
     } else if (str_equals(cmd, "uptime")) {
         uint64_t ticks = pit_get_ticks();
         uint32_t freq = pit_get_frequency();
@@ -289,6 +314,8 @@ static void execute_command(const char *cmd) {
         run_cat(cmd + 3);
     } else if (str_starts_with(cmd, "write")) {
         run_write(cmd + 5);
+    } else if (str_starts_with(cmd, "rm")) {
+        run_rm(cmd + 2);
     } else if (str_equals(cmd, "clear")) {
         console_init(0xE6EDF3U, 0x141820U);
     } else {
