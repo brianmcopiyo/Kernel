@@ -18,6 +18,8 @@ SRCS := \
 	core/kmain.c \
 	core/shell.c \
 	core/store.c \
+	core/store/db.c \
+	core/store/stage.c \
 	core/auth.c \
 	core/auth/db.c \
 	core/auth/cmd.c \

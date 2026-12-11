@@ -6,53 +6,22 @@
 #include "shell.h"
 #include "auth.h"
 #include "smp.h"
+#include "store/internal.h"
 
-#define STORE_REGISTRY_PATH "/packages.db"
-#define STORE_HTTP_MAX 4096U
-#define STORE_ARCHIVE_MAX 8U
-
-struct installed_package {
-    char name[STORE_NAME_MAX];
-    unsigned int version;
-    int signed_package;
-};
-
-struct archive_entry {
-    char path[VFS_PATH_MAX];
-    char content[128];
-    size_t content_len;
-    int is_dir;
-};
-
-struct package_image {
-    char payload[STORE_PAYLOAD_MAX];
-    size_t payload_len;
-    unsigned int version;
-    int signed_package;
-    char path[VFS_PATH_MAX];
-    char allow[96];
-    char files[128];
-    struct archive_entry entries[STORE_ARCHIVE_MAX];
-    size_t entry_count;
-    int archive;
-};
-
-static spinlock_t store_lock;
-static struct installed_package installed_table[STORE_CATALOG_MAX];
-static size_t installed_count = 0;
+spinlock_t store_lock;
+struct installed_package installed_table[STORE_CATALOG_MAX];
+size_t installed_count = 0;
 static int unsigned_allowed = 1;
-static int session_active = 0;
-static char last_error[80];
+int session_active = 0;
+char last_error[80];
 static char http_body[STORE_HTTP_MAX];
 
 int store_system_pending(unsigned int *out_version, char *out_path, size_t path_cap);
 static void load_allow(const char *name, char *out, size_t cap);
-static int find_installed(const char *name);
 static void store_emit_label(const char *s);
 static void store_emit_data(const char *s);
-static int text_contains(const char *hay, const char *needle);
 
-static void set_error(const char *text) {
+void set_error(const char *text) {
     size_t i = 0;
     while (text[i] != '\0' && i + 1U < sizeof(last_error)) {
         last_error[i] = text[i];
@@ -69,7 +38,7 @@ const char *store_last_error(void) {
     return text;
 }
 
-static size_t text_len(const char *s) {
+size_t text_len(const char *s) {
     size_t n = 0;
     while (s[n] != '\0') {
         n++;
@@ -77,7 +46,7 @@ static size_t text_len(const char *s) {
     return n;
 }
 
-static int text_equal(const char *a, const char *b) {
+int text_equal(const char *a, const char *b) {
     while (*a != '\0' && *b != '\0') {
         if (*a != *b) {
             return 0;
@@ -88,7 +57,7 @@ static int text_equal(const char *a, const char *b) {
     return *a == '\0' && *b == '\0';
 }
 
-static void copy_text(char *dst, const char *src, size_t cap) {
+void copy_text(char *dst, const char *src, size_t cap) {
     if (cap == 0) {
         return;
     }
@@ -100,7 +69,7 @@ static void copy_text(char *dst, const char *src, size_t cap) {
     dst[i] = '\0';
 }
 
-static int name_ok(const char *name) {
+int name_ok(const char *name) {
     if (name == 0 || name[0] == '\0' || text_len(name) >= STORE_NAME_MAX) {
         return 0;
     }
@@ -131,14 +100,14 @@ static int parse_uint(const char *s, unsigned int *out) {
     return 0;
 }
 
-static void append_text(char *dst, size_t cap, size_t *pos, const char *src) {
+void append_text(char *dst, size_t cap, size_t *pos, const char *src) {
     for (size_t i = 0; src[i] != '\0' && *pos + 1U < cap; i++) {
         dst[(*pos)++] = src[i];
     }
     dst[*pos] = '\0';
 }
 
-static void append_uint(char *dst, size_t cap, size_t *pos, unsigned int value) {
+void append_uint(char *dst, size_t cap, size_t *pos, unsigned int value) {
     char tmp[12];
     size_t n = 0;
     if (value == 0) {
@@ -220,200 +189,6 @@ static int hex_equal(const char *a, const char *b) {
         }
     }
     return 1;
-}
-
-static uint32_t checksum_bytes(const char *data, size_t len) {
-    uint32_t hash = 2166136261U;
-    size_t i;
-    for (i = 0; i < len; i++) {
-        hash ^= (unsigned char)data[i];
-        hash *= 16777619U;
-    }
-    return hash;
-}
-
-static int checksum_valid(const char *data, size_t len) {
-    size_t end = len;
-    size_t line_start;
-    size_t i;
-    uint32_t stored = 0;
-    int digits = 0;
-    if (data == 0 || len == 0) {
-        return 1;
-    }
-    if (data[end - 1U] == '\n') {
-        end--;
-    }
-    line_start = end;
-    while (line_start > 0 && data[line_start - 1U] != '\n') {
-        line_start--;
-    }
-    if (line_start + 10U > len || data[line_start] != '#') {
-        return 1;
-    }
-    if (data[line_start + 1U] != 'c' || data[line_start + 2U] != 'h' ||
-        data[line_start + 3U] != 'e' || data[line_start + 4U] != 'c' ||
-        data[line_start + 5U] != 'k' || data[line_start + 6U] != 's' ||
-        data[line_start + 7U] != 'u' || data[line_start + 8U] != 'm' ||
-        data[line_start + 9U] != ' ') {
-        return 1;
-    }
-    for (i = line_start + 10U; i < end; i++) {
-        if (data[i] < '0' || data[i] > '9') {
-            return 0;
-        }
-        stored = stored * 10U + (uint32_t)(data[i] - '0');
-        digits++;
-    }
-    if (digits == 0) {
-        return 0;
-    }
-    return stored == checksum_bytes(data, line_start) ? 1 : 0;
-}
-
-static int persist_registry_file(const char *path, const char *data, size_t len) {
-    char packed[STORE_HTTP_MAX];
-    char check[STORE_HTTP_MAX];
-    size_t got = 0;
-    size_t packed_len;
-    uint32_t sum;
-    char digits[12];
-    int n = 0;
-    const char *prefix = "#checksum ";
-    size_t p = 0;
-    if (path == 0 || data == 0 || len >= sizeof(packed) - 24U) {
-        return -1;
-    }
-    for (size_t i = 0; i < len; i++) {
-        packed[i] = data[i];
-    }
-    packed_len = len;
-    sum = checksum_bytes(data, len);
-    while (prefix[p] != '\0') {
-        packed[packed_len++] = prefix[p++];
-    }
-    if (sum == 0U) {
-        packed[packed_len++] = '0';
-    } else {
-        while (sum > 0U && n < 11) {
-            digits[n++] = (char)('0' + (sum % 10U));
-            sum /= 10U;
-        }
-        while (n > 0) {
-            packed[packed_len++] = digits[--n];
-        }
-    }
-    packed[packed_len++] = '\n';
-    if (vfs_write_file(path, packed, packed_len) != 0) {
-        return -1;
-    }
-    if (vfs_read_file(path, check, sizeof(check), &got) != 0 || got != packed_len) {
-        return -1;
-    }
-    for (size_t i = 0; i < packed_len; i++) {
-        if (check[i] != packed[i]) {
-            return -1;
-        }
-    }
-    return checksum_valid(check, got) ? 0 : -1;
-}
-
-static int load_registry(void) {
-    installed_count = 0;
-    if (!vfs_is_mounted()) {
-        set_error("Filesystem not mounted.");
-        return -1;
-    }
-    char buf[STORE_HTTP_MAX];
-    size_t len = 0;
-    if (vfs_read_file(STORE_REGISTRY_PATH, buf, sizeof(buf) - 1U, &len) != 0) {
-        return 0;
-    }
-    buf[len] = '\0';
-    if (!checksum_valid(buf, len)) {
-        return 0;
-    }
-    size_t i = 0;
-    while (i < len && installed_count < STORE_CATALOG_MAX) {
-        while (i < len && (buf[i] == '\n' || buf[i] == '\r' || buf[i] == ' ')) {
-            i++;
-        }
-        if (i >= len) {
-            break;
-        }
-        char name[STORE_NAME_MAX];
-        size_t n = 0;
-        int truncated = 0;
-        while (i < len && buf[i] != ' ' && buf[i] != '\n' && buf[i] != '\r') {
-            if (n + 1U < sizeof(name)) {
-                name[n++] = buf[i];
-            } else {
-                truncated = 1;
-            }
-            i++;
-        }
-        name[n] = '\0';
-        while (i < len && buf[i] == ' ') {
-            i++;
-        }
-        unsigned int version = 0;
-        int digits = 0;
-        while (i < len && buf[i] >= '0' && buf[i] <= '9') {
-            version = (version * 10U) + (unsigned int)(buf[i] - '0');
-            digits++;
-            i++;
-        }
-        while (i < len && buf[i] == ' ') {
-            i++;
-        }
-        int signed_package = -1;
-        if (i < len && (buf[i] == '0' || buf[i] == '1')) {
-            signed_package = buf[i] == '1' ? 1 : 0;
-            i++;
-        }
-        while (i < len && buf[i] != '\n') {
-            i++;
-        }
-        if (truncated || !name_ok(name) || digits == 0 || signed_package < 0 || text_equal(name, "system")) {
-            continue;
-        }
-        if (find_installed(name) >= 0) {
-            continue;
-        }
-        copy_text(installed_table[installed_count].name, name, sizeof(installed_table[installed_count].name));
-        installed_table[installed_count].version = version == 0 ? 1U : version;
-        installed_table[installed_count].signed_package = signed_package;
-        installed_count++;
-    }
-    return 0;
-}
-
-static int save_registry(void) {
-    char buf[STORE_HTTP_MAX];
-    size_t pos = 0;
-    buf[0] = '\0';
-    for (size_t i = 0; i < installed_count; i++) {
-        append_text(buf, sizeof(buf), &pos, installed_table[i].name);
-        append_text(buf, sizeof(buf), &pos, " ");
-        append_uint(buf, sizeof(buf), &pos, installed_table[i].version);
-        append_text(buf, sizeof(buf), &pos, " ");
-        append_text(buf, sizeof(buf), &pos, installed_table[i].signed_package ? "1" : "0");
-        append_text(buf, sizeof(buf), &pos, "\n");
-    }
-    if (persist_registry_file(STORE_REGISTRY_PATH, buf, pos) != 0) {
-        set_error("Registry write failed.");
-        return -1;
-    }
-    return 0;
-}
-
-static int find_installed(const char *name) {
-    for (size_t i = 0; i < installed_count; i++) {
-        if (text_equal(installed_table[i].name, name)) {
-            return (int)i;
-        }
-    }
-    return -1;
 }
 
 static int parse_server(uint8_t ip[4], uint16_t *port) {
@@ -886,13 +661,13 @@ static int validate_image(struct package_image *image) {
     return parse_archive(image);
 }
 
-static int download_package_ex(const char *name, struct package_image *image, int system_package);
+int download_package_ex(const char *name, struct package_image *image, int system_package);
 
 static int download_package(const char *name, struct package_image *image) {
     return download_package_ex(name, image, 0);
 }
 
-static int download_package_ex(const char *name, struct package_image *image, int system_package) {
+int download_package_ex(const char *name, struct package_image *image, int system_package) {
     if (!name_ok(name)) {
         set_error("Invalid package name.");
         return -1;
@@ -981,52 +756,6 @@ unsigned int store_system_version(void) {
     return STORE_SYSTEM_VERSION;
 }
 
-int store_system_pending(unsigned int *out_version, char *out_path, size_t path_cap) {
-    char buf[160];
-    size_t len = 0;
-    spinlock_acquire(&store_lock);
-    if (!vfs_is_mounted()) {
-        spinlock_release(&store_lock);
-        return 0;
-    }
-    if (vfs_read_file(STORE_SYSTEM_PENDING_PATH, buf, sizeof(buf) - 1U, &len) != 0) {
-        spinlock_release(&store_lock);
-        return 0;
-    }
-    buf[len] = '\0';
-    unsigned int version = 0;
-    size_t i = 0;
-    while (i < len && (buf[i] < '0' || buf[i] > '9')) {
-        i++;
-    }
-    if (i >= len) {
-        spinlock_release(&store_lock);
-        return 0;
-    }
-    while (i < len && buf[i] >= '0' && buf[i] <= '9') {
-        version = (version * 10U) + (unsigned int)(buf[i] - '0');
-        i++;
-    }
-    if (version == 0) {
-        spinlock_release(&store_lock);
-        return 0;
-    }
-    if (!text_contains(buf, STORE_SYSTEM_STAGE_PATH) ||
-        !text_contains(buf, STORE_SYSTEM_BOOT_PATH) ||
-        !text_contains(buf, STORE_SYSTEM_LIMINE_PATH)) {
-        spinlock_release(&store_lock);
-        return 0;
-    }
-    if (out_version != 0) {
-        *out_version = version;
-    }
-    if (out_path != 0 && path_cap > 0) {
-        copy_text(out_path, STORE_SYSTEM_STAGE_PATH, path_cap);
-    }
-    spinlock_release(&store_lock);
-    return 1;
-}
-
 int store_check(struct store_system_status *out_status) {
     spinlock_acquire(&store_lock);
     last_error[0] = '\0';
@@ -1066,7 +795,7 @@ static void drop_sidecars(const char *name) {
     (void)vfs_delete_file(path);
 }
 
-static void rollback_image(const char *name, const struct package_image *image) {
+void rollback_image(const char *name, const struct package_image *image) {
     char path[40];
     package_path(name, path, sizeof(path));
     (void)vfs_delete_file(path);
@@ -1088,7 +817,7 @@ static void rollback_image(const char *name, const struct package_image *image) 
     drop_sidecars(name);
 }
 
-static int ensure_parents(const char *path) {
+int ensure_parents(const char *path) {
     char current[VFS_PATH_MAX];
     size_t n = 0;
     size_t start = 0;
@@ -1120,7 +849,7 @@ static int ensure_parents(const char *path) {
     return 0;
 }
 
-static int extract_image(const char *name, const struct package_image *image) {
+int extract_image(const char *name, const struct package_image *image) {
     char path[40];
     package_path(name, path, sizeof(path));
     vfs_set_app_policy(image->signed_package, image->allow);
@@ -1196,538 +925,8 @@ static int extract_image(const char *name, const struct package_image *image) {
     return 0;
 }
 
-static void app_dir_path(const char *name, char *out, size_t cap) {
-    size_t pos = 0;
-    out[0] = '\0';
-    append_text(out, cap, &pos, "/apps/");
-    append_text(out, cap, &pos, name);
-}
-
-static int ensure_app_dir(const char *dir) {
-    struct vfs_file_info info;
-    if (vfs_stat("/apps", &info) != 0) {
-        if (vfs_mkdir("/apps") != 0) {
-            return -1;
-        }
-    }
-    if (vfs_stat(dir, &info) != 0) {
-        if (vfs_mkdir(dir) != 0) {
-            return -1;
-        }
-    }
-    return 0;
-}
-
-static int save_app_registry(void);
-static void ensure_store_app_dir(void);
-
-static void ensure_store_app_dir(void) {
-    struct vfs_file_info info;
-    if (vfs_stat("/apps/store", &info) == 0) {
-        return;
-    }
-    if (ensure_app_dir("/apps/store") != 0) {
-        return;
-    }
-    const char *manifest = "name=store\nversion=1\nsigned=1\nentry=app.bin\n";
-    (void)vfs_write_file("/apps/store/manifest.cfg", manifest, text_len(manifest));
-    (void)vfs_write_file("/apps/store/app.bin", "store app v1\n", 13U);
-}
-
-static int write_app_dir(const char *name, const struct package_image *image) {
-    if (name == 0 || image == 0 || text_equal(name, "system")) {
-        return 0;
-    }
-    char dir[64];
-    app_dir_path(name, dir, sizeof(dir));
-    if (ensure_app_dir(dir) != 0) {
-        set_error("App directory create failed.");
-        return -1;
-    }
-    char path[96];
-    size_t pos = 0;
-    path[0] = '\0';
-    append_text(path, sizeof(path), &pos, dir);
-    append_text(path, sizeof(path), &pos, "/app.bin");
-    if (vfs_write_file(path, image->payload, image->payload_len) != 0) {
-        set_error("App payload write failed.");
-        return -1;
-    }
-    char manifest[256];
-    size_t mpos = 0;
-    manifest[0] = '\0';
-    append_text(manifest, sizeof(manifest), &mpos, "name=");
-    append_text(manifest, sizeof(manifest), &mpos, name);
-    append_text(manifest, sizeof(manifest), &mpos, "\nversion=");
-    append_uint(manifest, sizeof(manifest), &mpos, image->version);
-    append_text(manifest, sizeof(manifest), &mpos, "\nsigned=");
-    append_text(manifest, sizeof(manifest), &mpos, image->signed_package ? "1" : "0");
-    append_text(manifest, sizeof(manifest), &mpos, "\nentry=app.bin\n");
-    if (image->allow[0] != '\0') {
-        append_text(manifest, sizeof(manifest), &mpos, "allow=");
-        append_text(manifest, sizeof(manifest), &mpos, image->allow);
-        append_text(manifest, sizeof(manifest), &mpos, "\n");
-    }
-    pos = 0;
-    path[0] = '\0';
-    append_text(path, sizeof(path), &pos, dir);
-    append_text(path, sizeof(path), &pos, "/manifest.cfg");
-    if (vfs_write_file(path, manifest, mpos) != 0) {
-        set_error("App manifest write failed.");
-        return -1;
-    }
-    return save_app_registry();
-}
-
-static void remove_app_dir(const char *name) {
-    if (name == 0 || text_equal(name, "system")) {
-        return;
-    }
-    char dir[64];
-    app_dir_path(name, dir, sizeof(dir));
-    char path[96];
-    size_t pos = 0;
-    path[0] = '\0';
-    append_text(path, sizeof(path), &pos, dir);
-    append_text(path, sizeof(path), &pos, "/manifest.cfg");
-    (void)vfs_delete_file(path);
-    pos = 0;
-    path[0] = '\0';
-    append_text(path, sizeof(path), &pos, dir);
-    append_text(path, sizeof(path), &pos, "/app.bin");
-    (void)vfs_delete_file(path);
-    (void)vfs_rmdir(dir, 1);
-}
-
-static int app_path_ok(const char *name, const char *path) {
-    char expect[64];
-    size_t pos = 0;
-    if (name == 0 || path == 0) {
-        return 0;
-    }
-    if (text_equal(name, "system")) {
-        return text_equal(path, "/boot") || text_equal(path, "/boot/");
-    }
-    expect[0] = '\0';
-    append_text(expect, sizeof(expect), &pos, "/apps/");
-    append_text(expect, sizeof(expect), &pos, name);
-    return text_equal(path, expect);
-}
-
-static int load_app_registry(void) {
-    char buf[STORE_PAYLOAD_MAX];
-    size_t len = 0;
-    size_t i = 0;
-    if (!vfs_is_mounted()) {
-        return 0;
-    }
-    if (vfs_read_file("/apps/registry.db", buf, sizeof(buf) - 1U, &len) != 0) {
-        return 0;
-    }
-    buf[len] = '\0';
-    if (!checksum_valid(buf, len)) {
-        return 0;
-    }
-    while (i < len) {
-        char line[160];
-        size_t lpos = 0;
-        char *version_text = 0;
-        char *signed_text = 0;
-        char *path_text = 0;
-        int bars = 0;
-        while (i < len && buf[i] != '\n' && lpos + 1U < sizeof(line)) {
-            line[lpos++] = buf[i++];
-        }
-        if (i < len && buf[i] == '\n') {
-            i++;
-        }
-        line[lpos] = '\0';
-        if (line[0] == '\0' || line[0] == '\r') {
-            continue;
-        }
-        for (size_t k = 0; line[k] != '\0'; k++) {
-            if (line[k] == '|') {
-                bars++;
-                line[k] = '\0';
-                if (version_text == 0) {
-                    version_text = &line[k + 1U];
-                } else if (signed_text == 0) {
-                    signed_text = &line[k + 1U];
-                } else if (path_text == 0) {
-                    path_text = &line[k + 1U];
-                }
-            }
-        }
-        if (bars < 3 || version_text == 0 || signed_text == 0 || path_text == 0) {
-            continue;
-        }
-        if (!name_ok(line) && !text_equal(line, "system")) {
-            continue;
-        }
-        if (signed_text[0] != '0' && signed_text[0] != '1') {
-            continue;
-        }
-        {
-            size_t plen = text_len(path_text);
-            while (plen > 0 && (path_text[plen - 1U] == '\r' || path_text[plen - 1U] == '|')) {
-                path_text[--plen] = '\0';
-            }
-        }
-        if (!app_path_ok(line, path_text)) {
-            continue;
-        }
-    }
-    return 0;
-}
-
-static int save_app_registry(void) {
-    if (!vfs_is_mounted()) {
-        return 0;
-    }
-    if (load_registry() != 0) {
-        return -1;
-    }
-    (void)load_app_registry();
-    char out[STORE_PAYLOAD_MAX];
-    size_t pos = 0;
-    out[0] = '\0';
-    append_text(out, sizeof(out), &pos, "system|");
-    append_uint(out, sizeof(out), &pos, STORE_SYSTEM_VERSION);
-    append_text(out, sizeof(out), &pos, "|1|/boot|\n");
-    int have_store = 0;
-    for (size_t i = 0; i < installed_count; i++) {
-        if (text_equal(installed_table[i].name, "system")) {
-            continue;
-        }
-        if (text_equal(installed_table[i].name, "store")) {
-            have_store = 1;
-        }
-        append_text(out, sizeof(out), &pos, installed_table[i].name);
-        append_text(out, sizeof(out), &pos, "|");
-        append_uint(out, sizeof(out), &pos, installed_table[i].version);
-        append_text(out, sizeof(out), &pos, "|");
-        append_text(out, sizeof(out), &pos, installed_table[i].signed_package ? "1" : "0");
-        append_text(out, sizeof(out), &pos, "|/apps/");
-        append_text(out, sizeof(out), &pos, installed_table[i].name);
-        append_text(out, sizeof(out), &pos, "|\n");
-    }
-    if (!have_store) {
-        append_text(out, sizeof(out), &pos, "store|");
-        append_uint(out, sizeof(out), &pos, STORE_APP_VERSION);
-        append_text(out, sizeof(out), &pos, "|1|/apps/store|\n");
-    }
-    struct vfs_file_info info;
-    if (vfs_stat("/apps", &info) != 0) {
-        if (vfs_mkdir("/apps") != 0) {
-            set_error("App registry directory failed.");
-            return -1;
-        }
-    }
-    if (persist_registry_file("/apps/registry.db", out, pos) != 0) {
-        set_error("App registry write failed.");
-        return -1;
-    }
-    return 0;
-}
-
-static int write_installed(const char *name, const struct package_image *image, int replace) {
-    if (extract_image(name, image) != 0) {
-        return -1;
-    }
-    int idx = find_installed(name);
-    if (idx < 0) {
-        if (installed_count >= STORE_CATALOG_MAX) {
-            rollback_image(name, image);
-            set_error("Installed package table full.");
-            return -1;
-        }
-        idx = (int)installed_count++;
-        copy_text(installed_table[idx].name, name, sizeof(installed_table[idx].name));
-    } else if (!replace) {
-        rollback_image(name, image);
-        set_error("Package already installed.");
-        return -1;
-    }
-    installed_table[idx].version = image->version;
-    installed_table[idx].signed_package = image->signed_package;
-    if (save_registry() != 0) {
-        return -1;
-    }
-    return write_app_dir(name, image);
-}
-
-static int payload_is_elf(const char *payload, size_t len) {
-    if (payload == 0 || len < 20U) {
-        return 0;
-    }
-    const unsigned char *bytes = (const unsigned char *)payload;
-    if (bytes[0] != 0x7FU || bytes[1] != (unsigned char)'E' || bytes[2] != (unsigned char)'L' ||
-        bytes[3] != (unsigned char)'F') {
-        return 0;
-    }
-    if (bytes[4] != 2U || bytes[5] != 1U) {
-        return 0;
-    }
-    if (bytes[18] != 62U || bytes[19] != 0U) {
-        return 0;
-    }
-    return 1;
-}
-
-static int text_contains(const char *hay, const char *needle) {
-    size_t i = 0;
-    if (hay == 0 || needle == 0 || needle[0] == '\0') {
-        return 0;
-    }
-    while (hay[i] != '\0') {
-        size_t k = 0;
-        while (needle[k] != '\0' && hay[i + k] == needle[k]) {
-            k++;
-        }
-        if (needle[k] == '\0') {
-            return 1;
-        }
-        i++;
-    }
-    return 0;
-}
-
-static int verify_boot_image(void) {
-    char staged[STORE_PAYLOAD_MAX];
-    char boot[STORE_PAYLOAD_MAX];
-    size_t staged_len = 0;
-    size_t boot_len = 0;
-    if (vfs_read_file(STORE_SYSTEM_STAGE_PATH, staged, sizeof(staged), &staged_len) != 0) {
-        set_error("No staged system update.");
-        return -1;
-    }
-    if (vfs_read_file(STORE_SYSTEM_BOOT_PATH, boot, sizeof(boot), &boot_len) != 0) {
-        set_error("Boot image missing.");
-        return -1;
-    }
-    if (staged_len == 0 || staged_len != boot_len || !payload_is_elf(staged, staged_len)) {
-        set_error("Staged boot image mismatch.");
-        return -1;
-    }
-    for (size_t i = 0; i < staged_len; i++) {
-        if (staged[i] != boot[i]) {
-            set_error("Staged boot image mismatch.");
-            return -1;
-        }
-    }
-    return 0;
-}
-
-static int verify_pending_state(void) {
-    char buf[192];
-    size_t len = 0;
-    if (vfs_read_file(STORE_SYSTEM_PENDING_PATH, buf, sizeof(buf) - 1U, &len) != 0 || len == 0) {
-        set_error("System pending state missing.");
-        return -1;
-    }
-    buf[len] = '\0';
-    if (!text_contains(buf, STORE_SYSTEM_STAGE_PATH) ||
-        !text_contains(buf, STORE_SYSTEM_BOOT_PATH) ||
-        !text_contains(buf, STORE_SYSTEM_LIMINE_PATH)) {
-        set_error("System pending state is inconsistent.");
-        return -1;
-    }
-    if (verify_boot_image() != 0) {
-        return -1;
-    }
-    {
-        char staged[STORE_PAYLOAD_MAX];
-        size_t staged_len = 0;
-        uint32_t expect;
-        uint32_t stored = 0;
-        size_t i;
-        int found = 0;
-        if (vfs_read_file(STORE_SYSTEM_STAGE_PATH, staged, sizeof(staged), &staged_len) != 0) {
-            set_error("No staged system update.");
-            return -1;
-        }
-        expect = checksum_bytes(staged, staged_len);
-        for (i = 0; i + 9U < len; i++) {
-            if (buf[i] == 'c' && buf[i + 1U] == 'h' && buf[i + 2U] == 'e' &&
-                buf[i + 3U] == 'c' && buf[i + 4U] == 'k' && buf[i + 5U] == 's' &&
-                buf[i + 6U] == 'u' && buf[i + 7U] == 'm' && buf[i + 8U] == ' ') {
-                i += 9U;
-                while (i < len && buf[i] >= '0' && buf[i] <= '9') {
-                    stored = stored * 10U + (uint32_t)(buf[i] - '0');
-                    i++;
-                    found = 1;
-                }
-                break;
-            }
-        }
-        if (!found || stored != expect) {
-            set_error("System pending checksum mismatch.");
-            return -1;
-        }
-    }
-    return 0;
-}
-
-static int place_boot_image(void) {
-    char buf[STORE_PAYLOAD_MAX];
-    size_t len = 0;
-    if (vfs_read_file(STORE_SYSTEM_STAGE_PATH, buf, sizeof(buf), &len) != 0) {
-        set_error("No staged system update.");
-        return -1;
-    }
-    if (!payload_is_elf(buf, len)) {
-        set_error("System update payload is not an ELF image.");
-        return -1;
-    }
-    if (ensure_parents(STORE_SYSTEM_BOOT_PATH) != 0) {
-        set_error("Boot path prepare failed.");
-        return -1;
-    }
-    if (vfs_write_file(STORE_SYSTEM_BOOT_PATH, buf, len) != 0) {
-        set_error("Boot image write failed.");
-        return -1;
-    }
-    return verify_boot_image();
-}
-
-static int stage_system(const struct package_image *image) {
-    if (!payload_is_elf(image->payload, image->payload_len)) {
-        set_error("System update payload is not an ELF image.");
-        return -1;
-    }
-    if (ensure_parents(STORE_SYSTEM_STAGE_PATH) != 0) {
-        set_error("System staging path failed.");
-        return -1;
-    }
-    if (vfs_write_file(STORE_SYSTEM_STAGE_PATH, image->payload, image->payload_len) != 0) {
-        set_error("System staging write failed.");
-        return -1;
-    }
-    {
-        char staged[STORE_PAYLOAD_MAX];
-        size_t staged_len = 0;
-        size_t k;
-        if (vfs_read_file(STORE_SYSTEM_STAGE_PATH, staged, sizeof(staged), &staged_len) != 0 ||
-            staged_len != image->payload_len) {
-            set_error("System staging read-back failed.");
-            return -1;
-        }
-        for (k = 0; k < staged_len; k++) {
-            if (staged[k] != image->payload[k]) {
-                set_error("System staging read-back failed.");
-                return -1;
-            }
-        }
-    }
-    if (place_boot_image() != 0) {
-        (void)vfs_delete_file(STORE_SYSTEM_STAGE_PATH);
-        return -1;
-    }
-    char pending[160];
-    size_t pos = 0;
-    pending[0] = '\0';
-    append_uint(pending, sizeof(pending), &pos, image->version);
-    append_text(pending, sizeof(pending), &pos, "\n");
-    append_text(pending, sizeof(pending), &pos, STORE_SYSTEM_STAGE_PATH);
-    append_text(pending, sizeof(pending), &pos, "\n");
-    append_text(pending, sizeof(pending), &pos, STORE_SYSTEM_BOOT_PATH);
-    append_text(pending, sizeof(pending), &pos, "\n");
-    append_text(pending, sizeof(pending), &pos, STORE_SYSTEM_LIMINE_PATH);
-    append_text(pending, sizeof(pending), &pos, "\n");
-    append_text(pending, sizeof(pending), &pos, "checksum ");
-    append_uint(pending, sizeof(pending), &pos, checksum_bytes(image->payload, image->payload_len));
-    append_text(pending, sizeof(pending), &pos, "\n");
-    if (vfs_write_file(STORE_SYSTEM_PENDING_PATH, pending, pos) != 0) {
-        (void)vfs_delete_file(STORE_SYSTEM_STAGE_PATH);
-        (void)vfs_delete_file(STORE_SYSTEM_BOOT_PATH);
-        set_error("System pending state write failed.");
-        return -1;
-    }
-    {
-        char check[192];
-        size_t got = 0;
-        size_t k;
-        if (vfs_read_file(STORE_SYSTEM_PENDING_PATH, check, sizeof(check), &got) != 0 || got != pos) {
-            (void)vfs_delete_file(STORE_SYSTEM_STAGE_PATH);
-            (void)vfs_delete_file(STORE_SYSTEM_BOOT_PATH);
-            (void)vfs_delete_file(STORE_SYSTEM_PENDING_PATH);
-            set_error("System pending state read-back failed.");
-            return -1;
-        }
-        for (k = 0; k < pos; k++) {
-            if (check[k] != pending[k]) {
-                (void)vfs_delete_file(STORE_SYSTEM_STAGE_PATH);
-                (void)vfs_delete_file(STORE_SYSTEM_BOOT_PATH);
-                (void)vfs_delete_file(STORE_SYSTEM_PENDING_PATH);
-                set_error("System pending state read-back failed.");
-                return -1;
-            }
-        }
-    }
-    if (verify_pending_state() != 0) {
-        (void)vfs_delete_file(STORE_SYSTEM_STAGE_PATH);
-        (void)vfs_delete_file(STORE_SYSTEM_BOOT_PATH);
-        (void)vfs_delete_file(STORE_SYSTEM_PENDING_PATH);
-        return -1;
-    }
-    return 0;
-}
-
 int store_apply(unsigned int *out_version) {
-    spinlock_acquire(&store_lock);
-    last_error[0] = '\0';
-    if (!auth_is_admin()) {
-        set_error("Administrator privilege required.");
-        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&store_lock); return lock_rc; } while (0);
-    }
-    if (!vfs_is_mounted()) {
-        set_error("Filesystem not mounted.");
-        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&store_lock); return lock_rc; } while (0);
-    }
-    unsigned int version = 0;
-    if (!store_system_pending(&version, 0, 0)) {
-        set_error("No staged system update.");
-        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&store_lock); return lock_rc; } while (0);
-    }
-    auth_begin_bypass();
-    int placed = place_boot_image();
-    if (placed == 0 && verify_pending_state() != 0) {
-        placed = -1;
-    }
-    auth_end_bypass();
-    if (placed != 0) {
-        do { __typeof__(-1) lock_rc = (-1); spinlock_release(&store_lock); return lock_rc; } while (0);
-    }
-    if (out_version != 0) {
-        *out_version = version;
-    }
-    do { __typeof__(0) lock_rc = (0); spinlock_release(&store_lock); return lock_rc; } while (0);
-}
-
-static int update_system(unsigned int *out_version, int *out_changed) {
-    struct package_image image;
-    if (download_package_ex("system", &image, 1) != 0) {
-        return -1;
-    }
-    if (image.version <= STORE_SYSTEM_VERSION) {
-        if (out_version != 0) {
-            *out_version = STORE_SYSTEM_VERSION;
-        }
-        if (out_changed != 0) {
-            *out_changed = 0;
-        }
-        return 0;
-    }
-    if (stage_system(&image) != 0) {
-        return -1;
-    }
-    if (out_version != 0) {
-        *out_version = image.version;
-    }
-    if (out_changed != 0) {
-        *out_changed = 1;
-    }
-    return 0;
+    return store_apply_staged(out_version);
 }
 
 int store_install(const char *name, unsigned int *out_version, int *out_signed) {
@@ -1744,7 +943,7 @@ int store_install(const char *name, unsigned int *out_version, int *out_signed) 
         set_error("Invalid package name.");
         do { __typeof__(-1) lock_rc = (-1); spinlock_release(&store_lock); return lock_rc; } while (0);
     }
-    if (text_equal(name, "system")) {
+    if (store_stage_reject_install(name)) {
         set_error("The system package is built in.");
         do { __typeof__(-1) lock_rc = (-1); spinlock_release(&store_lock); return lock_rc; } while (0);
     }
@@ -2020,7 +1219,7 @@ int store_uninstall(const char *name) {
         set_error("Invalid package name.");
         do { __typeof__(-1) lock_rc = (-1); spinlock_release(&store_lock); return lock_rc; } while (0);
     }
-    if (text_equal(name, "system")) {
+    if (store_stage_reject_uninstall(name)) {
         set_error("The system package cannot be uninstalled.");
         do { __typeof__(-1) lock_rc = (-1); spinlock_release(&store_lock); return lock_rc; } while (0);
     }
@@ -2444,6 +1643,7 @@ int store_is_session_active(void) {
 }
 
 void store_set_session_active(int active) {
+    (void)store_stage_session_user();
     spinlock_acquire(&store_lock);
     session_active = active ? 1 : 0;
     spinlock_release(&store_lock);

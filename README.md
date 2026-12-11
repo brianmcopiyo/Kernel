@@ -50,6 +50,7 @@ The kernel is a small educational operating-system core. It runs as a 64-bit ELF
 | `core/memory/` | Pool definitions, higher-half direct-map extents, and memory commands |
 | `core/gpu/` | Adapter surface validation, test-pattern rendering, and display commands |
 | `core/auth/` | Account and permission databases, checksums, and authentication commands |
+| `core/store/` | Package and application registry persistence and staged kernel updates |
 | `boot/` | Limine requests and boot protocol headers |
 | `arch/x86_64/` | GDT, IDT, PIC, PIT, and port I/O |
 | `mm/` | Physical memory, virtual memory, and heap |
@@ -430,7 +431,7 @@ Launch the interactive store app with `store` or `app store`. The session uses t
 
 Store status and policy labels are amber. Package names, versions, paths, and data are green. Captured pipeline and redirection output stays free of ANSI escape sequences. Displayed pipeline results are also emitted without ANSI escape sequences.
 
-Installed packages are recorded in `/packages.db` and `/apps/registry.db`. Registry writes use one record per line, reject malformed names, versions, signature flags, and app paths on load, and verify the stored bytes after each write. A spinlock protects the package and registry tables. Each package payload is written as `/pkg.<name>`, and each installed app also lives in its own `/apps/<name>/` directory with `manifest.cfg` and `app.bin`. The catalog holds up to 8 packages, names may be up to 19 characters, and payloads may be up to 2048 bytes.
+Package registry persistence and staged kernel updates live in the modular store layout under `core/store/`, with `core/store.c` keeping the public store API. Installed packages are recorded in `/packages.db` and `/apps/registry.db`. Registry writes use one record per line, reject malformed names, versions, signature flags, and app paths on load, and verify the stored bytes after each write. A spinlock protects the package and registry tables. Each package payload is written as `/pkg.<name>`, and each installed app also lives in its own `/apps/<name>/` directory with `manifest.cfg` and `app.bin`. The catalog holds up to 8 packages, names may be up to 19 characters, and payloads may be up to 2048 bytes.
 
 `app <name>` launches a registered app from `/apps/<name>/manifest.cfg`. If the manifest has no `exec=` command, the launch reports the app directory. Uninstalling an app removes `/apps/<name>/`, `/pkg.<name>`, and the matching registry entries.
 
