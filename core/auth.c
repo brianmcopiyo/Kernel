@@ -1,4 +1,5 @@
 #include "auth.h"
+#include <stdint.h>
 #include "shell.h"
 #include "store.h"
 #include "smp.h"
@@ -145,6 +146,88 @@ static int persist_checked(const char *path, const char *data, size_t len) {
         }
     }
     return -1;
+}
+
+static uint32_t checksum_bytes(const char *data, size_t len) {
+    uint32_t hash = 2166136261U;
+    size_t i;
+    for (i = 0; i < len; i++) {
+        hash ^= (unsigned char)data[i];
+        hash *= 16777619U;
+    }
+    return hash;
+}
+
+static size_t append_checksum(char *buf, size_t cap, size_t len) {
+    uint32_t sum;
+    char digits[12];
+    int n = 0;
+    const char *prefix = "#checksum ";
+    size_t p = 0;
+    if (buf == 0 || len + 24U >= cap) {
+        return len;
+    }
+    sum = checksum_bytes(buf, len);
+    while (prefix[p] != '\0' && len + 1U < cap) {
+        buf[len++] = prefix[p++];
+    }
+    if (sum == 0U) {
+        buf[len++] = '0';
+    } else {
+        while (sum > 0U && n < 11) {
+            digits[n++] = (char)('0' + (sum % 10U));
+            sum /= 10U;
+        }
+        while (n > 0 && len + 1U < cap) {
+            buf[len++] = digits[--n];
+        }
+    }
+    if (len + 1U < cap) {
+        buf[len++] = '\n';
+    }
+    buf[len] = '\0';
+    return len;
+}
+
+static int checksum_valid(const char *data, size_t len) {
+    size_t end = len;
+    size_t line_start;
+    size_t i;
+    uint32_t stored = 0;
+    uint32_t expect;
+    int digits = 0;
+    if (data == 0 || len == 0) {
+        return 1;
+    }
+    if (data[end - 1U] == '\n') {
+        end--;
+    }
+    line_start = end;
+    while (line_start > 0 && data[line_start - 1U] != '\n') {
+        line_start--;
+    }
+    if (line_start + 10U > len || data[line_start] != '#') {
+        return 1;
+    }
+    if (data[line_start + 1U] != 'c' || data[line_start + 2U] != 'h' ||
+        data[line_start + 3U] != 'e' || data[line_start + 4U] != 'c' ||
+        data[line_start + 5U] != 'k' || data[line_start + 6U] != 's' ||
+        data[line_start + 7U] != 'u' || data[line_start + 8U] != 'm' ||
+        data[line_start + 9U] != ' ') {
+        return 1;
+    }
+    for (i = line_start + 10U; i < end; i++) {
+        if (data[i] < '0' || data[i] > '9') {
+            return 0;
+        }
+        stored = stored * 10U + (uint32_t)(data[i] - '0');
+        digits++;
+    }
+    if (digits == 0) {
+        return 0;
+    }
+    expect = checksum_bytes(data, line_start);
+    return stored == expect ? 1 : 0;
 }
 
 static int database_path(const char *norm) {
@@ -313,7 +396,7 @@ static void save_users_db(void) {
         text_append(users_buffer, sizeof(users_buffer), user_table[i].is_admin ? "admin" : "user");
         text_append(users_buffer, sizeof(users_buffer), "\n");
     }
-    (void)persist_checked("/etc/users.db", users_buffer, text_length(users_buffer));
+    (void)persist_checked("/etc/users.db", users_buffer, append_checksum(users_buffer, sizeof(users_buffer), text_length(users_buffer)));
     auth_end_bypass();
 }
 
@@ -335,7 +418,7 @@ static void save_perms_db(void) {
         text_append(perms_buffer, sizeof(perms_buffer), perm_table[i].allow_write ? "w" : "-");
         text_append(perms_buffer, sizeof(perms_buffer), "\n");
     }
-    (void)persist_checked("/etc/perms.db", perms_buffer, text_length(perms_buffer));
+    (void)persist_checked("/etc/perms.db", perms_buffer, append_checksum(perms_buffer, sizeof(perms_buffer), text_length(perms_buffer)));
     auth_end_bypass();
 }
 
@@ -348,6 +431,9 @@ static void load_users_db(void) {
         return;
     }
     users_buffer[len] = '\0';
+    if (!checksum_valid(users_buffer, len)) {
+        return;
+    }
     size_t i = 0;
     while (i < len) {
         char line[128];
@@ -429,6 +515,9 @@ static void load_perms_db(void) {
         return;
     }
     perms_buffer[len] = '\0';
+    if (!checksum_valid(perms_buffer, len)) {
+        return;
+    }
     size_t i = 0;
     while (i < len) {
         char line[280];
@@ -793,7 +882,8 @@ int auth_set_mode(const char *path, int allow_read, int allow_write) {
         spinlock_release(&auth_lock);
         return -1;
     }
-    if (!auth_is_admin() && (store_is_protected_path(norm) || database_path(norm))) {
+    if (!auth_is_admin() && (store_is_protected_path(norm) || database_path(norm) ||
+        (norm[0] == '/' && norm[1] == 'a' && norm[2] == 'p' && norm[3] == 'p' && norm[4] == 's' && norm[5] == '/'))) {
         emit_amber("denied ");
         emit_green(norm);
         emit_newline();
@@ -865,7 +955,7 @@ int auth_check_file_access(const char *actor, const char *path, int is_write) {
     is_adm = admin_flag;
     is_write = write_flag;
 
-    if (is_write && database_path(norm) && !is_adm) {
+    if (database_path(norm) && !is_adm) {
         allowed = 0;
     } else if (!exists) {
         if (!is_write) {

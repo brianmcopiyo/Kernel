@@ -222,24 +222,100 @@ static int hex_equal(const char *a, const char *b) {
     return 1;
 }
 
+static uint32_t checksum_bytes(const char *data, size_t len) {
+    uint32_t hash = 2166136261U;
+    size_t i;
+    for (i = 0; i < len; i++) {
+        hash ^= (unsigned char)data[i];
+        hash *= 16777619U;
+    }
+    return hash;
+}
+
+static int checksum_valid(const char *data, size_t len) {
+    size_t end = len;
+    size_t line_start;
+    size_t i;
+    uint32_t stored = 0;
+    int digits = 0;
+    if (data == 0 || len == 0) {
+        return 1;
+    }
+    if (data[end - 1U] == '\n') {
+        end--;
+    }
+    line_start = end;
+    while (line_start > 0 && data[line_start - 1U] != '\n') {
+        line_start--;
+    }
+    if (line_start + 10U > len || data[line_start] != '#') {
+        return 1;
+    }
+    if (data[line_start + 1U] != 'c' || data[line_start + 2U] != 'h' ||
+        data[line_start + 3U] != 'e' || data[line_start + 4U] != 'c' ||
+        data[line_start + 5U] != 'k' || data[line_start + 6U] != 's' ||
+        data[line_start + 7U] != 'u' || data[line_start + 8U] != 'm' ||
+        data[line_start + 9U] != ' ') {
+        return 1;
+    }
+    for (i = line_start + 10U; i < end; i++) {
+        if (data[i] < '0' || data[i] > '9') {
+            return 0;
+        }
+        stored = stored * 10U + (uint32_t)(data[i] - '0');
+        digits++;
+    }
+    if (digits == 0) {
+        return 0;
+    }
+    return stored == checksum_bytes(data, line_start) ? 1 : 0;
+}
+
 static int persist_registry_file(const char *path, const char *data, size_t len) {
+    char packed[STORE_HTTP_MAX];
     char check[STORE_HTTP_MAX];
     size_t got = 0;
-    if (path == 0 || data == 0 || len >= sizeof(check)) {
-        return -1;
-    }
-    if (vfs_write_file(path, data, len) != 0) {
-        return -1;
-    }
-    if (vfs_read_file(path, check, sizeof(check), &got) != 0 || got != len) {
+    size_t packed_len;
+    uint32_t sum;
+    char digits[12];
+    int n = 0;
+    const char *prefix = "#checksum ";
+    size_t p = 0;
+    if (path == 0 || data == 0 || len >= sizeof(packed) - 24U) {
         return -1;
     }
     for (size_t i = 0; i < len; i++) {
-        if (check[i] != data[i]) {
+        packed[i] = data[i];
+    }
+    packed_len = len;
+    sum = checksum_bytes(data, len);
+    while (prefix[p] != '\0') {
+        packed[packed_len++] = prefix[p++];
+    }
+    if (sum == 0U) {
+        packed[packed_len++] = '0';
+    } else {
+        while (sum > 0U && n < 11) {
+            digits[n++] = (char)('0' + (sum % 10U));
+            sum /= 10U;
+        }
+        while (n > 0) {
+            packed[packed_len++] = digits[--n];
+        }
+    }
+    packed[packed_len++] = '\n';
+    if (vfs_write_file(path, packed, packed_len) != 0) {
+        return -1;
+    }
+    if (vfs_read_file(path, check, sizeof(check), &got) != 0 || got != packed_len) {
+        return -1;
+    }
+    for (size_t i = 0; i < packed_len; i++) {
+        if (check[i] != packed[i]) {
             return -1;
         }
     }
-    return 0;
+    return checksum_valid(check, got) ? 0 : -1;
 }
 
 static int load_registry(void) {
@@ -254,6 +330,9 @@ static int load_registry(void) {
         return 0;
     }
     buf[len] = '\0';
+    if (!checksum_valid(buf, len)) {
+        return 0;
+    }
     size_t i = 0;
     while (i < len && installed_count < STORE_CATALOG_MAX) {
         while (i < len && (buf[i] == '\n' || buf[i] == '\r' || buf[i] == ' ')) {
@@ -1246,6 +1325,9 @@ static int load_app_registry(void) {
         return 0;
     }
     buf[len] = '\0';
+    if (!checksum_valid(buf, len)) {
+        return 0;
+    }
     while (i < len) {
         char line[160];
         size_t lpos = 0;
@@ -1450,7 +1532,40 @@ static int verify_pending_state(void) {
         set_error("System pending state is inconsistent.");
         return -1;
     }
-    return verify_boot_image();
+    if (verify_boot_image() != 0) {
+        return -1;
+    }
+    {
+        char staged[STORE_PAYLOAD_MAX];
+        size_t staged_len = 0;
+        uint32_t expect;
+        uint32_t stored = 0;
+        size_t i;
+        int found = 0;
+        if (vfs_read_file(STORE_SYSTEM_STAGE_PATH, staged, sizeof(staged), &staged_len) != 0) {
+            set_error("No staged system update.");
+            return -1;
+        }
+        expect = checksum_bytes(staged, staged_len);
+        for (i = 0; i + 9U < len; i++) {
+            if (buf[i] == 'c' && buf[i + 1U] == 'h' && buf[i + 2U] == 'e' &&
+                buf[i + 3U] == 'c' && buf[i + 4U] == 'k' && buf[i + 5U] == 's' &&
+                buf[i + 6U] == 'u' && buf[i + 7U] == 'm' && buf[i + 8U] == ' ') {
+                i += 9U;
+                while (i < len && buf[i] >= '0' && buf[i] <= '9') {
+                    stored = stored * 10U + (uint32_t)(buf[i] - '0');
+                    i++;
+                    found = 1;
+                }
+                break;
+            }
+        }
+        if (!found || stored != expect) {
+            set_error("System pending checksum mismatch.");
+            return -1;
+        }
+    }
+    return 0;
 }
 
 static int place_boot_image(void) {
@@ -1508,7 +1623,7 @@ static int stage_system(const struct package_image *image) {
         (void)vfs_delete_file(STORE_SYSTEM_STAGE_PATH);
         return -1;
     }
-    char pending[96];
+    char pending[160];
     size_t pos = 0;
     pending[0] = '\0';
     append_uint(pending, sizeof(pending), &pos, image->version);
@@ -1518,6 +1633,9 @@ static int stage_system(const struct package_image *image) {
     append_text(pending, sizeof(pending), &pos, STORE_SYSTEM_BOOT_PATH);
     append_text(pending, sizeof(pending), &pos, "\n");
     append_text(pending, sizeof(pending), &pos, STORE_SYSTEM_LIMINE_PATH);
+    append_text(pending, sizeof(pending), &pos, "\n");
+    append_text(pending, sizeof(pending), &pos, "checksum ");
+    append_uint(pending, sizeof(pending), &pos, checksum_bytes(image->payload, image->payload_len));
     append_text(pending, sizeof(pending), &pos, "\n");
     if (vfs_write_file(STORE_SYSTEM_PENDING_PATH, pending, pos) != 0) {
         (void)vfs_delete_file(STORE_SYSTEM_STAGE_PATH);

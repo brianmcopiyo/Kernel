@@ -475,6 +475,11 @@ int gpu_render_test_pattern(uint32_t idx) {
     }
     console_refresh_display();
     console_restore_cursor(col, row);
+    if (active_gpu < gpu_devices) {
+        gpu_table[active_gpu].saved_col = col;
+        gpu_table[active_gpu].saved_row = row;
+        gpu_table[active_gpu].cursor_saved = 1;
+    }
     spinlock_release(&gpu_lock);
     return 0;
 }
