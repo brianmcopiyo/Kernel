@@ -96,9 +96,52 @@ static int store8_execute(const char *line) {
     return -1;
 }
 
+static int parse8_u16(const char *s, uint16_t *out) {
+    uint32_t value = 0;
+    int digits = 0;
+    int hex = 0;
+    if (!s || !out) {
+        return -1;
+    }
+    while (*s == ' ') {
+        s++;
+    }
+    if (!*s) {
+        return -1;
+    }
+    if (s[0] == '0' && (s[1] == 'x' || s[1] == 'X')) {
+        hex = 1;
+        s += 2;
+    }
+    while (*s) {
+        char c = *s;
+        uint32_t digit;
+        if (c >= '0' && c <= '9') {
+            digit = (uint32_t)(c - '0');
+        } else if (hex && c >= 'a' && c <= 'f') {
+            digit = 10u + (uint32_t)(c - 'a');
+        } else if (hex && c >= 'A' && c <= 'F') {
+            digit = 10u + (uint32_t)(c - 'A');
+        } else {
+            break;
+        }
+        value = hex ? ((value << 4) | digit) : (value * 10u + digit);
+        if (value > 0xFFFFu) {
+            return -1;
+        }
+        digits++;
+        s++;
+    }
+    if (digits == 0) {
+        return -1;
+    }
+    *out = (uint16_t)value;
+    return 0;
+}
+
 static int builtin8_dispatch(const char *line) {
     if (eq8(line, "help")) {
-        console_puts("arch width regs8 load8 add8 bank8 store\n");
+        console_puts("arch width regs8 load8 add8 sat8 bank8 bound8 store\n");
         return 0;
     }
     (void)line;
@@ -173,6 +216,10 @@ int shell_execute_line(const char *line) {
         emit8_u8(g_reg8_accum);
         console_puts(" bank=");
         emit8_u8(g_reg8_bank);
+        console_puts(" off=");
+        emit8_u8(variant_bank_offset(g_reg8_accum));
+        console_puts(" compose=");
+        console_put_dec((unsigned long long)variant_bank_compose(g_reg8_bank, g_reg8_accum));
         console_puts(" sp=");
         emit8_u8(g_reg8_sp);
         console_puts(" flags=");
@@ -180,21 +227,60 @@ int shell_execute_line(const char *line) {
         console_putc('\n');
         return 0;
     }
+    if (eq8(line, "load8") || eq8(line, "add8") || eq8(line, "sat8") || eq8(line, "bank8")) {
+        return 0;
+    }
     if (starts8(line, "load8 ")) {
-        uint8_t v = variant_word_narrow((uint16_t)(unsigned char)line[6]);
+        uint16_t raw = 0;
+        if (parse8_u16(line + 6, &raw) != 0) {
+            return 0;
+        }
+        uint8_t v = variant_word_narrow(raw);
         g_reg8_accum = v;
         variant_bus_write8(g_ram8, variant_zero_page_offset(g_reg8_accum), v);
         g_reg8_flags = (g_reg8_accum == 0u) ? 1u : 0u;
         return 0;
     }
     if (starts8(line, "add8 ")) {
-        uint8_t v = variant_word_narrow((uint16_t)(unsigned char)(line[5] ? line[5] : 1));
-        g_reg8_accum = variant_add8_wrap(g_reg8_accum, v);
+        uint16_t raw = 0;
+        if (parse8_u16(line + 5, &raw) != 0) {
+            return 0;
+        }
+        g_reg8_accum = variant_add8_wrap(g_reg8_accum, variant_word_narrow(raw));
+        g_reg8_flags = (g_reg8_accum == 0u) ? 1u : 0u;
+        return 0;
+    }
+    if (starts8(line, "sat8 ")) {
+        uint16_t raw = 0;
+        if (parse8_u16(line + 5, &raw) != 0) {
+            return 0;
+        }
+        g_reg8_accum = variant_add8_sat(g_reg8_accum, variant_word_narrow(raw));
         g_reg8_flags = (g_reg8_accum == 0u) ? 1u : 0u;
         return 0;
     }
     if (starts8(line, "bank8 ")) {
-        g_reg8_bank = variant_bank_select((arch_bank_t)(unsigned char)(line[6] ? line[6] : 0));
+        uint16_t raw = 0;
+        if (parse8_u16(line + 6, &raw) != 0) {
+            return 0;
+        }
+        g_reg8_bank = variant_bank_select((arch_bank_t)variant_mask8(raw));
+        return 0;
+    }
+    if (eq8(line, "bound8")) {
+        console_puts("zp-ok=");
+        console_puts(variant_is_zero_page(0x80u) ? "1" : "0");
+        console_puts(" zp-bad=");
+        console_puts(variant_is_zero_page(0x100u) ? "1" : "0");
+        console_puts(" ext-ok=");
+        console_puts(variant_extent_ok(0x10ull, 0x10ull) ? "1" : "0");
+        console_puts(" ext-bad=");
+        console_puts(variant_extent_ok(0xF0ull, 0x20ull) ? "1" : "0");
+        console_puts(" wrap=");
+        emit8_u8(variant_add8_wrap(0xF0u, 0x20u));
+        console_puts(" sat=");
+        emit8_u8(variant_add8_sat(0xF0u, 0x20u));
+        console_putc('\n');
         return 0;
     }
     if (g_store8_session) {

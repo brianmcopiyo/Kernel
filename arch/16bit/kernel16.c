@@ -92,9 +92,52 @@ static int store16_execute(const char *line) {
     return -1;
 }
 
+static int parse16_u32(const char *s, uint32_t *out) {
+    uint64_t value = 0;
+    int digits = 0;
+    int hex = 0;
+    if (!s || !out) {
+        return -1;
+    }
+    while (*s == ' ') {
+        s++;
+    }
+    if (!*s) {
+        return -1;
+    }
+    if (s[0] == '0' && (s[1] == 'x' || s[1] == 'X')) {
+        hex = 1;
+        s += 2;
+    }
+    while (*s) {
+        char c = *s;
+        uint64_t digit;
+        if (c >= '0' && c <= '9') {
+            digit = (uint64_t)(c - '0');
+        } else if (hex && c >= 'a' && c <= 'f') {
+            digit = 10ull + (uint64_t)(c - 'a');
+        } else if (hex && c >= 'A' && c <= 'F') {
+            digit = 10ull + (uint64_t)(c - 'A');
+        } else {
+            break;
+        }
+        value = hex ? ((value << 4) | digit) : (value * 10ull + digit);
+        if (value > 0xFFFFFFFFull) {
+            return -1;
+        }
+        digits++;
+        s++;
+    }
+    if (digits == 0) {
+        return -1;
+    }
+    *out = (uint32_t)value;
+    return 0;
+}
+
 static int builtin16_dispatch(const char *line) {
     if (eq16(line, "help")) {
-        console_puts("arch width segs16 step16 store\n");
+        console_puts("arch width segs16 step16 bound16 store\n");
         return 0;
     }
     (void)line;
@@ -167,6 +210,12 @@ int shell_execute_line(const char *line) {
     if (eq16(line, "segs16")) {
         console_puts("ax=");
         console_put_dec(g_reg16_ax);
+        console_puts(" ip=");
+        console_put_dec(g_reg16_ip);
+        console_puts(" si=");
+        console_put_dec(g_reg16_si);
+        console_puts(" para=");
+        console_put_dec(variant_para_align16(g_reg16_si));
         console_puts(" cs:ip=");
         console_put_dec(variant_cs_ip(g_reg16_cs, g_reg16_ip));
         console_puts(" ds:si=");
@@ -176,11 +225,40 @@ int shell_execute_line(const char *line) {
         console_putc('\n');
         return 0;
     }
+    if (eq16(line, "step16")) {
+        return 0;
+    }
     if (starts16(line, "step16 ")) {
-        uint16_t d = variant_offset16((uint32_t)(unsigned char)(line[7] ? line[7] : 2));
+        uint32_t raw = 0;
+        if (parse16_u32(line + 7, &raw) != 0) {
+            return 0;
+        }
+        uint16_t d = variant_offset16(raw);
+        if (d == 0u) {
+            return 0;
+        }
         g_reg16_ip = variant_offset16_add(g_reg16_ip, d);
         g_reg16_si = variant_para_align16(variant_offset16_add(g_reg16_si, d));
         g_reg16_ax = variant_mask16((uint32_t)g_reg16_ax + (uint32_t)d);
+        return 0;
+    }
+    if (eq16(line, "bound16")) {
+        arch_offset_t wrap = variant_offset16_add(0xFFF0u, 0x0020u);
+        console_puts("wrap=");
+        console_put_dec(wrap);
+        console_puts(" para=");
+        console_put_dec(variant_para_align16(0x0013u));
+        console_puts(" align=");
+        console_put_dec(variant_align16_up(0x0013u));
+        console_puts(" csip=");
+        console_put_dec(variant_cs_ip(0x07C0u, 0x0100u));
+        console_puts(" dssi=");
+        console_put_dec(variant_ds_si(0x1000u, wrap));
+        console_puts(" ext-ok=");
+        console_puts(variant_extent_ok(0x1000ull, 0x0020ull) ? "1" : "0");
+        console_puts(" ext-bad=");
+        console_puts(variant_extent_ok(0xFFF0ull, 0x0020ull) ? "1" : "0");
+        console_putc('\n');
         return 0;
     }
     if (g_store16_session) {

@@ -88,9 +88,52 @@ static int store32_execute(const char *line) {
     return -1;
 }
 
+static int parse32_u32(const char *s, uint32_t *out) {
+    uint64_t value = 0;
+    int digits = 0;
+    int hex = 0;
+    if (!s || !out) {
+        return -1;
+    }
+    while (*s == ' ') {
+        s++;
+    }
+    if (!*s) {
+        return -1;
+    }
+    if (s[0] == '0' && (s[1] == 'x' || s[1] == 'X')) {
+        hex = 1;
+        s += 2;
+    }
+    while (*s) {
+        char c = *s;
+        uint64_t digit;
+        if (c >= '0' && c <= '9') {
+            digit = (uint64_t)(c - '0');
+        } else if (hex && c >= 'a' && c <= 'f') {
+            digit = 10ull + (uint64_t)(c - 'a');
+        } else if (hex && c >= 'A' && c <= 'F') {
+            digit = 10ull + (uint64_t)(c - 'A');
+        } else {
+            break;
+        }
+        value = hex ? ((value << 4) | digit) : (value * 10ull + digit);
+        if (value > 0xFFFFFFFFull) {
+            return -1;
+        }
+        digits++;
+        s++;
+    }
+    if (digits == 0) {
+        return -1;
+    }
+    *out = (uint32_t)value;
+    return 0;
+}
+
 static int builtin32_dispatch(const char *line) {
     if (eq32(line, "help")) {
-        console_puts("arch width page32 map32 store\n");
+        console_puts("arch width page32 map32 bound32 store\n");
         return 0;
     }
     (void)line;
@@ -161,27 +204,60 @@ int shell_execute_line(const char *line) {
         return 0;
     }
     if (eq32(line, "page32")) {
-        uint32_t aligned = variant_page_align(g_reg32_cr3);
+        uint32_t sample = g_reg32_cr3 | 0x080u;
+        uint32_t aligned = variant_page_align(sample);
         console_puts("cr3=");
         console_put_dec(g_reg32_cr3);
+        console_puts(" aligned=");
+        console_put_dec(aligned);
         console_puts(" pdi=");
         console_put_dec(variant_page_dir_index(aligned));
         console_puts(" pti=");
         console_put_dec(variant_page_table_index(aligned));
+        console_puts(" off=");
+        console_put_dec(variant_page_offset32(sample));
         console_puts(" esp=");
         console_put_dec(g_reg32_esp);
         console_puts(" desc=");
         console_put_dec(g_desc32_code ^ g_desc32_data);
+        console_puts(" gate=");
+        console_put_dec(variant_gate_pack(0xC0001234u, 0x0008u, 0x8Eu) != 0ull ? 1ull : 0ull);
         console_putc('\n');
         return 0;
     }
+    if (eq32(line, "map32")) {
+        return 0;
+    }
     if (starts32(line, "map32 ")) {
-        uint32_t add_off = (uint32_t)(unsigned char)(line[6] ? line[6] : 0x10);
-        add_off <<= 8;
+        uint32_t add_off = 0;
+        if (parse32_u32(line + 6, &add_off) != 0) {
+            return 0;
+        }
         if (add_off == 0u) {
-            add_off = 0x1000u;
+            return 0;
         }
         g_reg32_cr3 = variant_page_align(variant_mask32((uint64_t)g_reg32_cr3 + (uint64_t)add_off));
+        return 0;
+    }
+    if (eq32(line, "bound32")) {
+        arch_addr_t sample = 0xC0401080u;
+        console_puts("align=");
+        console_put_dec(variant_page_align(sample));
+        console_puts(" pdi=");
+        console_put_dec(variant_page_dir_index(sample));
+        console_puts(" pti=");
+        console_put_dec(variant_page_table_index(sample));
+        console_puts(" off=");
+        console_put_dec(variant_page_offset32(sample));
+        console_puts(" desc=");
+        console_puts(variant_descriptor_pack(0u, 0xFFFFFu, 0x9Au, 0xCu) != 0ull ? "1" : "0");
+        console_puts(" gate=");
+        console_puts(variant_gate_pack(0xC0001234u, 0x0008u, 0x8Eu) != 0ull ? "1" : "0");
+        console_puts(" ext-ok=");
+        console_puts(variant_extent_ok(ARCH_KERNEL_BASE, (uint64_t)ARCH_PAGE_SIZE) ? "1" : "0");
+        console_puts(" ext-bad=");
+        console_puts(variant_extent_ok(0xFFFFFFFFull, 0x10ull) ? "1" : "0");
+        console_putc('\n');
         return 0;
     }
     if (g_store32_session) {
