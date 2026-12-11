@@ -22,5 +22,6 @@ int vfs_find_file(const char *name, struct vfs_file_info *out_info);
 int vfs_stat(const char *name, struct vfs_file_info *out_info);
 int vfs_read_file(const char *name, void *buf, size_t max_len, size_t *out_read);
 int vfs_write_file(const char *name, const void *buf, size_t len);
+int vfs_delete_file(const char *name);
 
 #endif

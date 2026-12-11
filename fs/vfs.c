@@ -45,6 +45,12 @@ static void copy_name_safe(char *dst, const char *src) {
     }
 }
 
+static void copy_disk_entry(struct vfs_disk_entry *dst, const struct vfs_disk_entry *src) {
+    copy_name_safe(dst->name, src->name);
+    dst->start_sector = src->start_sector;
+    dst->size_bytes = src->size_bytes;
+}
+
 static int persist_superblock(void) {
     size_t sb_sectors = (sizeof(struct vfs_superblock) + BLOCK_SECTOR_SIZE - 1U) / BLOCK_SECTOR_SIZE;
     uint8_t raw_buf[BLOCK_SECTOR_SIZE * 4U];
@@ -265,6 +271,39 @@ int vfs_write_file(const char *name, const void *buf, size_t len) {
     if (target_idx == active_sb.entry_count) {
         active_sb.entry_count++;
     }
+
+    return persist_superblock();
+}
+
+int vfs_delete_file(const char *name) {
+    if (!mounted || name == 0 || *name == '\0') {
+        return -1;
+    }
+
+    size_t found_idx = VFS_MAX_ENTRIES;
+    for (size_t i = 0; i < active_sb.entry_count; i++) {
+        char entry_name[VFS_NAME_MAX];
+        copy_name_safe(entry_name, active_sb.entries[i].name);
+        if (str_eq(entry_name, name)) {
+            found_idx = i;
+            break;
+        }
+    }
+
+    if (found_idx == VFS_MAX_ENTRIES) {
+        return -1;
+    }
+
+    for (size_t i = found_idx; i + 1U < active_sb.entry_count; i++) {
+        copy_disk_entry(&active_sb.entries[i], &active_sb.entries[i + 1U]);
+    }
+
+    active_sb.entry_count--;
+    for (size_t i = 0; i < VFS_NAME_MAX; i++) {
+        active_sb.entries[active_sb.entry_count].name[i] = '\0';
+    }
+    active_sb.entries[active_sb.entry_count].start_sector = 0;
+    active_sb.entries[active_sb.entry_count].size_bytes = 0;
 
     return persist_superblock();
 }
