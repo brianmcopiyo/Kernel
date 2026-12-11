@@ -47,7 +47,7 @@ The kernel scans PCI, initializes the AHCI controller at class `1/6`, registers 
 
 AHCI DMA reads and writes 512-byte sectors. Registered disks appear as `sd*` devices. `disks` lists active AHCI ports and registered block devices. `readtest` reads sector 0 of the first block device and prints its first 16 bytes in hexadecimal.
 
-The filesystem uses magic `RFS1` (`0x52465331`). The superblock occupies LBA 1 and holds up to 16 directory entries. File data starts at LBA 8. Names are at most 31 characters. Append rebuilds a file with its previous contents plus the new bytes and reallocates sectors when needed. An appended file cannot exceed 4096 bytes.
+The filesystem uses magic `RFS1` (`0x52465331`). The superblock occupies LBA 1 and holds up to 16 directory entries. File data starts at LBA 8. Names are at most 31 characters. Append rebuilds a file with its previous contents plus the new bytes and reallocates sectors when needed. An appended file cannot exceed 4096 bytes. Truncation keeps the leading bytes of a file, or extends it with zero bytes, then rewrites the file and persists the superblock. A truncated file cannot exceed 4096 bytes.
 
 Example session:
 
