@@ -7,6 +7,7 @@
 #include "../fs/vfs.h"
 #include "../net/net.h"
 #include "store.h"
+#include "auth.h"
 #include "../mm/pmm.h"
 
 #define SHELL_LINE_MAX 128U
@@ -149,7 +150,13 @@ static const char *const shell_command_names[] = {
     "net",
     "store",
     "app",
-    "clear"
+    "clear",
+    "whoami",
+    "id",
+    "user",
+    "su",
+    "chmod",
+    "chown"
 };
 
 #define SHELL_COMMAND_COUNT (sizeof(shell_command_names) / sizeof(shell_command_names[0]))
@@ -724,7 +731,10 @@ static int persist_aliases_to_vfs(void) {
         }
     }
     out_buf[pos] = '\0';
-    return vfs_write_file(SHELL_ALIASES_FILE, out_buf, pos);
+    auth_begin_bypass();
+    int rc = vfs_write_file(SHELL_ALIASES_FILE, out_buf, pos);
+    auth_end_bypass();
+    return rc;
 }
 
 static void expand_vars(const char *src, char *dst, size_t dst_cap) {
@@ -2662,6 +2672,13 @@ static int dispatch_single_command(const char *cmd) {
         return 0;
     }
 
+    if (str_equals(cmd, "whoami") || str_equals(cmd, "id") ||
+        str_equals(cmd, "user") || str_starts_with(cmd, "user ") ||
+        str_equals(cmd, "su") || str_starts_with(cmd, "su ") ||
+        str_starts_with(cmd, "chmod ") || str_starts_with(cmd, "chown ")) {
+        return auth_execute_command(cmd);
+    }
+
     if (store_is_session_active()) {
         char word[24];
         size_t n = 0;
@@ -2692,7 +2709,7 @@ static int dispatch_single_command(const char *cmd) {
     if (str_equals(cmd, "help")) {
         shell_emit_flag_puts("Commands: ");
         shell_set_color_role(COLOR_COMMAND);
-        shell_emit_puts("help, uptime, ticks, meminfo, pci, disks, readtest, ls, find, repeat, history, set, env, alias, unalias, source, stat, cat, write, append, truncate, rm, cp, mv, compress, decompress, mkdir, rmdir, cd, pwd, df, grep, head, tail, wc, sort, uniq, net, store, app, clear");
+        shell_emit_puts("help, uptime, ticks, meminfo, pci, disks, readtest, ls, find, repeat, history, set, env, alias, unalias, source, stat, cat, write, append, truncate, rm, cp, mv, compress, decompress, mkdir, rmdir, cd, pwd, df, grep, head, tail, wc, sort, uniq, net, store, app, clear, whoami, id, user, su, chmod, chown");
         shell_set_color_role(COLOR_DATA);
         shell_emit_puts("\n");
         return 0;
@@ -2992,6 +3009,7 @@ int shell_execute_line(const char *line) {
 }
 
 void shell_init(void) {
+    auth_init();
     store_init();
     line_length = 0;
     cursor_pos = 0;

@@ -4,6 +4,7 @@
 #include "../net/net.h"
 #include "../drivers/console/console.h"
 #include "shell.h"
+#include "auth.h"
 
 #define STORE_REGISTRY_PATH "/packages.db"
 #define STORE_HTTP_MAX 4096U
@@ -1322,6 +1323,10 @@ static int stage_system(const struct package_image *image) {
 
 int store_apply(unsigned int *out_version) {
     last_error[0] = '\0';
+    if (!auth_is_admin()) {
+        set_error("Administrator privilege required.");
+        return -1;
+    }
     if (!vfs_is_mounted()) {
         set_error("Filesystem not mounted.");
         return -1;
@@ -1331,7 +1336,10 @@ int store_apply(unsigned int *out_version) {
         set_error("No staged system update.");
         return -1;
     }
-    if (place_boot_image() != 0) {
+    auth_begin_bypass();
+    int placed = place_boot_image();
+    auth_end_bypass();
+    if (placed != 0) {
         return -1;
     }
     if (out_version != 0) {
@@ -1368,6 +1376,10 @@ static int update_system(unsigned int *out_version, int *out_changed) {
 
 int store_install(const char *name, unsigned int *out_version, int *out_signed) {
     last_error[0] = '\0';
+    if (!auth_is_admin()) {
+        set_error("Administrator privilege required.");
+        return -1;
+    }
     if (load_registry() != 0) {
         return -1;
     }
@@ -1391,7 +1403,10 @@ int store_install(const char *name, unsigned int *out_version, int *out_signed) 
     if (download_package(name, &image) != 0) {
         return -1;
     }
-    if (write_installed(name, &image, 0) != 0) {
+    auth_begin_bypass();
+    int installed = write_installed(name, &image, 0);
+    auth_end_bypass();
+    if (installed != 0) {
         return -1;
     }
     if (out_version != 0) {
@@ -1545,17 +1560,26 @@ static int update_one(const char *name, unsigned int *out_version, int *out_chan
 
 int store_update(const char *name, unsigned int *out_version, int *out_changed) {
     last_error[0] = '\0';
+    if (!auth_is_admin()) {
+        set_error("Administrator privilege required.");
+        return -1;
+    }
+    auth_begin_bypass();
     if (load_registry() != 0) {
+        auth_end_bypass();
         return -1;
     }
     if (name != 0 && name[0] != '\0') {
+        int rc = 0;
         if (text_equal(name, "system")) {
-            return update_system(out_version, out_changed);
+            rc = update_system(out_version, out_changed);
+        } else if (text_equal(name, "store")) {
+            rc = update_store_app(out_version, out_changed);
+        } else {
+            rc = update_one(name, out_version, out_changed);
         }
-        if (text_equal(name, "store")) {
-            return update_store_app(out_version, out_changed);
-        }
-        return update_one(name, out_version, out_changed);
+        auth_end_bypass();
+        return rc;
     }
     int changed_any = 0;
     unsigned int last_version = 0;
@@ -1563,6 +1587,7 @@ int store_update(const char *name, unsigned int *out_version, int *out_changed) 
     int system_changed = 0;
     if (update_system(&system_version, &system_changed) != 0) {
         if (!text_equal(last_error, "Package not found.")) {
+            auth_end_bypass();
             return -1;
         }
         last_error[0] = '\0';
@@ -1576,6 +1601,7 @@ int store_update(const char *name, unsigned int *out_version, int *out_changed) 
     int store_changed = 0;
     if (update_store_app(&store_version, &store_changed) != 0) {
         if (!text_equal(last_error, "Package not found.")) {
+            auth_end_bypass();
             return -1;
         }
         last_error[0] = '\0';
@@ -1592,6 +1618,7 @@ int store_update(const char *name, unsigned int *out_version, int *out_changed) 
         if (out_version != 0) {
             *out_version = changed_any ? last_version : STORE_SYSTEM_VERSION;
         }
+        auth_end_bypass();
         return 0;
     }
     size_t count = installed_count;
@@ -1603,6 +1630,7 @@ int store_update(const char *name, unsigned int *out_version, int *out_changed) 
         unsigned int version = 0;
         int changed = 0;
         if (update_one(names[i], &version, &changed) != 0) {
+            auth_end_bypass();
             return -1;
         }
         if (changed) {
@@ -1616,11 +1644,16 @@ int store_update(const char *name, unsigned int *out_version, int *out_changed) 
     if (out_version != 0) {
         *out_version = last_version;
     }
+    auth_end_bypass();
     return 0;
 }
 
 int store_uninstall(const char *name) {
     last_error[0] = '\0';
+    if (!auth_is_admin()) {
+        set_error("Administrator privilege required.");
+        return -1;
+    }
     if (load_registry() != 0) {
         return -1;
     }
@@ -1637,6 +1670,7 @@ int store_uninstall(const char *name) {
         set_error("Package not installed.");
         return -1;
     }
+    auth_begin_bypass();
     remove_owned_files(name);
     remove_app_dir(name);
     for (size_t i = (size_t)idx; i + 1U < installed_count; i++) {
@@ -1644,12 +1678,19 @@ int store_uninstall(const char *name) {
     }
     installed_count--;
     if (save_registry() != 0) {
+        auth_end_bypass();
         return -1;
     }
-    return save_app_registry();
+    int saved = save_app_registry();
+    auth_end_bypass();
+    return saved;
 }
 
 int store_set_unsigned_allowed(int allowed) {
+    if (!auth_is_admin()) {
+        set_error("Administrator privilege required.");
+        return -1;
+    }
     unsigned_allowed = allowed ? 1 : 0;
     return 0;
 }
@@ -1659,6 +1700,10 @@ int store_unsigned_allowed(void) {
 }
 
 int store_set_unsigned_restrict(int enforced) {
+    if (!auth_is_admin()) {
+        set_error("Administrator privilege required.");
+        return -1;
+    }
     vfs_set_unsigned_restrict(enforced);
     return 0;
 }
@@ -1668,6 +1713,10 @@ int store_unsigned_restrict(void) {
 }
 
 int store_set_signed_protect(int allowed) {
+    if (!auth_is_admin()) {
+        set_error("Administrator privilege required.");
+        return -1;
+    }
     vfs_set_signed_protect(allowed);
     return 0;
 }
@@ -1729,6 +1778,10 @@ static void end_app(void) {
 }
 
 static int deny_if_blocked(const char *path, int op) {
+    if (!auth_check_file_access(auth_current_user(), path, op == VFS_OP_WRITE)) {
+        set_error("Permission denied.");
+        return -1;
+    }
     if (!vfs_path_allowed(path, op)) {
         set_error("Protected path rejected.");
         return -1;
@@ -1899,8 +1952,10 @@ void store_init(void) {
     vfs_set_restricted(0);
     vfs_set_app_policy(0, "");
     if (vfs_is_mounted()) {
+        auth_begin_bypass();
         ensure_store_app_dir();
         (void)save_app_registry();
+        auth_end_bypass();
     }
 }
 
@@ -1968,6 +2023,19 @@ int store_launch_registered_app(const char *app_name, const char *args) {
         set_error("App not installed.");
         return -1;
     }
+    if (!text_equal(app_name, "system")) {
+        char manifest[96];
+        size_t mpos = 0;
+        manifest[0] = '\0';
+        append_text(manifest, sizeof(manifest), &mpos, "/apps/");
+        append_text(manifest, sizeof(manifest), &mpos, app_name);
+        append_text(manifest, sizeof(manifest), &mpos, "/manifest.cfg");
+        if (vfs_find_file(manifest, 0) == 0 &&
+            !auth_check_file_access(auth_current_user(), manifest, 0)) {
+            set_error("Permission denied.");
+            return -1;
+        }
+    }
     char exec_cmd[96];
     if (read_manifest_exec(app_name, exec_cmd, sizeof(exec_cmd)) == 0) {
         char full[128];
@@ -2004,6 +2072,9 @@ void store_set_session_active(int active) {
 
 int store_check_path_access(const char *app_name, const char *path, int is_write) {
     if (app_name == 0 || path == 0 || app_name[0] == '\0' || path[0] == '\0') {
+        return 0;
+    }
+    if (!auth_check_file_access(auth_current_user(), path, is_write)) {
         return 0;
     }
     if (load_registry() != 0) {
@@ -2345,9 +2416,15 @@ int store_execute_command(const char *args) {
     }
     if (text_equal(op, "unsigned")) {
         if (text_equal(name, "on")) {
-            store_set_unsigned_allowed(1);
+            if (store_set_unsigned_allowed(1) != 0) {
+                store_print_error();
+                return -1;
+            }
         } else if (text_equal(name, "off")) {
-            store_set_unsigned_allowed(0);
+            if (store_set_unsigned_allowed(0) != 0) {
+                store_print_error();
+                return -1;
+            }
         }
         store_emit_label("Unsigned packages: ");
         store_emit_data(store_unsigned_allowed() ? "allowed" : "blocked");
@@ -2361,21 +2438,39 @@ int store_execute_command(const char *args) {
         (void)next_store_token(tail, value, sizeof(value));
         if (text_equal(action, "unsigned")) {
             if (text_equal(value, "on")) {
-                store_set_unsigned_allowed(1);
+                if (store_set_unsigned_allowed(1) != 0) {
+                    store_print_error();
+                    return -1;
+                }
             } else if (text_equal(value, "off")) {
-                store_set_unsigned_allowed(0);
+                if (store_set_unsigned_allowed(0) != 0) {
+                    store_print_error();
+                    return -1;
+                }
             }
         } else if (text_equal(action, "restrict")) {
             if (text_equal(value, "on")) {
-                store_set_unsigned_restrict(1);
+                if (store_set_unsigned_restrict(1) != 0) {
+                    store_print_error();
+                    return -1;
+                }
             } else if (text_equal(value, "off")) {
-                store_set_unsigned_restrict(0);
+                if (store_set_unsigned_restrict(0) != 0) {
+                    store_print_error();
+                    return -1;
+                }
             }
         } else if (text_equal(action, "signed")) {
             if (text_equal(value, "on")) {
-                store_set_signed_protect(1);
+                if (store_set_signed_protect(1) != 0) {
+                    store_print_error();
+                    return -1;
+                }
             } else if (text_equal(value, "off")) {
-                store_set_signed_protect(0);
+                if (store_set_signed_protect(0) != 0) {
+                    store_print_error();
+                    return -1;
+                }
             }
         } else if (action[0] != '\0') {
             store_emit_label("Usage: policy [unsigned|restrict|signed] [on|off]\n");

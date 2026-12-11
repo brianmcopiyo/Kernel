@@ -1,5 +1,6 @@
 #include "vfs.h"
 #include "../block/block.h"
+#include "../core/auth.h"
 
 #define VFS_SUPERBLOCK_LBA 1ULL
 #define VFS_DATA_START_LBA 8U
@@ -1047,6 +1048,9 @@ int vfs_stat(const char *name, struct vfs_file_info *out_info) {
     if (guard_path(name, VFS_OP_READ) != 0) {
         return -1;
     }
+    if (auth_guard_path(name, 0) != 0) {
+        return -1;
+    }
     return vfs_find_file(name, out_info);
 }
 
@@ -1055,6 +1059,9 @@ int vfs_read_file(const char *name, void *buf, size_t max_len, size_t *out_read)
         return -1;
     }
     if (guard_path(name, VFS_OP_READ) != 0) {
+        return -1;
+    }
+    if (auth_guard_path(name, 0) != 0) {
         return -1;
     }
 
@@ -1070,7 +1077,15 @@ int vfs_write_file(const char *name, const void *buf, size_t len) {
     if (guard_path(name, VFS_OP_WRITE) != 0) {
         return -1;
     }
-    return write_file_bytes(name, buf, len, 0);
+    if (auth_guard_path(name, 1) != 0) {
+        return -1;
+    }
+    int existed = vfs_find_file(name, 0) == 0;
+    int rc = write_file_bytes(name, buf, len, 0);
+    if (rc == 0 && !existed) {
+        auth_note_created(name);
+    }
+    return rc;
 }
 
 int vfs_append_file(const char *name, const void *buf, size_t len) {
@@ -1078,6 +1093,9 @@ int vfs_append_file(const char *name, const void *buf, size_t len) {
         return -1;
     }
     if (guard_path(name, VFS_OP_WRITE) != 0) {
+        return -1;
+    }
+    if (auth_guard_path(name, 1) != 0) {
         return -1;
     }
 
@@ -1116,6 +1134,9 @@ int vfs_truncate_file(const char *name, size_t new_size) {
     if (guard_path(name, VFS_OP_WRITE) != 0) {
         return -1;
     }
+    if (auth_guard_path(name, 1) != 0) {
+        return -1;
+    }
 
     size_t idx = 0;
     if (resolve_path_entry(name, VFS_TYPE_FILE, &idx) != 0 || idx >= active_sb.entry_count) {
@@ -1148,13 +1169,20 @@ int vfs_delete_file(const char *name) {
     if (guard_path(name, VFS_OP_WRITE) != 0) {
         return -1;
     }
+    if (auth_guard_path(name, 1) != 0) {
+        return -1;
+    }
 
     size_t found_idx = 0;
     if (resolve_path_entry(name, VFS_TYPE_FILE, &found_idx) != 0 || found_idx >= active_sb.entry_count) {
         return -1;
     }
 
-    return remove_entry_at(found_idx);
+    int rc = remove_entry_at(found_idx);
+    if (rc == 0) {
+        auth_note_removed(name);
+    }
+    return rc;
 }
 
 int vfs_copy_file(const char *src_path, const char *dst_path) {
@@ -1162,6 +1190,9 @@ int vfs_copy_file(const char *src_path, const char *dst_path) {
         return -1;
     }
     if (guard_path(src_path, VFS_OP_READ) != 0 || guard_path(dst_path, VFS_OP_WRITE) != 0) {
+        return -1;
+    }
+    if (auth_guard_path(src_path, 0) != 0) {
         return -1;
     }
 
@@ -1177,11 +1208,15 @@ int vfs_copy_file(const char *src_path, const char *dst_path) {
     if (guard_path(target_path, VFS_OP_WRITE) != 0) {
         return -1;
     }
+    if (auth_guard_path(target_path, 1) != 0) {
+        return -1;
+    }
 
     size_t dst_idx = 0;
     if (resolve_path_entry(target_path, VFS_TYPE_FILE, &dst_idx) == 0 && dst_idx == src_idx) {
         return 0;
     }
+    int dst_existed = vfs_find_file(target_path, 0) == 0;
 
     size_t read_bytes = 0;
     uint8_t flags = active_sb.entries[src_idx].entry_flags;
@@ -1191,7 +1226,11 @@ int vfs_copy_file(const char *src_path, const char *dst_path) {
         }
     }
 
-    return write_file_bytes(target_path, transfer_buffer, read_bytes, flags);
+    int rc = write_file_bytes(target_path, transfer_buffer, read_bytes, flags);
+    if (rc == 0 && !dst_existed) {
+        auth_note_created(target_path);
+    }
+    return rc;
 }
 
 int vfs_rename_file(const char *old_path, const char *new_path) {
@@ -1199,6 +1238,9 @@ int vfs_rename_file(const char *old_path, const char *new_path) {
         return -1;
     }
     if (guard_tree_write(old_path) != 0 || guard_path(new_path, VFS_OP_WRITE) != 0) {
+        return -1;
+    }
+    if (auth_guard_path(old_path, 1) != 0 || auth_guard_path(new_path, 1) != 0) {
         return -1;
     }
 
@@ -1247,6 +1289,9 @@ int vfs_compress_file(const char *src_path, const char *dst_path, size_t *out_co
     if (!mounted || src_path == 0 || dst_path == 0 || *src_path == '\0' || *dst_path == '\0') {
         return -1;
     }
+    if (auth_guard_path(src_path, 0) != 0) {
+        return -1;
+    }
 
     size_t src_idx = 0;
     if (resolve_path_entry(src_path, VFS_TYPE_FILE, &src_idx) != 0 || src_idx >= active_sb.entry_count) {
@@ -1275,9 +1320,16 @@ int vfs_compress_file(const char *src_path, const char *dst_path, size_t *out_co
     if (resolve_destination_path(src_path, dst_path, target_path, VFS_PATH_MAX) != 0) {
         return -1;
     }
+    if (auth_guard_path(target_path, 1) != 0) {
+        return -1;
+    }
+    int dst_existed = vfs_find_file(target_path, 0) == 0;
 
     if (write_file_bytes(target_path, compress_buffer, compressed_len, VFS_FLAG_COMPRESSED) != 0) {
         return -1;
+    }
+    if (!dst_existed) {
+        auth_note_created(target_path);
     }
 
     if (out_compressed_size != 0) {
@@ -1288,6 +1340,9 @@ int vfs_compress_file(const char *src_path, const char *dst_path, size_t *out_co
 
 int vfs_decompress_file(const char *src_path, const char *dst_path, size_t *out_decompressed_size) {
     if (!mounted || src_path == 0 || dst_path == 0 || *src_path == '\0' || *dst_path == '\0') {
+        return -1;
+    }
+    if (auth_guard_path(src_path, 0) != 0) {
         return -1;
     }
 
@@ -1315,9 +1370,16 @@ int vfs_decompress_file(const char *src_path, const char *dst_path, size_t *out_
     if (resolve_destination_path(src_path, dst_path, target_path, VFS_PATH_MAX) != 0) {
         return -1;
     }
+    if (auth_guard_path(target_path, 1) != 0) {
+        return -1;
+    }
+    int dst_existed = vfs_find_file(target_path, 0) == 0;
 
     if (write_file_bytes(target_path, decompress_buffer, decompressed_len, 0) != 0) {
         return -1;
+    }
+    if (!dst_existed) {
+        auth_note_created(target_path);
     }
 
     if (out_decompressed_size != 0) {
@@ -1331,6 +1393,9 @@ int vfs_mkdir(const char *name) {
         return -1;
     }
     if (guard_path(name, VFS_OP_WRITE) != 0) {
+        return -1;
+    }
+    if (auth_guard_path(name, 1) != 0) {
         return -1;
     }
 
@@ -1358,7 +1423,11 @@ int vfs_mkdir(const char *name) {
     active_sb.entries[target_idx].reserved = 0;
     active_sb.entry_count++;
 
-    return persist_superblock();
+    int rc = persist_superblock();
+    if (rc == 0) {
+        auth_note_created(name);
+    }
+    return rc;
 }
 
 int vfs_rmdir(const char *name, int recursive) {
@@ -1370,6 +1439,9 @@ int vfs_rmdir(const char *name, int recursive) {
             return -1;
         }
     } else if (guard_path(name, VFS_OP_WRITE) != 0) {
+        return -1;
+    }
+    if (auth_guard_path(name, 1) != 0) {
         return -1;
     }
 
@@ -1389,7 +1461,11 @@ int vfs_rmdir(const char *name, int recursive) {
         if (directory_has_children(idx)) {
             return -1;
         }
-        return remove_entry_at(idx);
+        int removed = remove_entry_at(idx);
+        if (removed == 0) {
+            auth_note_removed(name);
+        }
+        return removed;
     }
 
     for (;;) {
@@ -1415,7 +1491,11 @@ int vfs_rmdir(const char *name, int recursive) {
     if (resolve_path_entry(name, VFS_TYPE_DIR, &idx) != 0 || idx >= active_sb.entry_count) {
         return -1;
     }
-    return remove_entry_at(idx);
+    int rc = remove_entry_at(idx);
+    if (rc == 0) {
+        auth_note_removed(name);
+    }
+    return rc;
 }
 
 int vfs_chdir(const char *path) {

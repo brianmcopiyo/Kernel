@@ -624,6 +624,14 @@ Commands are grouped by purpose. The `help` command prints the full command list
 | `exit` / `quit` | Leave the interactive store session and return to the main prompt |
 | `store apply` | Place the staged system ELF at `/boot/kernel.elf` before copying it to `boot():/boot/kernel.elf` |
 | `store uninstall <app>` | Uninstall an installed package, except the built-in `system` package |
+| `whoami` | Print the active user name |
+| `id` | Print the active UID, user name, and role |
+| `user list` | List user accounts stored in `/etc/users.db` |
+| `user add <name> [role]` | Add a user account when the active user has admin privilege |
+| `user del <name>` | Remove a user account except `root` and the active user |
+| `su <name>` | Switch the active user session |
+| `chmod <rw\|ro\|rwx\|r-x\|none> <path>` | Change read and write permission bits in `/etc/perms.db` |
+| `chown <user> <path>` | Change the owner recorded in `/etc/perms.db` |
 | `store unsigned [on\|off]` | Show or change whether unsigned packages may be installed |
 | `store policy [unsigned\|restrict\|signed] [on\|off]` | Show or change unsigned install policy, unsigned path restriction, and signed protected-path access |
 | `store acl` | Show the store path policy and protected paths |
@@ -774,6 +782,12 @@ exit
 app hello
 store uninstall hello
 ls apps
+whoami
+id
+user list
+user add alice
+su alice
+su root
 ```
 
 ---
@@ -882,6 +896,10 @@ The console uses a bitmap font on the Limine framebuffer, with a 16-pixel margin
 | Store app version | 1 |
 | App directories | `/apps/<name>/` |
 | App registry | `/apps/registry.db` |
+| User accounts | `/etc/users.db` |
+| File permissions | `/etc/perms.db` |
+| User records | 16 |
+| Permission records | 64 |
 | System staging payload | `/store/staging/kernel.elf` |
 | System pending state | `/store/system.next` |
 | System boot image | `/boot/kernel.elf` |
