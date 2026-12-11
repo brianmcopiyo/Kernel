@@ -1,0 +1,52 @@
+#include "width.h"
+
+static uint16_t port_read_word(uint16_t port) {
+    uint16_t value;
+    __asm__ volatile ("inw %1, %0" : "=a"(value) : "Nd"(port) : "memory");
+    return value;
+}
+
+static void port_write_word(uint16_t port, uint16_t value) {
+    __asm__ volatile ("outw %0, %1" : : "a"(value), "Nd"(port) : "memory");
+}
+
+uint16_t variant_mask16(uint32_t value) {
+    return (uint16_t)(value & ARCH_PORT_MASK);
+}
+
+uint16_t variant_port_read16(arch_port_t port) {
+    return variant_mask16(port_read_word((uint16_t)port));
+}
+
+void variant_port_write16(arch_port_t port, uint16_t value) {
+    port_write_word((uint16_t)port, variant_mask16(value));
+}
+
+arch_offset_t variant_offset16(uint32_t value) {
+    return (arch_offset_t)(value & ARCH_OFFSET_MASK);
+}
+
+arch_offset_t variant_offset_add(arch_offset_t base, arch_offset_t delta) {
+    return variant_offset16((uint32_t)base + (uint32_t)delta);
+}
+
+arch_offset_t variant_word_align(arch_offset_t offset) {
+    return (arch_offset_t)(offset & ARCH_WORD_ALIGN_MASK);
+}
+
+arch_linear_t variant_segment_align(arch_segment_t segment) {
+    return ((arch_linear_t)segment << ARCH_SEGMENT_SHIFT) & ARCH_REAL_LIMIT;
+}
+
+arch_linear_t variant_segment_linear(arch_segment_t segment, arch_offset_t offset) {
+    arch_linear_t linear = ((arch_linear_t)segment << ARCH_SEGMENT_SHIFT) + (arch_linear_t)variant_offset16(offset);
+    return linear & ARCH_REAL_LIMIT;
+}
+
+arch_linear_t variant_cs_ip(arch_segment_t cs, arch_offset_t ip) {
+    return variant_segment_linear(cs, ip);
+}
+
+arch_linear_t variant_ds_si(arch_segment_t ds, arch_offset_t si) {
+    return variant_segment_linear(ds, si);
+}

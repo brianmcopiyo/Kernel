@@ -1,6 +1,8 @@
 ENTRY(kmain)
 
 variant_profile_width = 16;
+variant_profile_segment = 4;
+variant_profile_real_limit = 1048575;
 
 PHDRS
 {
