@@ -47,7 +47,7 @@ The kernel scans PCI, initializes the AHCI controller at class `1/6`, registers 
 
 AHCI DMA reads and writes 512-byte sectors. Registered disks appear as `sd*` devices. `disks` lists active AHCI ports and registered block devices. `readtest` reads sector 0 of the first block device and prints its first 16 bytes in hexadecimal.
 
-The filesystem uses magic `RFS1` (`0x52465331`). The superblock occupies LBA 1 and holds up to 32 entries. Each entry is a file or a directory and records its parent directory. The root directory is the starting working directory. File data starts at LBA 8. Names are at most 31 characters, and paths may be absolute or relative, including `.` and `..`. `mkdir` creates an empty folder under the resolved parent. `rmdir` removes an empty directory that is not the current working directory. `rmdir -r` deletes a directory together with its files and nested directories. `cp` copies a file. `df` reports filesystem capacity. `compress` writes a compressed copy, and `decompress` restores the original bytes. File copy duplicates stored bytes and preserves the compression flag. Capacity reporting counts used entries, allocated file sectors, and stored file bytes. Compression stores a lossless run-length encoding of a file and marks it compressed. Decompression restores the original bytes into an uncompressed file. `cd` changes the current directory, and `pwd` prints its path. `ls` lists the current directory and marks folders with a trailing slash. `mv` renames an entry or moves it into another directory. Append rebuilds a file with its previous contents plus the new bytes and reallocates sectors when needed. An appended file cannot exceed 4096 bytes. Truncation keeps the leading bytes of a file, or extends it with zero bytes, then rewrites the file and persists the superblock. A truncated file cannot exceed 4096 bytes. Directory changes and folder updates persist through the superblock. Rename updates an entry name, and a move also updates the parent directory. If the destination path names an existing directory, the entry is placed inside that directory under its current name. A destination name that already exists in the target directory is rejected. A directory cannot be moved into itself or into one of its descendants. These updates persist through the superblock. Moving a directory keeps its descendants attached and refreshes their parent links. A line may chain commands with `;`, which always runs the next command, or with `&&`, which runs the next command only when the previous command returned success. `repeat --count=<1..32> <command>` runs a command multiple times. `find --name=<str> --type=file|dir|all` lists matching entries in the current directory. `ls --type=file|dir|all --sort=name|size --prefix=<str>` filters and sorts the current directory listing.
+The filesystem uses magic `RFS1` (`0x52465331`). The superblock occupies LBA 1 and holds up to 32 entries. Each entry is a file or a directory and records its parent directory. The root directory is the starting working directory. File data starts at LBA 8. Names are at most 31 characters, and paths may be absolute or relative, including `.` and `..`. `mkdir` creates an empty folder under the resolved parent. `rmdir` removes an empty directory that is not the current working directory. `rmdir -r` deletes a directory together with its files and nested directories. `cp` copies a file. `df` reports filesystem capacity. `compress` writes a compressed copy, and `decompress` restores the original bytes. File copy duplicates stored bytes and preserves the compression flag. Capacity reporting counts used entries, allocated file sectors, and stored file bytes. Compression stores a lossless run-length encoding of a file and marks it compressed. Decompression restores the original bytes into an uncompressed file. `cd` changes the current directory, and `pwd` prints its path. `ls` lists the current directory and marks folders with a trailing slash. `mv` renames an entry or moves it into another directory. Append rebuilds a file with its previous contents plus the new bytes and reallocates sectors when needed. An appended file cannot exceed 4096 bytes. Truncation keeps the leading bytes of a file, or extends it with zero bytes, then rewrites the file and persists the superblock. A truncated file cannot exceed 4096 bytes. Directory changes and folder updates persist through the superblock. Rename updates an entry name, and a move also updates the parent directory. If the destination path names an existing directory, the entry is placed inside that directory under its current name. A destination name that already exists in the target directory is rejected. A directory cannot be moved into itself or into one of its descendants. These updates persist through the superblock. Moving a directory keeps its descendants attached and refreshes their parent links. A line may chain commands with `;`, which always runs the next command, or with `&&`, which runs the next command only when the previous command returned success. `repeat --count=<1..32> <command>` runs a command multiple times. `find --name=<str> --type=file|dir|all` lists matching entries in the current directory. `ls --type=file|dir|all --sort=name|size --prefix=<str>` filters and sorts the current directory listing. The shell keeps the latest 16 commands. `history` lists them, `history <n>` and `!<n>` recall and execute a stored command, and `!!` recalls the most recent stored command. `set <name>=<value>` stores an environment variable, `set <name> <value>` stores the remaining text as the value, and `env` lists the stored variables. `$VAR` and `${VAR}` expand to the variable value during line and command execution. An unset variable expands to an empty string.
 
 Example session:
 
@@ -75,6 +75,14 @@ cat docs/copy.out
 df
 write hello.txt Hello && cat hello.txt
 repeat --count=2 pwd
+set GREETING=hello
+set FILE=hello.txt
+write $FILE $GREETING
+cat $FILE
+env
+history
+!!
+!1
 rm docs/readme.txt
 rm docs/copy.txt
 rm docs/copy.rz
@@ -101,6 +109,14 @@ rm hello.txt
 | `ls [--type=file\|dir\|all] [--sort=name\|size] [--prefix=<str>]` | List the current directory, optionally filtered and sorted |
 | `find [--name=<str>] [--type=file\|dir\|all]` | Find current-directory entries by name substring and type |
 | `repeat --count=<1..32> <command>` | Run a command repeatedly |
+| `history` | List the latest stored commands, up to 16 entries |
+| `history <n>` | Recall and execute history entry `n` |
+| `!<n>` | Recall and execute history entry `n` |
+| `!!` | Recall and execute the most recent stored command |
+| `set <name>=<value>` | Store or replace an environment variable |
+| `set <name> <value>` | Store the remaining text as an environment variable value |
+| `env` | List environment variables |
+| `$VAR` | Expand an environment variable during command execution |
 | `stat <filename>` | Print name, size, starting sector, type, and compression state |
 | `cat <filename>` | Print file contents |
 | `write <filename> <text>` | Create or replace a file |
