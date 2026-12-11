@@ -565,7 +565,7 @@ def main():
         ("bound64", "dma-ok=1"),
         ("bound64", "dma-bad=0"),
         ("bound64", "page-ok=1"),
-        ("bound64", "align=ffffffffffffffff80000000"),
+            ("bound64", "align=ffffffff80000000"),
         ("bound64", "ext-ok=1"),
         ("bound64", "ext-bad=0"),
         ("", "> "),
