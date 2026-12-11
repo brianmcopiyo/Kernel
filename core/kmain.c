@@ -10,6 +10,8 @@
 #include "../drivers/gpu/font.h"
 #include "../drivers/console/console.h"
 #include "../drivers/input/ps2_keyboard.h"
+#include "../drivers/pci/pci.h"
+#include "../drivers/storage/ahci.h"
 #include "../mm/pmm.h"
 #include "../mm/vmm.h"
 #include "../mm/heap.h"
@@ -51,6 +53,13 @@ void kmain(void) {
     console_init(0xE6EDF3U, 0x141820U);
     uart16550_puts(COM1_BASE_PORT, "Console font initialized.\n");
 
+    pci_init();
+    uart16550_puts(COM1_BASE_PORT, "PCI bus scanned.\n");
+
+    if (ahci_init() == 0) {
+        uart16550_puts(COM1_BASE_PORT, "AHCI initialized.\n");
+    }
+
     struct pmm_stats stats = pmm_get_stats();
     console_puts("Free pages: ");
     console_put_dec(stats.free_pages);
@@ -61,8 +70,8 @@ void kmain(void) {
     ps2_keyboard_set_callback(shell_handle_char);
     ps2_keyboard_init();
     cpu_enable_interrupts();
-    console_puts("Interrupts enabled.\n");
-    console_puts("PIT initialized.\n");
+    console_puts("PIT and interrupts enabled.\n");
+
     shell_init();
 
     for (;;) {

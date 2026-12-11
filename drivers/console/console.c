@@ -99,6 +99,14 @@ void console_puts(const char *str) {
     }
 }
 
+void console_put_hex16(uint16_t value) {
+    static const char hex_chars[] = "0123456789ABCDEF";
+    console_puts("0x");
+    for (int shift = 12; shift >= 0; shift -= 4) {
+        console_putc(hex_chars[(value >> shift) & 0xFU]);
+    }
+}
+
 void console_put_hex64(uint64_t value) {
     static const char hex_chars[] = "0123456789ABCDEF";
     console_puts("0x");

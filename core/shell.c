@@ -1,6 +1,9 @@
 #include "shell.h"
 #include "../arch/x86_64/pit.h"
+#include "../block/block.h"
 #include "../drivers/console/console.h"
+#include "../drivers/pci/pci.h"
+#include "../drivers/storage/ahci.h"
 #include "../mm/pmm.h"
 
 #define SHELL_LINE_MAX 128U
@@ -23,13 +26,62 @@ static void print_prompt(void) {
     console_puts("> ");
 }
 
+static void print_pci_devices(void) {
+    size_t count = pci_get_device_count();
+    console_puts("PCI devices: ");
+    console_put_dec(count);
+    console_puts("\n");
+    for (size_t i = 0; i < count; i++) {
+        const struct pci_device *dev = pci_get_device(i);
+        if (dev == 0) {
+            continue;
+        }
+        console_put_dec(dev->bus);
+        console_puts(":");
+        console_put_dec(dev->slot);
+        console_puts(".");
+        console_put_dec(dev->func);
+        console_puts(" ");
+        console_put_hex16(dev->vendor_id);
+        console_puts(":");
+        console_put_hex16(dev->device_id);
+        console_puts(" class=");
+        console_put_dec(dev->class_code);
+        console_puts("/");
+        console_put_dec(dev->subclass_code);
+        console_puts("\n");
+    }
+}
+
+static void print_disks(void) {
+    size_t ahci_ports = ahci_get_port_count();
+    size_t block_count = block_get_count();
+    console_puts("AHCI active ports: ");
+    console_put_dec(ahci_ports);
+    console_puts(" Block devices: ");
+    console_put_dec(block_count);
+    console_puts("\n");
+
+    for (size_t i = 0; i < block_count; i++) {
+        const struct block_device *dev = block_get_device(i);
+        if (dev == 0) {
+            continue;
+        }
+        console_puts("  ");
+        console_puts(dev->name);
+        console_puts(" sector_size=");
+        console_put_dec(dev->sector_size);
+        console_puts("\n");
+    }
+}
+
 static void execute_command(const char *cmd) {
     if (*cmd == '\0') {
         return;
     }
 
     if (str_equals(cmd, "help")) {
-        console_puts("Commands: help, uptime, ticks, meminfo, clear\n");
+        console_puts("Commands: help, uptime, ticks, meminfo, pci, disks, clear\n");
     } else if (str_equals(cmd, "uptime")) {
         uint64_t ticks = pit_get_ticks();
         uint32_t freq = pit_get_frequency();
@@ -46,6 +98,10 @@ static void execute_command(const char *cmd) {
         console_puts(" Free pages: ");
         console_put_dec(stats.free_pages);
         console_puts("\n");
+    } else if (str_equals(cmd, "pci")) {
+        print_pci_devices();
+    } else if (str_equals(cmd, "disks")) {
+        print_disks();
     } else if (str_equals(cmd, "clear")) {
         console_init(0xE6EDF3U, 0x141820U);
     } else {

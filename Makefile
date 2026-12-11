@@ -13,6 +13,7 @@ SRCS := \
 	arch/x86_64/idt.c \
 	arch/x86_64/pic.c \
 	arch/x86_64/pit.c \
+	block/block.c \
 	boot/requests.c \
 	core/kmain.c \
 	core/shell.c \
@@ -21,6 +22,8 @@ SRCS := \
 	drivers/gpu/font.c \
 	drivers/console/console.c \
 	drivers/input/ps2_keyboard.c \
+	drivers/pci/pci.c \
+	drivers/storage/ahci.c \
 	mm/pmm.c \
 	mm/vmm.c \
 	mm/heap.c
