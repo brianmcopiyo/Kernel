@@ -21,6 +21,7 @@ SRCS := \
 	core/auth.c \
 	core/smp.c \
 	core/memory.c \
+	core/gpu.c \
 	drivers/net/e1000.c \
 	net/net.c \
 	drivers/serial/uart16550.c \

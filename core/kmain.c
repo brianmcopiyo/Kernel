@@ -21,6 +21,7 @@
 #include "shell.h"
 #include "smp.h"
 #include "memory.h"
+#include "gpu.h"
 
 #define KERNEL_HEAP_PAGES 64
 #define PIT_TICK_HZ 100U
@@ -66,6 +67,9 @@ void kmain(void) {
 
     pci_init();
     uart16550_puts(COM1_BASE_PORT, "PCI bus scanned.\n");
+
+    gpu_init();
+    uart16550_puts(COM1_BASE_PORT, "GPU adapters initialized.\n");
 
     if (net_init() == 0) {
         uart16550_puts(COM1_BASE_PORT, "Network initialized.\n");

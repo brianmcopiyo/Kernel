@@ -182,6 +182,23 @@ void console_init(uint32_t fg_rgb, uint32_t bg_rgb) {
     cursor_row = 0;
 }
 
+void console_refresh_display(void) {
+    struct framebuffer_info fb = framebuffer_get_info();
+    if (fb.ready && fb.width > (CONSOLE_MARGIN_X * 2) && fb.height > (CONSOLE_MARGIN_Y * 2)) {
+        fb_active = 1;
+        max_cols = (fb.width - (CONSOLE_MARGIN_X * 2)) / FONT_GLYPH_WIDTH;
+        max_rows = (fb.height - (CONSOLE_MARGIN_Y * 2)) / FONT_GLYPH_HEIGHT;
+        if (cursor_col >= max_cols) {
+            cursor_col = 0;
+        }
+        if (cursor_row >= max_rows) {
+            cursor_row = max_rows > 0 ? max_rows - 1 : 0;
+        }
+    } else {
+        fb_active = 0;
+    }
+}
+
 void console_putc(char c) {
     uart16550_putc(COM1_BASE_PORT, c);
 

@@ -22,6 +22,22 @@ int framebuffer_init(const struct limine_framebuffer_response *response) {
     return active_fb.ready ? 0 : -1;
 }
 
+int framebuffer_bind(uint32_t *address, uint64_t width, uint64_t height, uint64_t pitch, uint16_t bpp, uint8_t red_shift, uint8_t green_shift, uint8_t blue_shift) {
+    if (address == NULL || width == 0 || height == 0 || pitch == 0 || bpp != 32) {
+        return -1;
+    }
+    active_fb.address = address;
+    active_fb.width = width;
+    active_fb.height = height;
+    active_fb.pitch = pitch;
+    active_fb.bpp = bpp;
+    active_fb.red_shift = red_shift;
+    active_fb.green_shift = green_shift;
+    active_fb.blue_shift = blue_shift;
+    active_fb.ready = 1;
+    return 0;
+}
+
 struct framebuffer_info framebuffer_get_info(void) {
     return active_fb;
 }

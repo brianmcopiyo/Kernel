@@ -30,7 +30,7 @@ The kernel is a small educational operating-system core. It runs as a 64-bit ELF
 | Area | Capability |
 | --- | --- |
 | Boot | Limine BIOS and UEFI boot of `build/kernel.elf` |
-| Consoles | UART serial output plus a graphical framebuffer console |
+| Consoles | UART serial output plus a graphical framebuffer console routed to the selected GPU |
 | Input | PS/2 keyboard with Shift, arrows, Backspace, and Tab |
 | Memory | Physical page allocator, virtual memory mapping, kernel heap, and DMA, normal, high, and device pools |
 | Hardware | PCI enumeration, AHCI SATA disks, Intel e1000-family NICs |
@@ -548,6 +548,9 @@ Commands are grouped by purpose. The `help` command prints the full command list
 | `cpu select <id>` | Make the selected processor the active CPU for later diagnostics |
 | `smp stats` | Print per-CPU state, task counters, and the current selection |
 | `pci` | List enumerated PCI devices |
+| `gpu list` | List display adapters with index, identity, framebuffer, resolution, pitch, and active state |
+| `gpu info` | Print adapter count, the selected GPU, and the console display route |
+| `gpu select <idx>` | Switch the active GPU and route console output to that adapter when it owns a framebuffer |
 | `disks` | List AHCI ports and block devices |
 | `readtest` | Read sector 0 and print the first 16 bytes |
 | `clear` | Clear the console |
@@ -852,6 +855,8 @@ Frames larger than the 1518-byte maximum are rejected by the sender. ARP request
 ### 11.10 Console rendering
 
 The console uses a bitmap font on the Limine framebuffer, with a 16-pixel margin. ANSI CSI sequences can set 256-color and truecolor foreground values. Serial output receives the same character stream.
+
+GPU discovery records each Limine framebuffer and each PCI display device of class `0x03`. Adapters keep an index, PCI bus, slot, and function or a virtual identifier, framebuffer address, width, height, pitch, bits per pixel, and primary output state. `gpu select <idx>` changes the active adapter and routes console drawing to that adapter framebuffer when one is available.
 
 ### 11.11 Shell internals
 

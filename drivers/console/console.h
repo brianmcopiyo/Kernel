@@ -4,6 +4,7 @@
 #include <stdint.h>
 
 void console_init(uint32_t fg_rgb, uint32_t bg_rgb);
+void console_refresh_display(void);
 void console_putc(char c);
 void console_puts(const char *str);
 void console_put_hex16(uint16_t value);
