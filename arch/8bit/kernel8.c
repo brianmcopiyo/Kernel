@@ -3,6 +3,7 @@
 #include "sched.h"
 #include "priv.h"
 #include "blk.h"
+#include "net.h"
 #include "../variant.h"
 #include "../../core/shell.h"
 #include "../../drivers/serial/uart16550.h"
@@ -81,6 +82,7 @@ static void init8_state(void) {
     sched8_init();
     priv8_init();
     blk8_init();
+    net8_init();
 }
 
 static int auth8_execute(const char *line) {
@@ -149,7 +151,7 @@ static int parse8_u16(const char *s, uint16_t *out) {
 
 static int builtin8_dispatch(const char *line) {
     if (eq8(line, "help")) {
-        console_puts("arch width regs8 load8 add8 sat8 bank8 bound8 irq8 sched8 tick8 sleep8 priv8 syscall8 blk8 store8 store\n");
+        console_puts("arch width regs8 load8 add8 sat8 bank8 bound8 irq8 sched8 tick8 sleep8 priv8 syscall8 blk8 store8 net8 io8 store\n");
         return 0;
     }
     (void)line;
@@ -457,6 +459,42 @@ int shell_execute_line(const char *line) {
         emit8_u8(blk8_status());
         console_puts(" bank=");
         emit8_u8(irq8_bank_status());
+        console_putc('\n');
+        return 0;
+    }
+    if (eq8(line, "net8")) {
+        uint8_t value = 0;
+        (void)net8_push_rx(0x41u);
+        (void)net8_push_tx(0x42u);
+        (void)net8_pop_rx(&value);
+        console_puts("net8 rx=");
+        emit8_u8(net8_rx_count());
+        console_puts(" tx=");
+        emit8_u8(net8_tx_count());
+        console_puts(" frame=");
+        emit8_u8(net8_frame_len());
+        console_puts(" lsr=");
+        emit8_u8(net8_line_status());
+        console_puts(" value=");
+        emit8_u8(value);
+        console_puts(" status=");
+        emit8_u8(net8_status());
+        console_putc('\n');
+        return 0;
+    }
+    if (eq8(line, "io8")) {
+        (void)net8_tick();
+        (void)net8_command_step();
+        console_puts("io8 uptime=");
+        emit8_u8(net8_uptime());
+        console_puts(" cmds=");
+        emit8_u8(net8_command_count());
+        console_puts(" bank-ok=");
+        console_puts(priv8_bank_allowed(g_reg8_bank) ? "1" : "0");
+        console_puts(" port-ok=");
+        console_puts(priv8_port_allowed(0x3Fu) ? "1" : "0");
+        console_puts(" status=");
+        emit8_u8(net8_status());
         console_putc('\n');
         return 0;
     }
