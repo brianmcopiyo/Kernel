@@ -65,8 +65,8 @@ OBJS := $(patsubst %.c,build/%.o,$(SRCS))
 TARGET := build/kernel.elf
 ISO := build/kernel.iso
 
-ARCH_8BIT_SRCS := $(NARROW_SAFE_SRCS) arch/8bit/boot.c arch/8bit/bus.c arch/8bit/kernel8.c
-ARCH_16BIT_SRCS := $(NARROW_SAFE_SRCS) arch/16bit/boot.c arch/16bit/segment.c arch/16bit/kernel16.c
+ARCH_8BIT_SRCS := $(NARROW_SAFE_SRCS) arch/8bit/boot.c arch/8bit/bus.c arch/8bit/irq.c arch/8bit/kernel8.c
+ARCH_16BIT_SRCS := $(NARROW_SAFE_SRCS) arch/16bit/boot.c arch/16bit/segment.c arch/16bit/interrupt.c arch/16bit/kernel16.c
 ARCH_32BIT_SRCS := $(NARROW_SAFE_SRCS) arch/32bit/boot.c arch/32bit/page.c arch/32bit/interrupt.c arch/32bit/kernel32.c
 ARCH_64BIT_SRCS := $(WIDTH_NEUTRAL_SRCS) $(ARCH_X86_64_SRCS) $(BIT64_SUBSYSTEM_SRCS)
 
