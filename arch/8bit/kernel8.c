@@ -1,4 +1,5 @@
 #include "width.h"
+#include "irq.h"
 #include "../variant.h"
 #include "../../core/shell.h"
 #include "../../drivers/serial/uart16550.h"
@@ -73,6 +74,7 @@ static void init8_state(void) {
     for (size_t i = 0; i < sizeof(g_ram8); i++) {
         g_ram8[i] = 0u;
     }
+    irq8_init();
 }
 
 static int auth8_execute(const char *line) {
@@ -141,7 +143,7 @@ static int parse8_u16(const char *s, uint16_t *out) {
 
 static int builtin8_dispatch(const char *line) {
     if (eq8(line, "help")) {
-        console_puts("arch width regs8 load8 add8 sat8 bank8 bound8 store\n");
+        console_puts("arch width regs8 load8 add8 sat8 bank8 bound8 irq8 store\n");
         return 0;
     }
     (void)line;
@@ -224,6 +226,8 @@ int shell_execute_line(const char *line) {
         emit8_u8(g_reg8_sp);
         console_puts(" flags=");
         emit8_u8(g_reg8_flags);
+        console_puts(" irq-bank=");
+        emit8_u8(irq8_bank_status());
         console_putc('\n');
         return 0;
     }
@@ -280,6 +284,32 @@ int shell_execute_line(const char *line) {
         emit8_u8(variant_add8_wrap(0xF0u, 0x20u));
         console_puts(" sat=");
         emit8_u8(variant_add8_sat(0xF0u, 0x20u));
+        console_putc('\n');
+        return 0;
+    }
+    if (eq8(line, "irq8")) {
+        irq8_set_bank_status(g_reg8_bank);
+        irq8_raise(IRQ8_TIMER);
+        irq8_raise(IRQ8_BANK);
+        console_puts("irq8 pending=");
+        emit8_u8(irq8_pending_mask());
+        console_puts(" enable=");
+        emit8_u8(irq8_enable_mask());
+        console_puts(" bank=");
+        emit8_u8(irq8_bank_status());
+        console_puts(" timer=");
+        console_puts(irq8_pending(IRQ8_TIMER) ? "1" : "0");
+        console_puts(" line-bank=");
+        console_puts(irq8_pending(IRQ8_BANK) ? "1" : "0");
+        console_puts(" masked=");
+        console_puts(irq8_masked(IRQ8_SERIAL) ? "1" : "0");
+        irq8_mask(IRQ8_SERIAL);
+        console_puts(" serial-mask=");
+        console_puts(irq8_masked(IRQ8_SERIAL) ? "1" : "0");
+        irq8_unmask(IRQ8_SERIAL);
+        irq8_clear(IRQ8_TIMER);
+        console_puts(" cleared=");
+        console_puts(irq8_pending(IRQ8_TIMER) ? "0" : "1");
         console_putc('\n');
         return 0;
     }
