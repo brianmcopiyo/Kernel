@@ -3,6 +3,7 @@
 #include "sched.h"
 #include "priv.h"
 #include "blk.h"
+#include "net.h"
 #include "../variant.h"
 #include "../../core/shell.h"
 #include "../../drivers/serial/uart16550.h"
@@ -86,6 +87,7 @@ static void init32_state(void) {
     sched32_init();
     priv32_init();
     blk32_init();
+    net32_init();
 }
 
 static int auth32_execute(const char *line) {
@@ -154,7 +156,7 @@ static int parse32_u32(const char *s, uint32_t *out) {
 
 static int builtin32_dispatch(const char *line) {
     if (eq32(line, "help")) {
-        console_puts("arch width page32 map32 bound32 exc32 pf32 sched32 tick32 sleep32 ring32 syscall32 blk32 fs32 store\n");
+        console_puts("arch width page32 map32 bound32 exc32 pf32 sched32 tick32 sleep32 ring32 syscall32 blk32 fs32 net32 bus32 store\n");
         return 0;
     }
     (void)line;
@@ -501,6 +503,48 @@ int shell_execute_line(const char *line) {
         (void)fs32_remove("demo");
         console_puts(" removed=");
         console_put_dec(fs32_entry_count());
+        console_putc('\n');
+        return 0;
+    }
+    if (eq32(line, "net32")) {
+        int sock;
+        priv32_enter_kernel();
+        (void)net32_queue_rx(32u);
+        (void)net32_queue_tx(32u);
+        (void)net32_process();
+        sock = net32_socket_open(NET32_SOCK_UDP, 1234u, 0x0A000202u, 9u);
+        console_puts("net32 rx=");
+        console_put_dec(net32_rx_packets());
+        console_puts(" tx=");
+        console_put_dec(net32_tx_packets());
+        console_puts(" link=");
+        console_put_dec(net32_link_up());
+        console_puts(" socks=");
+        console_put_dec(net32_socket_count());
+        console_puts(" ring=");
+        console_put_dec(net32_ring_depth());
+        console_puts(" status=");
+        console_put_dec(net32_status());
+        if (sock >= 0) {
+            (void)net32_socket_close((uint32_t)sock);
+        }
+        console_putc('\n');
+        return 0;
+    }
+    if (eq32(line, "bus32")) {
+        priv32_enter_kernel();
+        (void)net32_bus_scan();
+        (void)net32_tick();
+        console_puts("bus32 pci=");
+        console_put_dec(net32_pci_devices());
+        console_puts(" ticks=");
+        console_put_dec(net32_uptime_ticks());
+        console_puts(" ipv4=");
+        console_put_dec(net32_ipv4_addr());
+        console_puts(" mac=");
+        console_put_dec(net32_mac_lo());
+        console_puts(" status=");
+        console_put_dec(net32_status());
         console_putc('\n');
         return 0;
     }
