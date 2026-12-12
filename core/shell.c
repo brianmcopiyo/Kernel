@@ -8,6 +8,9 @@
 #include "../drivers/storage/ahci.h"
 #include "../fs/vfs.h"
 #include "../net/net.h"
+#include "../net/diag.h"
+#include "../drivers/bus/bus.h"
+#include "../drivers/bus/rtc.h"
 #include "store.h"
 #include "auth.h"
 #include "smp.h"
@@ -120,6 +123,7 @@ static int plain_output = 0;
 static char pipe_input_buffer[SHELL_CAT_BUF_MAX];
 static size_t pipe_input_length = 0;
 static int pipe_input_active = 0;
+static int shell_last_status = 0;
 
 static enum shell_color_role active_color_role = COLOR_DEFAULT;
 
@@ -162,6 +166,9 @@ static const char *const shell_command_names[] = {
     "sort",
     "uniq",
     "net",
+    "bus",
+    "time",
+    "status",
     "store",
     "app",
     "clear",
@@ -3029,6 +3036,7 @@ static void resolve_alias_stage(const char *stage, char *out_cmd, size_t cap) {
 }
 
 static int run_net(void) {
+    struct net_diag_stats stats;
     if (!net_ready()) {
         shell_emit_flag_puts("Network unavailable.\n");
         return -1;
@@ -3071,6 +3079,81 @@ static int run_net(void) {
         shell_emit_puts("sent");
         shell_emit_puts("\n");
     }
+    net_get_diag_stats(&stats);
+    shell_emit_raw_puts("net link=");
+    bound64_put_dec((uint64_t)stats.link_up);
+    shell_emit_raw_puts(" ring=");
+    bound64_put_dec((uint64_t)stats.ring_size);
+    shell_emit_raw_puts(" rx=");
+    bound64_put_dec(stats.rx_packets);
+    shell_emit_raw_puts(" tx=");
+    bound64_put_dec(stats.tx_packets);
+    shell_emit_raw_puts(" socks=");
+    bound64_put_dec(net_get_socket_count());
+    shell_emit_raw_puts(" arp=");
+    bound64_put_dec(stats.arp_entries);
+    shell_emit_raw_putc('\n');
+    return 0;
+}
+
+static int run_bus_command(void) {
+    struct bus_diag_info info;
+    bus_diag_refresh();
+    bus_diag_get(&info);
+    shell_emit_raw_puts("bus pci=");
+    bound64_put_dec(info.pci_devices);
+    shell_emit_raw_puts(" buses=");
+    bound64_put_dec(info.pci_buses);
+    shell_emit_raw_puts(" acpi=");
+    bound64_put_dec((uint64_t)info.acpi_present);
+    shell_emit_raw_puts(" tables=");
+    bound64_put_dec((uint64_t)info.acpi_tables);
+    shell_emit_raw_puts(" scan=");
+    bound64_put_dec((uint64_t)info.scan_status);
+    shell_emit_raw_putc('\n');
+    return 0;
+}
+
+static int run_time_command(void) {
+    struct rtc_wall_time wall;
+    uint64_t ticks = pit_get_ticks();
+    uint32_t freq = pit_get_frequency();
+    rtc_advance_from_pit(ticks, freq);
+    rtc_get_wall(&wall);
+    shell_emit_raw_puts("time uptime=");
+    bound64_put_dec(rtc_uptime_seconds());
+    shell_emit_raw_puts(" ticks=");
+    bound64_put_dec(ticks);
+    shell_emit_raw_puts(" hz=");
+    bound64_put_dec((uint64_t)freq);
+    shell_emit_raw_puts(" wall=");
+    bound64_put_dec((uint64_t)wall.year);
+    shell_emit_raw_putc('-');
+    bound64_put_dec((uint64_t)wall.month);
+    shell_emit_raw_putc('-');
+    bound64_put_dec((uint64_t)wall.day);
+    shell_emit_raw_putc(' ');
+    bound64_put_dec((uint64_t)wall.hour);
+    shell_emit_raw_putc(':');
+    bound64_put_dec((uint64_t)wall.minute);
+    shell_emit_raw_putc(':');
+    bound64_put_dec((uint64_t)wall.second);
+    shell_emit_raw_putc('\n');
+    return 0;
+}
+
+static int run_status_command(void) {
+    shell_emit_raw_puts("status last=");
+    bound64_put_dec(shell_last_status < 0 ? 1ULL : (uint64_t)shell_last_status);
+    shell_emit_raw_puts(" history=");
+    bound64_put_dec((uint64_t)history_count);
+    shell_emit_raw_puts(" uptime=");
+    bound64_put_dec(rtc_uptime_seconds());
+    shell_emit_raw_puts(" net=");
+    bound64_put_dec(net_ready() ? 1ULL : 0ULL);
+    shell_emit_raw_puts(" pci=");
+    bound64_put_dec(bus_diag_pci_count());
+    shell_emit_raw_putc('\n');
     return 0;
 }
 
@@ -3222,6 +3305,18 @@ static int dispatch_single_command(const char *cmd) {
         return run_rfs_command();
     }
 
+    if (str_equals(cmd, "bus")) {
+        return run_bus_command();
+    }
+
+    if (str_equals(cmd, "time")) {
+        return run_time_command();
+    }
+
+    if (str_equals(cmd, "status")) {
+        return run_status_command();
+    }
+
     if (store_is_session_active()) {
         char word[24];
         size_t n = 0;
@@ -3252,7 +3347,7 @@ static int dispatch_single_command(const char *cmd) {
     if (str_equals(cmd, "help")) {
         shell_emit_flag_puts("Commands: ");
         shell_set_color_role(COLOR_COMMAND);
-        shell_emit_puts("help, uptime, ticks, meminfo, pci, disks, readtest, ls, find, repeat, history, set, env, alias, unalias, source, stat, cat, write, append, truncate, rm, cp, mv, compress, decompress, mkdir, rmdir, cd, pwd, df, grep, head, tail, wc, sort, uniq, net, store, app, clear, whoami, id, user, su, chmod, chown, cpu, smp, mem, gpu, arch, width, bound64, exc, pf, sched, tasks, sleep, ring, usermode, syscall, blk, rfs");
+        shell_emit_puts("help, uptime, ticks, meminfo, pci, disks, readtest, ls, find, repeat, history, set, env, alias, unalias, source, stat, cat, write, append, truncate, rm, cp, mv, compress, decompress, mkdir, rmdir, cd, pwd, df, grep, head, tail, wc, sort, uniq, net, bus, time, status, store, app, clear, whoami, id, user, su, chmod, chown, cpu, smp, mem, gpu, arch, width, bound64, exc, pf, sched, tasks, sleep, ring, usermode, syscall, blk, rfs");
         shell_set_color_role(COLOR_DATA);
         shell_emit_puts("\n");
         return 0;
@@ -3558,6 +3653,7 @@ int shell_execute_line(const char *line) {
         }
     }
 
+    shell_last_status = last_status;
     if (shell_locked) {
         spinlock_release(&shell_lock);
     }

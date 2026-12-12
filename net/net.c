@@ -1,4 +1,5 @@
 #include "net.h"
+#include "diag.h"
 #include "../drivers/net/e1000.h"
 #include "../arch/x86_64/cpu.h"
 #include "../arch/x86_64/pit.h"
@@ -136,12 +137,14 @@ static void arp_store(const uint8_t ip[4], const uint8_t mac[6]) {
             copy_bytes(arp_table[i].ip, ip, 4);
             copy_bytes(arp_table[i].mac, mac, 6);
             arp_table[i].used = 1;
+            net_diag_note_arp();
             return;
         }
     }
     copy_bytes(arp_table[0].ip, ip, 4);
     copy_bytes(arp_table[0].mac, mac, 6);
     arp_table[0].used = 1;
+    net_diag_note_arp();
 }
 
 static int arp_lookup(const uint8_t ip[4], uint8_t mac[6]) {
@@ -163,7 +166,11 @@ static int send_frame(const uint8_t dst_mac[6], uint16_t eth_type, const uint8_t
     copy_bytes(frame + 6, local_mac, 6);
     write_be16(frame + 12, eth_type);
     copy_bytes(frame + 14, payload, len);
-    return e1000_send(frame, len + 14U);
+    if (e1000_send(frame, len + 14U) != 0) {
+        return -1;
+    }
+    net_diag_note_tx(len + 14U);
+    return 0;
 }
 
 static int send_arp(uint16_t oper, const uint8_t target_mac[6], const uint8_t target_ip[4], const uint8_t dst_mac[6]) {
@@ -357,6 +364,7 @@ static void net_poll(void) {
         if (len < 14U) {
             continue;
         }
+        net_diag_note_rx(len);
         uint16_t type = read_be16(frame + 12);
         if (type == ETH_TYPE_ARP) {
             handle_arp(frame + 14, len - 14U);
@@ -399,6 +407,7 @@ static int resolve_route(const uint8_t dst[4]) {
 
 int net_init(void) {
     network_ready = 0;
+    net_diag_init();
     if (e1000_init() != 0) {
         return -1;
     }
@@ -407,6 +416,7 @@ int net_init(void) {
         arp_table[i].used = 0;
     }
     network_ready = 1;
+    net_diag_set_link(1U);
     return 0;
 }
 
@@ -468,6 +478,7 @@ int net_udp_send(const uint8_t ip[4], uint16_t src_port, uint16_t dst_port, cons
     write_be16(pkt + 6, 0);
     copy_bytes(pkt + 8, data, len);
     write_be16(pkt + 6, transport_checksum(local_ip, ip, IP_PROTO_UDP, pkt, 8U + len));
+    (void)net_diag_socket_open(NET_DIAG_SOCK_UDP, src_port, ip, dst_port);
     return send_ipv4(ip, IP_PROTO_UDP, pkt, 8U + len);
 }
 
@@ -696,4 +707,19 @@ int net_http_get(const uint8_t ip[4], uint16_t port, const char *path, char *out
         *out_len = body_len;
     }
     return (status == 200) ? 0 : -1;
+}
+
+void net_get_diag_stats(struct net_diag_stats *out) {
+    net_diag_get_stats(out);
+    if (out) {
+        out->link_up = net_ready() ? 1U : 0U;
+    }
+}
+
+uint64_t net_get_socket_count(void) {
+    return net_diag_socket_count();
+}
+
+int net_diag_ready(void) {
+    return net_ready();
 }

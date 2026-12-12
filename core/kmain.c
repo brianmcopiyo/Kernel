@@ -16,6 +16,8 @@
 #include "../drivers/storage/ahci.h"
 #include "../fs/vfs.h"
 #include "../net/net.h"
+#include "../drivers/bus/bus.h"
+#include "../drivers/bus/rtc.h"
 #include "../mm/pmm.h"
 #include "../mm/vmm.h"
 #include "../mm/heap.h"
@@ -176,6 +178,11 @@ void kmain(void) {
     pci_init();
     uart16550_puts(COM1_BASE_PORT, "PCI bus scanned.\n");
 
+    bus_diag_init();
+    bus_diag_refresh();
+    rtc_init();
+    uart16550_puts(COM1_BASE_PORT, "Bus and RTC diagnostics initialized.\n");
+
     gpu_init();
     uart16550_puts(COM1_BASE_PORT, "GPU adapters initialized.\n");
 
@@ -198,6 +205,7 @@ void kmain(void) {
 
     pic_init();
     pit_init(PIT_TICK_HZ);
+    rtc_set_base(pit_get_ticks(), pit_get_frequency());
     ps2_keyboard_set_callback(shell_handle_char);
     ps2_keyboard_init();
     cpu_enable_interrupts();
