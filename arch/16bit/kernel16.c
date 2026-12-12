@@ -1,4 +1,5 @@
 #include "width.h"
+#include "interrupt.h"
 #include "../variant.h"
 #include "../../core/shell.h"
 #include "../../drivers/serial/uart16550.h"
@@ -69,6 +70,7 @@ static void init16_state(void) {
     g_reg16_sp = 0xFFFEu;
     g_len16 = 0;
     g_store16_session = 0;
+    interrupt16_init();
 }
 
 static int auth16_execute(const char *line) {
@@ -137,7 +139,7 @@ static int parse16_u32(const char *s, uint32_t *out) {
 
 static int builtin16_dispatch(const char *line) {
     if (eq16(line, "help")) {
-        console_puts("arch width segs16 step16 bound16 store\n");
+        console_puts("arch width segs16 step16 bound16 vec16 trap16 store\n");
         return 0;
     }
     (void)line;
@@ -222,6 +224,10 @@ int shell_execute_line(const char *line) {
         console_put_dec(variant_ds_si(g_reg16_ds, g_reg16_si));
         console_puts(" sp=");
         console_put_dec(g_reg16_sp);
+        console_puts(" limit-ok=");
+        console_puts(interrupt16_segment_limit_ok(g_reg16_cs, g_reg16_ip) ? "1" : "0");
+        console_puts(" range-ok=");
+        console_puts(interrupt16_linear_ok(variant_cs_ip(g_reg16_cs, g_reg16_ip)) ? "1" : "0");
         console_putc('\n');
         return 0;
     }
@@ -242,6 +248,59 @@ int shell_execute_line(const char *line) {
         g_reg16_ax = variant_mask16((uint32_t)g_reg16_ax + (uint32_t)d);
         return 0;
     }
+    if (eq16(line, "vec16")) {
+        struct interrupt16_entry entry = interrupt16_get_vector(EXC16_DIV);
+        console_puts("vec16 count=");
+        console_put_dec(interrupt16_vector_count());
+        console_puts(" vector=");
+        console_put_dec(EXC16_DIV);
+        console_puts(" seg=");
+        console_put_dec(entry.segment);
+        console_puts(" off=");
+        console_put_dec(entry.offset);
+        console_puts(" linear=");
+        console_put_dec(interrupt16_vector_linear(EXC16_DIV));
+        console_puts(" limit-ok=");
+        console_puts(interrupt16_segment_limit_ok(entry.segment, entry.offset) ? "1" : "0");
+        console_puts(" range-ok=");
+        console_puts(interrupt16_linear_ok(interrupt16_vector_linear(EXC16_DIV)) ? "1" : "0");
+        console_putc('\n');
+        return 0;
+    }
+    if (eq16(line, "trap16")) {
+        const struct exception16_record *rec;
+        exception16_dispatch(EXC16_BP, g_reg16_cs, g_reg16_ip, 0x0000u, g_reg16_sp, 1);
+        (void)exception16_probe_linear(0x100000u);
+        rec = exception16_last_trap();
+        console_puts("trap16 name=");
+        console_puts(exception16_vector_name(rec->vector));
+        console_puts(" vector=");
+        console_put_dec(rec->vector);
+        console_puts(" trap=");
+        console_put_dec(rec->trap);
+        console_puts(" cs=");
+        console_put_dec(rec->cs);
+        console_puts(" ip=");
+        console_put_dec(rec->ip);
+        console_puts(" ss=");
+        console_put_dec(rec->ss);
+        console_puts(" sp=");
+        console_put_dec(rec->sp);
+        console_puts(" linear=");
+        console_put_dec(rec->linear);
+        console_puts(" limit-ok=");
+        console_put_dec(rec->limit_ok);
+        console_puts(" range-ok=");
+        console_put_dec(rec->range_ok);
+        console_puts(" count=");
+        console_put_dec(rec->count);
+        console_puts(" recovered=");
+        console_put_dec(exception16_last()->recovered);
+        console_puts(" fault=");
+        console_puts(exception16_vector_name(exception16_last()->vector));
+        console_putc('\n');
+        return 0;
+    }
     if (eq16(line, "bound16")) {
         arch_offset_t wrap = variant_offset16_add(0xFFF0u, 0x0020u);
         console_puts("wrap=");
@@ -258,6 +317,10 @@ int shell_execute_line(const char *line) {
         console_puts(variant_extent_ok(0x1000ull, 0x0020ull) ? "1" : "0");
         console_puts(" ext-bad=");
         console_puts(variant_extent_ok(0xFFF0ull, 0x0020ull) ? "1" : "0");
+        console_puts(" real-ok=");
+        console_puts(interrupt16_linear_ok(0xFFFFFu) ? "1" : "0");
+        console_puts(" real-bad=");
+        console_puts(interrupt16_linear_ok(0x100000u) ? "1" : "0");
         console_putc('\n');
         return 0;
     }
