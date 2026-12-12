@@ -2,6 +2,7 @@
 #include "interrupt.h"
 #include "sched.h"
 #include "priv.h"
+#include "blk.h"
 #include "../variant.h"
 #include "../../core/shell.h"
 #include "../../drivers/serial/uart16550.h"
@@ -75,6 +76,7 @@ static void init16_state(void) {
     interrupt16_init();
     sched16_init();
     priv16_init();
+    blk16_init();
 }
 
 static int auth16_execute(const char *line) {
@@ -143,7 +145,7 @@ static int parse16_u32(const char *s, uint32_t *out) {
 
 static int builtin16_dispatch(const char *line) {
     if (eq16(line, "help")) {
-        console_puts("arch width segs16 step16 bound16 vec16 trap16 sched16 tick16 sleep16 priv16 syscall16 store\n");
+        console_puts("arch width segs16 step16 bound16 vec16 trap16 sched16 tick16 sleep16 priv16 syscall16 blk16 sect16 store\n");
         return 0;
     }
     (void)line;
@@ -399,6 +401,57 @@ int shell_execute_line(const char *line) {
         console_puts((priv16_syscall(PRIV16_SYSCALL_FARCHECK, 0xFFFFu, 0xFFFFu) ==
                       PRIV16_STATUS_BADSEG) ? "1" : "0");
         priv16_enter_supervisor();
+        console_putc('\n');
+        return 0;
+    }
+    if (eq16(line, "blk16")) {
+        uint8_t value = 0;
+        uint16_t lba = blk16_lba_from_chs(0u, 0u, 1u);
+        (void)blk16_write(lba, 0u, 0xA5u);
+        (void)blk16_read(lba, 0u, &value);
+        console_puts("blk16 sectors=");
+        console_put_dec(blk16_sector_count());
+        console_puts(" bytes=");
+        console_put_dec(blk16_sector_bytes());
+        console_puts(" lba=");
+        console_put_dec(lba);
+        console_puts(" value=");
+        console_put_dec(value);
+        console_puts(" dirty=");
+        console_put_dec(blk16_dirty_mask());
+        console_puts(" off-ok=");
+        console_puts(blk16_offset_ok(511u) ? "1" : "0");
+        console_puts(" off-bad=");
+        console_puts(blk16_offset_ok(512u) ? "1" : "0");
+        console_putc('\n');
+        return 0;
+    }
+    if (eq16(line, "sect16")) {
+        uint16_t cyl = 0;
+        uint16_t head = 0;
+        uint16_t sector = 0;
+        uint8_t buf[4];
+        (void)blk16_chs_from_lba(1u, &cyl, &head, &sector);
+        buf[0] = 0x11u;
+        buf[1] = 0x22u;
+        buf[2] = 0x33u;
+        buf[3] = 0x44u;
+        (void)blk16_write(1u, 0u, buf[0]);
+        (void)blk16_flush();
+        console_puts("sect16 cyl=");
+        console_put_dec(cyl);
+        console_puts(" head=");
+        console_put_dec(head);
+        console_puts(" sector=");
+        console_put_dec(sector);
+        console_puts(" dirty=");
+        console_put_dec(blk16_dirty_mask());
+        console_puts(" flushes=");
+        console_put_dec(blk16_flush_count());
+        console_puts(" writes=");
+        console_put_dec(blk16_write_count());
+        console_puts(" status=");
+        console_put_dec(blk16_status());
         console_putc('\n');
         return 0;
     }
