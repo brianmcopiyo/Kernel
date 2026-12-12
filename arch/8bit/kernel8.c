@@ -1,5 +1,6 @@
 #include "width.h"
 #include "irq.h"
+#include "sched.h"
 #include "../variant.h"
 #include "../../core/shell.h"
 #include "../../drivers/serial/uart16550.h"
@@ -75,6 +76,7 @@ static void init8_state(void) {
         g_ram8[i] = 0u;
     }
     irq8_init();
+    sched8_init();
 }
 
 static int auth8_execute(const char *line) {
@@ -143,7 +145,7 @@ static int parse8_u16(const char *s, uint16_t *out) {
 
 static int builtin8_dispatch(const char *line) {
     if (eq8(line, "help")) {
-        console_puts("arch width regs8 load8 add8 sat8 bank8 bound8 irq8 store\n");
+        console_puts("arch width regs8 load8 add8 sat8 bank8 bound8 irq8 sched8 tick8 sleep8 store\n");
         return 0;
     }
     (void)line;
@@ -310,6 +312,58 @@ int shell_execute_line(const char *line) {
         irq8_clear(IRQ8_TIMER);
         console_puts(" cleared=");
         console_puts(irq8_pending(IRQ8_TIMER) ? "0" : "1");
+        console_putc('\n');
+        return 0;
+    }
+    if (eq8(line, "sched8")) {
+        (void)sched8_spawn(2U);
+        console_puts("sched8 cur=");
+        emit8_u8(sched8_current());
+        console_puts(" ticks=");
+        emit8_u8(sched8_tick_count());
+        console_puts(" epoch=");
+        emit8_u8(sched8_tick_epoch());
+        console_puts(" run=");
+        emit8_u8(sched8_runnable_count());
+        console_puts(" sleep=");
+        emit8_u8(sched8_sleeping_count());
+        console_puts(" preempt=");
+        emit8_u8(sched8_preemptions());
+        console_puts(" slots=");
+        emit8_u8(SCHED8_SLOT_COUNT);
+        console_putc('\n');
+        return 0;
+    }
+    if (eq8(line, "tick8")) {
+        sched8_on_tick();
+        console_puts("tick8 ticks=");
+        emit8_u8(sched8_tick_count());
+        console_puts(" epoch=");
+        emit8_u8(sched8_tick_epoch());
+        console_puts(" cur=");
+        emit8_u8(sched8_current());
+        console_puts(" preempt=");
+        emit8_u8(sched8_preemptions());
+        console_puts(" task-ticks=");
+        emit8_u8(sched8_task(sched8_current())->ticks);
+        console_putc('\n');
+        return 0;
+    }
+    if (eq8(line, "sleep8") || starts8(line, "sleep8 ")) {
+        uint16_t raw = 2;
+        if (starts8(line, "sleep8 ")) {
+            if (parse8_u16(line + 7, &raw) != 0) {
+                return 0;
+            }
+        }
+        (void)sched8_spawn(2U);
+        (void)sched8_sleep(variant_word_narrow(raw));
+        console_puts("sleep8 delay=");
+        emit8_u8(variant_word_narrow(raw));
+        console_puts(" sleeping=");
+        emit8_u8(sched8_sleeping_count());
+        console_puts(" cur=");
+        emit8_u8(sched8_current());
         console_putc('\n');
         return 0;
     }
