@@ -269,6 +269,10 @@ int shell_execute_line(const char *line) {
         console_put_dec((uint64_t)interrupt32_gate_is_trap(interrupt32_get_gate(EXC32_BP)));
         console_puts(" task=");
         console_put_dec((uint64_t)interrupt32_gate_is_task(interrupt32_get_gate(EXC32_DF)));
+        console_puts(" present=");
+        console_put_dec((uint64_t)interrupt32_gate_present(interrupt32_get_gate(EXC32_PF)));
+        console_puts(" dpl=");
+        console_put_dec((uint64_t)interrupt32_gate_dpl(interrupt32_get_gate(EXC32_DE)));
         console_putc('\n');
         return 0;
     }

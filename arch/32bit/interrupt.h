@@ -5,10 +5,14 @@
 #include "width.h"
 
 #define INTERRUPT32_VECTOR_COUNT 256U
+#define GATE32_KIND_TASK 0x05U
+#define GATE32_KIND_INTERRUPT 0x0EU
+#define GATE32_KIND_TRAP 0x0FU
 #define GATE32_TYPE_TASK 0x85U
 #define GATE32_TYPE_INTERRUPT 0x8EU
 #define GATE32_TYPE_TRAP 0x8FU
 #define GATE32_DPL_SHIFT 5U
+#define GATE32_DPL_MASK 0x60U
 #define GATE32_PRESENT 0x80U
 
 #define EXC32_DE 0U
@@ -58,16 +62,20 @@ struct exception32_record {
 void interrupt32_init(void);
 void interrupt32_set_esp0(uint32_t esp0);
 uint32_t interrupt32_get_esp0(void);
+uint8_t interrupt32_type_attr(uint8_t kind, uint8_t dpl);
 arch_descriptor_t interrupt32_gate_pack(uint32_t offset, uint16_t selector, uint8_t type_attr);
 void interrupt32_set_gate(uint8_t vector, uint32_t offset, uint16_t selector, uint8_t type_attr);
 arch_descriptor_t interrupt32_get_gate(uint8_t vector);
 uint32_t interrupt32_gate_offset(arch_descriptor_t gate);
 uint16_t interrupt32_gate_selector(arch_descriptor_t gate);
 uint8_t interrupt32_gate_type(arch_descriptor_t gate);
+uint8_t interrupt32_gate_dpl(arch_descriptor_t gate);
+int interrupt32_gate_present(arch_descriptor_t gate);
 uint32_t interrupt32_gate_count(void);
 int interrupt32_gate_is_interrupt(arch_descriptor_t gate);
 int interrupt32_gate_is_trap(arch_descriptor_t gate);
 int interrupt32_gate_is_task(arch_descriptor_t gate);
+int interrupt32_self_test(void);
 
 void exception32_dispatch(uint8_t vector, uint32_t eip, uint32_t esp, uint32_t eflags, uint32_t error_code, uint32_t cr2);
 const struct exception32_record *exception32_last(void);

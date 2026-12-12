@@ -8,6 +8,10 @@ static volatile int probe32_active = 0;
 static volatile int probe32_failed = 0;
 static volatile uint32_t probe32_address = 0;
 
+uint8_t interrupt32_type_attr(uint8_t kind, uint8_t dpl) {
+    return (uint8_t)(GATE32_PRESENT | ((dpl & 0x03U) << GATE32_DPL_SHIFT) | (kind & 0x0FU));
+}
+
 arch_descriptor_t interrupt32_gate_pack(uint32_t offset, uint16_t selector, uint8_t type_attr) {
     return variant_gate_pack((arch_addr_t)offset, (uint32_t)selector, (uint32_t)type_attr);
 }
@@ -24,16 +28,24 @@ uint8_t interrupt32_gate_type(arch_descriptor_t gate) {
     return (uint8_t)((gate >> 40) & 0xFFULL);
 }
 
+uint8_t interrupt32_gate_dpl(arch_descriptor_t gate) {
+    return (uint8_t)((interrupt32_gate_type(gate) & GATE32_DPL_MASK) >> GATE32_DPL_SHIFT);
+}
+
+int interrupt32_gate_present(arch_descriptor_t gate) {
+    return (interrupt32_gate_type(gate) & GATE32_PRESENT) ? 1 : 0;
+}
+
 int interrupt32_gate_is_interrupt(arch_descriptor_t gate) {
-    return (interrupt32_gate_type(gate) & 0x0FU) == 0x0EU ? 1 : 0;
+    return ((interrupt32_gate_type(gate) & 0x0FU) == GATE32_KIND_INTERRUPT) ? 1 : 0;
 }
 
 int interrupt32_gate_is_trap(arch_descriptor_t gate) {
-    return (interrupt32_gate_type(gate) & 0x0FU) == 0x0FU ? 1 : 0;
+    return ((interrupt32_gate_type(gate) & 0x0FU) == GATE32_KIND_TRAP) ? 1 : 0;
 }
 
 int interrupt32_gate_is_task(arch_descriptor_t gate) {
-    return (interrupt32_gate_type(gate) & 0x0FU) == 0x05U ? 1 : 0;
+    return ((interrupt32_gate_type(gate) & 0x0FU) == GATE32_KIND_TASK) ? 1 : 0;
 }
 
 void interrupt32_set_gate(uint8_t vector, uint32_t offset, uint16_t selector, uint8_t type_attr) {
@@ -59,12 +71,12 @@ uint32_t interrupt32_get_esp0(void) {
 void interrupt32_init(void) {
     uint32_t i;
     for (i = 0; i < INTERRUPT32_VECTOR_COUNT; i++) {
-        uint8_t type_attr = GATE32_TYPE_INTERRUPT | GATE32_PRESENT;
+        uint8_t type_attr = interrupt32_type_attr(GATE32_KIND_INTERRUPT, 0U);
         if (i == EXC32_BP || i == EXC32_OF) {
-            type_attr = GATE32_TYPE_TRAP | GATE32_PRESENT;
+            type_attr = interrupt32_type_attr(GATE32_KIND_TRAP, 0U);
         }
         if (i == EXC32_DF) {
-            type_attr = GATE32_TYPE_TASK | GATE32_PRESENT;
+            type_attr = interrupt32_type_attr(GATE32_KIND_TASK, 0U);
         }
         interrupt32_set_gate((uint8_t)i, 0xC0001000U + (i * 16U), 0x0008U, type_attr);
     }
@@ -226,6 +238,66 @@ int exception32_probe_read8(uint32_t address, uint8_t *out) {
     probe32_active = 0;
     if (out) {
         *out = (uint8_t)(address & 0xFFU);
+    }
+    return 0;
+}
+
+int interrupt32_self_test(void) {
+    arch_descriptor_t interrupt_gate;
+    arch_descriptor_t trap_gate;
+    arch_descriptor_t task_gate;
+    uint8_t sample = 0;
+    const struct exception32_record *rec;
+
+    interrupt32_init();
+    if (interrupt32_gate_count() != INTERRUPT32_VECTOR_COUNT) {
+        return -1;
+    }
+    interrupt_gate = interrupt32_get_gate(EXC32_DE);
+    trap_gate = interrupt32_get_gate(EXC32_BP);
+    task_gate = interrupt32_get_gate(EXC32_DF);
+    if (!interrupt32_gate_is_interrupt(interrupt_gate) || !interrupt32_gate_present(interrupt_gate)) {
+        return -1;
+    }
+    if (!interrupt32_gate_is_trap(trap_gate) || interrupt32_gate_dpl(trap_gate) != 0U) {
+        return -1;
+    }
+    if (!interrupt32_gate_is_task(task_gate)) {
+        return -1;
+    }
+    if (interrupt32_gate_selector(interrupt_gate) != 0x0008U) {
+        return -1;
+    }
+    if (interrupt32_gate_offset(interrupt_gate) == 0U) {
+        return -1;
+    }
+    interrupt32_set_esp0(0xC00FE080U);
+    if (interrupt32_get_esp0() != 0xC00FE000U) {
+        return -1;
+    }
+    if (exception32_probe_read8(0x00001000U, &sample) != -1) {
+        return -1;
+    }
+    rec = exception32_last_page_fault();
+    if (rec->vector != EXC32_PF || rec->recovered != 1U || rec->cr2 != 0x00001000U) {
+        return -1;
+    }
+    if (variant_page_dir_index(rec->cr2) != 0U || variant_page_table_index(rec->cr2) != 1U) {
+        return -1;
+    }
+    if (variant_page_offset32(rec->cr2) != 0U || variant_page_align(rec->cr2) != 0x00001000U) {
+        return -1;
+    }
+    if (exception32_probe_read8(0xC0001080U, &sample) != 0) {
+        return -1;
+    }
+    exception32_dispatch(EXC32_GP, 0xC0003000U, interrupt32_get_esp0(), 0x00000246U, 0U, 0U);
+    if (exception32_last()->vector != EXC32_GP || !exception32_has_error_code(EXC32_GP)) {
+        return -1;
+    }
+    interrupt32_set_gate(EXC32_PF, 0xC0004000U, 0x0008U, interrupt32_type_attr(GATE32_KIND_INTERRUPT, 3U));
+    if (interrupt32_gate_dpl(interrupt32_get_gate(EXC32_PF)) != 3U) {
+        return -1;
     }
     return 0;
 }

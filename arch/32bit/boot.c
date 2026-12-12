@@ -1,4 +1,5 @@
 #include "width.h"
+#include "interrupt.h"
 #include "../variant.h"
 
 extern char variant_profile_width;
@@ -32,10 +33,12 @@ void variant_boot_init(void) {
     variant_probe ^= variant_reg_store32(variant_reg_load32(0xC0000000U));
     variant_descriptor_sample = variant_descriptor_pack(0xC0000000U, 0x000FFFFFU, 0x9AU, 0x0CU);
     variant_descriptor_sample ^= variant_gate_pack(0xC0000100U, 0x0008U, 0x8EU);
+    variant_descriptor_sample ^= interrupt32_gate_pack(0xC0000200U, 0x0008U, interrupt32_type_attr(GATE32_KIND_TRAP, 0U));
+    interrupt32_init();
     (void)variant_extent_ok(ARCH_KERNEL_BASE, (uint64_t)ARCH_PAGE_SIZE);
     (void)variant_descriptor_sample;
     (void)ARCH_DESCRIPTOR_PRESENT;
-    variant_check_state = (variant_self_test() == 0) ? 1 : 0;
+    variant_check_state = (variant_self_test() == 0 && interrupt32_self_test() == 0) ? 1 : 0;
 }
 
 int variant_self_check_ok(void) {
