@@ -3,6 +3,7 @@
 #include "sched.h"
 #include "priv.h"
 #include "blk.h"
+#include "net.h"
 #include "../variant.h"
 #include "../../core/shell.h"
 #include "../../drivers/serial/uart16550.h"
@@ -77,6 +78,7 @@ static void init16_state(void) {
     sched16_init();
     priv16_init();
     blk16_init();
+    net16_init();
 }
 
 static int auth16_execute(const char *line) {
@@ -145,7 +147,7 @@ static int parse16_u32(const char *s, uint32_t *out) {
 
 static int builtin16_dispatch(const char *line) {
     if (eq16(line, "help")) {
-        console_puts("arch width segs16 step16 bound16 vec16 trap16 sched16 tick16 sleep16 priv16 syscall16 blk16 sect16 store\n");
+        console_puts("arch width segs16 step16 bound16 vec16 trap16 sched16 tick16 sleep16 priv16 syscall16 blk16 sect16 net16 time16 store\n");
         return 0;
     }
     (void)line;
@@ -452,6 +454,40 @@ int shell_execute_line(const char *line) {
         console_put_dec(blk16_write_count());
         console_puts(" status=");
         console_put_dec(blk16_status());
+        console_putc('\n');
+        return 0;
+    }
+    if (eq16(line, "net16")) {
+        (void)net16_queue_frame(8u, 0x0001u);
+        (void)net16_send_frame();
+        console_puts("net16 len=");
+        console_put_dec(net16_frame_length());
+        console_puts(" seq=");
+        console_put_dec(net16_sequence());
+        console_puts(" flags=");
+        console_put_dec(net16_flags());
+        console_puts(" rx=");
+        console_put_dec(net16_rx_count());
+        console_puts(" tx=");
+        console_put_dec(net16_tx_count());
+        console_puts(" range-ok=");
+        console_puts(net16_buffer_ok(0x10000UL, 16u) ? "1" : "0");
+        console_puts(" range-bad=");
+        console_puts(net16_buffer_ok(0xFFFF0UL, 32u) ? "1" : "0");
+        console_puts(" status=");
+        console_put_dec(net16_status());
+        console_putc('\n');
+        return 0;
+    }
+    if (eq16(line, "time16")) {
+        (void)net16_tick();
+        (void)net16_rtc_step(3u);
+        console_puts("time16 ticks=");
+        console_put_dec(net16_tick_count());
+        console_puts(" rtc=");
+        console_put_dec(net16_rtc_seconds());
+        console_puts(" status=");
+        console_put_dec(net16_status());
         console_putc('\n');
         return 0;
     }
