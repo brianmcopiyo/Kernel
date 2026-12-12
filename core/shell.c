@@ -2,6 +2,7 @@
 #include "../arch/x86_64/pit.h"
 #include "../arch/x86_64/exception.h"
 #include "../block/block.h"
+#include "../block/queue.h"
 #include "../drivers/console/console.h"
 #include "../drivers/pci/pci.h"
 #include "../drivers/storage/ahci.h"
@@ -603,6 +604,68 @@ static int run_usermode_command(void) {
     shell_emit_raw_puts(" sce=");
     bound64_put_dec((syscall_get_state()->efer & IA32_EFER_SCE) != 0ULL ? 1ULL : 0ULL);
     syscall_enter_kernel();
+    shell_emit_raw_putc('\n');
+    return 0;
+}
+
+static int run_blk_command(void) {
+    (void)block_queue_submit(BLOCK_QUEUE_OP_WRITE, 0ULL, 1U);
+    (void)block_queue_process();
+    shell_emit_raw_puts("blk depth=");
+    bound64_put_dec((uint64_t)block_queue_depth());
+    shell_emit_raw_puts(" dirty=");
+    bound64_put_dec(block_queue_dirty_count());
+    shell_emit_raw_puts(" reads=");
+    bound64_put_dec(block_queue_read_count());
+    shell_emit_raw_puts(" writes=");
+    bound64_put_dec(block_queue_write_count());
+    shell_emit_raw_puts(" flushes=");
+    bound64_put_dec(block_queue_flush_count());
+    shell_emit_raw_puts(" errors=");
+    bound64_put_dec(block_queue_error_count());
+    shell_emit_raw_puts(" devices=");
+    bound64_put_dec((uint64_t)block_get_count());
+    (void)block_queue_flush();
+    shell_emit_raw_puts(" synced=");
+    bound64_put_dec(block_queue_dirty_count() == 0ULL ? 1ULL : 0ULL);
+    shell_emit_raw_putc('\n');
+    return 0;
+}
+
+static int run_rfs_command(void) {
+    struct vfs_usage_info usage;
+    struct vfs_file_info info;
+    size_t entries = 0;
+    int mounted = vfs_is_mounted();
+    shell_emit_raw_puts("rfs mounted=");
+    bound64_put_dec(mounted ? 1ULL : 0ULL);
+    if (mounted) {
+        entries = vfs_entry_count();
+        shell_emit_raw_puts(" entries=");
+        bound64_put_dec((uint64_t)entries);
+        shell_emit_raw_puts(" cwd=");
+        shell_emit_raw_puts(vfs_getcwd());
+        if (vfs_get_usage(&usage) == 0) {
+            shell_emit_raw_puts(" used=");
+            bound64_put_dec((uint64_t)usage.used_entries);
+            shell_emit_raw_puts(" max=");
+            bound64_put_dec((uint64_t)usage.max_entries);
+            shell_emit_raw_puts(" bytes=");
+            bound64_put_dec((uint64_t)usage.total_file_bytes);
+        }
+        if (entries > 0U && vfs_get_entry(0, &info) == 0) {
+            shell_emit_raw_puts(" first=");
+            shell_emit_raw_puts(info.name);
+            shell_emit_raw_puts(" size=");
+            bound64_put_dec((uint64_t)info.size);
+        }
+    } else {
+        shell_emit_raw_puts(" entries=0");
+        shell_emit_raw_puts(" cwd=/");
+        shell_emit_raw_puts(" ready=1");
+    }
+    shell_emit_raw_puts(" flush=");
+    bound64_put_dec(block_queue_flush() == 0 ? 1ULL : 0ULL);
     shell_emit_raw_putc('\n');
     return 0;
 }
@@ -3151,6 +3214,14 @@ static int dispatch_single_command(const char *cmd) {
         return run_syscall_command(cmd + 8);
     }
 
+    if (str_equals(cmd, "blk")) {
+        return run_blk_command();
+    }
+
+    if (str_equals(cmd, "rfs")) {
+        return run_rfs_command();
+    }
+
     if (store_is_session_active()) {
         char word[24];
         size_t n = 0;
@@ -3181,7 +3252,7 @@ static int dispatch_single_command(const char *cmd) {
     if (str_equals(cmd, "help")) {
         shell_emit_flag_puts("Commands: ");
         shell_set_color_role(COLOR_COMMAND);
-        shell_emit_puts("help, uptime, ticks, meminfo, pci, disks, readtest, ls, find, repeat, history, set, env, alias, unalias, source, stat, cat, write, append, truncate, rm, cp, mv, compress, decompress, mkdir, rmdir, cd, pwd, df, grep, head, tail, wc, sort, uniq, net, store, app, clear, whoami, id, user, su, chmod, chown, cpu, smp, mem, gpu, arch, width, bound64, exc, pf, sched, tasks, sleep, ring, usermode, syscall");
+        shell_emit_puts("help, uptime, ticks, meminfo, pci, disks, readtest, ls, find, repeat, history, set, env, alias, unalias, source, stat, cat, write, append, truncate, rm, cp, mv, compress, decompress, mkdir, rmdir, cd, pwd, df, grep, head, tail, wc, sort, uniq, net, store, app, clear, whoami, id, user, su, chmod, chown, cpu, smp, mem, gpu, arch, width, bound64, exc, pf, sched, tasks, sleep, ring, usermode, syscall, blk, rfs");
         shell_set_color_role(COLOR_DATA);
         shell_emit_puts("\n");
         return 0;

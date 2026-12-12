@@ -5,6 +5,7 @@
 #include "../arch/x86_64/pic.h"
 #include "../arch/x86_64/pit.h"
 #include "../block/block.h"
+#include "../block/queue.h"
 #include "../boot/requests.h"
 #include "../drivers/serial/uart16550.h"
 #include "../drivers/gpu/framebuffer.h"
@@ -165,6 +166,9 @@ void kmain(void) {
 
     syscall_init();
     uart16550_puts(COM1_BASE_PORT, "Syscall ABI initialized.\n");
+
+    block_queue_init();
+    uart16550_puts(COM1_BASE_PORT, "Block queue initialized.\n");
 
     mem_init();
     uart16550_puts(COM1_BASE_PORT, "Memory pools initialized.\n");
