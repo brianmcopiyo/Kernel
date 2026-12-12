@@ -2,6 +2,7 @@
 #include "irq.h"
 #include "sched.h"
 #include "priv.h"
+#include "blk.h"
 #include "../variant.h"
 #include "../../core/shell.h"
 #include "../../drivers/serial/uart16550.h"
@@ -79,6 +80,7 @@ static void init8_state(void) {
     irq8_init();
     sched8_init();
     priv8_init();
+    blk8_init();
 }
 
 static int auth8_execute(const char *line) {
@@ -147,7 +149,7 @@ static int parse8_u16(const char *s, uint16_t *out) {
 
 static int builtin8_dispatch(const char *line) {
     if (eq8(line, "help")) {
-        console_puts("arch width regs8 load8 add8 sat8 bank8 bound8 irq8 sched8 tick8 sleep8 priv8 syscall8 store\n");
+        console_puts("arch width regs8 load8 add8 sat8 bank8 bound8 irq8 sched8 tick8 sleep8 priv8 syscall8 blk8 store8 store\n");
         return 0;
     }
     (void)line;
@@ -414,6 +416,47 @@ int shell_execute_line(const char *line) {
         console_puts((status == PRIV8_STATUS_DENIED ||
                       priv8_syscall(PRIV8_SYSCALL_READ_PORT, 0x01u) == PRIV8_STATUS_DENIED) ? "1" : "0");
         priv8_enter_kernel();
+        console_putc('\n');
+        return 0;
+    }
+    if (eq8(line, "blk8")) {
+        uint8_t value = 0;
+        (void)blk8_write(0u, 0u, 0xA5u);
+        (void)blk8_read(0u, 0u, &value);
+        console_puts("blk8 sectors=");
+        emit8_u8(blk8_sector_count());
+        console_puts(" bytes=");
+        emit8_u8(blk8_sector_bytes());
+        console_puts(" value=");
+        emit8_u8(value);
+        console_puts(" dirty=");
+        emit8_u8(blk8_dirty_mask());
+        console_puts(" reads=");
+        emit8_u8(blk8_read_count());
+        console_puts(" writes=");
+        emit8_u8(blk8_write_count());
+        console_puts(" status=");
+        emit8_u8(blk8_status());
+        console_putc('\n');
+        return 0;
+    }
+    if (eq8(line, "store8")) {
+        uint8_t value = 0;
+        (void)blk8_write(1u, 2u, 0x5Au);
+        (void)blk8_read(1u, 2u, &value);
+        (void)blk8_erase(1u);
+        (void)blk8_read(1u, 2u, &value);
+        (void)blk8_flush();
+        console_puts("store8 erased=");
+        emit8_u8(value);
+        console_puts(" erases=");
+        emit8_u8(blk8_erase_count());
+        console_puts(" dirty=");
+        emit8_u8(blk8_dirty_mask());
+        console_puts(" status=");
+        emit8_u8(blk8_status());
+        console_puts(" bank=");
+        emit8_u8(irq8_bank_status());
         console_putc('\n');
         return 0;
     }

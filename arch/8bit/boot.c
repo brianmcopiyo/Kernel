@@ -2,6 +2,7 @@
 #include "irq.h"
 #include "sched.h"
 #include "priv.h"
+#include "blk.h"
 #include "../variant.h"
 
 extern char variant_profile_width;
@@ -42,8 +43,10 @@ void variant_boot_init(void) {
     irq8_init();
     sched8_init();
     priv8_init();
+    blk8_init();
     variant_check_state = (variant_self_test() == 0 && irq8_self_test() == 0 &&
-                           sched8_self_test() == 0 && priv8_self_test() == 0) ? 1 : 0;
+                           sched8_self_test() == 0 && priv8_self_test() == 0 &&
+                           blk8_self_test() == 0) ? 1 : 0;
 }
 
 int variant_self_check_ok(void) {
