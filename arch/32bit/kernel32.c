@@ -1,4 +1,5 @@
 #include "width.h"
+#include "interrupt.h"
 #include "../variant.h"
 #include "../../core/shell.h"
 #include "../../drivers/serial/uart16550.h"
@@ -58,6 +59,18 @@ static void print_ident32(void) {
     console_putc('\n');
 }
 
+static void put_hex32(uint32_t value) {
+    static const char hex[] = "0123456789abcdef";
+    unsigned int shift = 28U;
+    for (;;) {
+        console_putc(hex[(value >> shift) & 0xFU]);
+        if (shift == 0U) {
+            break;
+        }
+        shift -= 4U;
+    }
+}
+
 static void init32_state(void) {
     g_reg32_cr3 = 0xC0000000u;
     g_reg32_esp = 0xC00FF000u;
@@ -65,6 +78,8 @@ static void init32_state(void) {
     g_desc32_data = variant_descriptor_pack(0u, 0xFFFFFu, 0x92u, 0xCu);
     g_len32 = 0;
     g_store32_session = 0;
+    interrupt32_init();
+    interrupt32_set_esp0(g_reg32_esp);
 }
 
 static int auth32_execute(const char *line) {
@@ -133,7 +148,7 @@ static int parse32_u32(const char *s, uint32_t *out) {
 
 static int builtin32_dispatch(const char *line) {
     if (eq32(line, "help")) {
-        console_puts("arch width page32 map32 bound32 store\n");
+        console_puts("arch width page32 map32 bound32 exc32 pf32 store\n");
         return 0;
     }
     (void)line;
@@ -222,6 +237,91 @@ int shell_execute_line(const char *line) {
         console_put_dec(g_desc32_code ^ g_desc32_data);
         console_puts(" gate=");
         console_put_dec(variant_gate_pack(0xC0001234u, 0x0008u, 0x8Eu) != 0ull ? 1ull : 0ull);
+        console_puts(" idt=");
+        console_put_dec(interrupt32_gate_count());
+        console_puts(" esp0=");
+        console_put_dec(interrupt32_get_esp0());
+        console_putc('\n');
+        return 0;
+    }
+    if (eq32(line, "exc32")) {
+        const struct exception32_record *rec = exception32_last();
+        arch_descriptor_t gate = interrupt32_get_gate(rec->vector);
+        console_puts("exc32 name=");
+        console_puts(exception32_vector_name(rec->vector));
+        console_puts(" vector=");
+        console_put_dec(rec->vector);
+        console_puts(" count=");
+        console_put_dec(rec->count);
+        console_puts(" err=");
+        console_put_dec(rec->error_code);
+        console_puts(" eip=");
+        put_hex32(rec->eip);
+        console_puts(" esp=");
+        put_hex32(rec->esp);
+        console_puts(" eflags=");
+        put_hex32(rec->eflags);
+        console_puts(" recovered=");
+        console_put_dec(rec->recovered);
+        console_puts(" int=");
+        console_put_dec((uint64_t)interrupt32_gate_is_interrupt(gate));
+        console_puts(" trap=");
+        console_put_dec((uint64_t)interrupt32_gate_is_trap(interrupt32_get_gate(EXC32_BP)));
+        console_puts(" task=");
+        console_put_dec((uint64_t)interrupt32_gate_is_task(interrupt32_get_gate(EXC32_DF)));
+        console_putc('\n');
+        return 0;
+    }
+    if (eq32(line, "pf32")) {
+        const struct exception32_record *rec;
+        uint8_t probe_value = 0;
+        uint8_t mapped_value = 0;
+        const uint32_t unmapped = 0x00001000u;
+        const uint32_t mapped = 0xC0001080u;
+        int probe_bad;
+        int probe_ok;
+        probe_bad = exception32_probe_read8(unmapped, &probe_value);
+        probe_ok = exception32_probe_read8(mapped, &mapped_value);
+        rec = exception32_last_page_fault();
+        console_puts("pf32 cr2=");
+        put_hex32(rec->cr2);
+        console_puts(" err=");
+        console_put_dec(rec->error_code);
+        console_puts(" present=");
+        console_put_dec(rec->pf_present);
+        console_puts(" write=");
+        console_put_dec(rec->pf_write);
+        console_puts(" user=");
+        console_put_dec(rec->pf_user);
+        console_puts(" reserved=");
+        console_put_dec(rec->pf_reserved);
+        console_puts(" fetch=");
+        console_put_dec(rec->pf_instruction);
+        console_puts(" eip=");
+        put_hex32(rec->eip);
+        console_puts(" esp=");
+        put_hex32(rec->esp);
+        console_puts(" eflags=");
+        put_hex32(rec->eflags);
+        console_puts(" recovered=");
+        console_put_dec(rec->recovered);
+        console_puts(" pdi=");
+        console_put_dec(variant_page_dir_index(rec->cr2));
+        console_puts(" pti=");
+        console_put_dec(variant_page_table_index(rec->cr2));
+        console_puts(" off=");
+        console_put_dec(variant_page_offset32(rec->cr2));
+        console_puts(" align=");
+        put_hex32(variant_page_align(rec->cr2));
+        console_puts(" probe-ok=");
+        console_put_dec((uint64_t)probe_ok);
+        console_puts(" probe-bad=");
+        if (probe_bad < 0) {
+            console_putc('-');
+            console_put_dec((uint64_t)(-probe_bad));
+        } else {
+            console_put_dec((uint64_t)probe_bad);
+        }
         console_putc('\n');
         return 0;
     }

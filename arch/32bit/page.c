@@ -92,6 +92,12 @@ int variant_self_test(void) {
     if (variant_gate_pack(0xC0001234U, 0x0008U, 0x8EU) == 0) {
         return -1;
     }
+    if (variant_gate_pack(0xC0002000U, 0x0008U, 0x8FU) == 0) {
+        return -1;
+    }
+    if (variant_gate_pack(0xC0003000U, 0x0018U, 0x85U) == 0) {
+        return -1;
+    }
     if (variant_mask32(0x1FFFFFFFFULL) != 0xFFFFFFFFU) {
         return -1;
     }
