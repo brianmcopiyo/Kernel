@@ -5,6 +5,7 @@
 #include "blk.h"
 #include "net.h"
 #include "audit.h"
+#include "ipc.h"
 #include "../variant.h"
 #include "../../core/shell.h"
 #include "../../drivers/serial/uart16550.h"
@@ -85,6 +86,7 @@ static void init8_state(void) {
     blk8_init();
     net8_init();
     audit8_init();
+    ipc8_init();
 }
 
 static int auth8_execute(const char *line) {
@@ -153,7 +155,7 @@ static int parse8_u16(const char *s, uint16_t *out) {
 
 static int builtin8_dispatch(const char *line) {
     if (eq8(line, "help")) {
-        console_puts("arch width regs8 load8 add8 sat8 bank8 bound8 irq8 sched8 tick8 sleep8 priv8 syscall8 blk8 store8 net8 io8 pwr8 audit8 store\n");
+        console_puts("arch width regs8 load8 add8 sat8 bank8 bound8 irq8 sched8 tick8 sleep8 priv8 syscall8 blk8 store8 net8 io8 pwr8 audit8 ipc8 sync8 con8 store\n");
         return 0;
     }
     (void)line;
@@ -534,6 +536,53 @@ int shell_execute_line(const char *line) {
         console_puts(priv8_bank_allowed(1u) ? "1" : "0");
         console_puts(" status=");
         emit8_u8(audit8_status());
+        console_putc('\n');
+        return 0;
+    }
+    if (eq8(line, "ipc8")) {
+        uint8_t value = 0;
+        (void)ipc8_post(0x5Au);
+        (void)ipc8_signal_raise();
+        (void)ipc8_take(&value);
+        console_puts("ipc8 mail=");
+        emit8_u8(value);
+        console_puts(" signal=");
+        emit8_u8(ipc8_signal());
+        console_puts(" status=");
+        emit8_u8(ipc8_status());
+        console_putc('\n');
+        return 0;
+    }
+    if (eq8(line, "sync8")) {
+        (void)sync8_try_lock(1u);
+        (void)sync8_try_lock(2u);
+        console_puts("sync8 held=");
+        emit8_u8(sync8_held());
+        console_puts(" owner=");
+        emit8_u8(sync8_owner());
+        console_puts(" contend=");
+        emit8_u8(sync8_contention());
+        (void)sync8_unlock(1u);
+        console_puts(" free=");
+        emit8_u8(sync8_held() == 0u ? 1u : 0u);
+        console_puts(" status=");
+        emit8_u8(ipc8_status());
+        console_putc('\n');
+        return 0;
+    }
+    if (eq8(line, "con8")) {
+        (void)con8_set_echo(CON8_ECHO_ON);
+        (void)con8_set_verbosity(CON8_VERB_NORMAL);
+        (void)con8_put('x');
+        (void)con8_put('y');
+        console_puts("con8 echo=");
+        emit8_u8(con8_echo());
+        console_puts(" verb=");
+        emit8_u8(con8_verbosity());
+        console_puts(" line=");
+        emit8_u8(con8_line_len());
+        console_puts(" status=");
+        emit8_u8(ipc8_status());
         console_putc('\n');
         return 0;
     }
