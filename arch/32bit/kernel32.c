@@ -1,6 +1,7 @@
 #include "width.h"
 #include "interrupt.h"
 #include "sched.h"
+#include "priv.h"
 #include "../variant.h"
 #include "../../core/shell.h"
 #include "../../drivers/serial/uart16550.h"
@@ -82,6 +83,7 @@ static void init32_state(void) {
     interrupt32_init();
     interrupt32_set_esp0(g_reg32_esp);
     sched32_init();
+    priv32_init();
 }
 
 static int auth32_execute(const char *line) {
@@ -150,7 +152,7 @@ static int parse32_u32(const char *s, uint32_t *out) {
 
 static int builtin32_dispatch(const char *line) {
     if (eq32(line, "help")) {
-        console_puts("arch width page32 map32 bound32 exc32 pf32 sched32 tick32 sleep32 store\n");
+        console_puts("arch width page32 map32 bound32 exc32 pf32 sched32 tick32 sleep32 ring32 syscall32 store\n");
         return 0;
     }
     (void)line;
@@ -398,6 +400,55 @@ int shell_execute_line(const char *line) {
         console_put_dec(sched32_current());
         console_puts(" wake=");
         console_put_dec(sched32_task(0)->wake_tick);
+        console_putc('\n');
+        return 0;
+    }
+    if (eq32(line, "ring32")) {
+        priv32_enter_user();
+        console_puts("ring32 ring=");
+        console_put_dec(priv32_ring());
+        console_puts(" user=");
+        console_puts(priv32_is_user() ? "1" : "0");
+        console_puts(" dpl=");
+        console_put_dec(priv32_descriptor_dpl(priv32_user_code_descriptor()));
+        console_puts(" cs=");
+        console_put_dec(priv32_user_code_selector());
+        console_puts(" ds=");
+        console_put_dec(priv32_user_data_selector());
+        console_puts(" esp0=");
+        put_hex32(priv32_get_esp0());
+        console_puts(" page-user=");
+        console_puts(priv32_page_user_allowed(priv32_page_flags_user(PRIV32_PAGE_PRESENT)) ? "1" : "0");
+        console_puts(" kern-deny=");
+        console_puts(priv32_address_user_ok(0xC0001000u) ? "1" : "0");
+        priv32_enter_kernel();
+        console_putc('\n');
+        return 0;
+    }
+    if (eq32(line, "syscall32") || starts32(line, "syscall32 ")) {
+        uint32_t number = PRIV32_SYSCALL_GETRING;
+        uint32_t status;
+        if (starts32(line, "syscall32 ")) {
+            if (parse32_u32(line + 10, &number) != 0) {
+                return 0;
+            }
+        }
+        priv32_enter_user();
+        status = priv32_syscall(number, 0xC0001000u, PRIV32_PAGE_PRESENT);
+        console_puts("syscall32 nr=");
+        console_put_dec(priv32_last_number());
+        console_puts(" status=");
+        console_put_dec(status);
+        console_puts(" count=");
+        console_put_dec(priv32_syscall_count());
+        console_puts(" denied=");
+        console_puts((priv32_syscall(PRIV32_SYSCALL_PAGECHECK, 0xC0001000u, PRIV32_PAGE_PRESENT) ==
+                      PRIV32_STATUS_DENIED) ? "1" : "0");
+        console_puts(" vec=");
+        console_put_dec(PRIV32_SYSCALL_VECTOR);
+        console_puts(" dpl=");
+        console_put_dec(interrupt32_gate_dpl(interrupt32_get_gate(PRIV32_SYSCALL_VECTOR)));
+        priv32_enter_kernel();
         console_putc('\n');
         return 0;
     }
