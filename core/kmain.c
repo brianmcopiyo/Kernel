@@ -20,6 +20,7 @@
 #include "../mm/heap.h"
 #include "shell.h"
 #include "smp.h"
+#include "sched.h"
 #include "memory.h"
 #include "gpu.h"
 #include "../arch/variant.h"
@@ -157,6 +158,9 @@ void kmain(void) {
 
     smp_init();
     uart16550_puts(COM1_BASE_PORT, "SMP initialized.\n");
+
+    sched_init();
+    uart16550_puts(COM1_BASE_PORT, "Scheduler initialized.\n");
 
     mem_init();
     uart16550_puts(COM1_BASE_PORT, "Memory pools initialized.\n");

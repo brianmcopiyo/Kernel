@@ -2,6 +2,7 @@
 #include "io.h"
 #include "pic.h"
 #include "cpu.h"
+#include "../../core/sched.h"
 
 #define PIT_CHANNEL0_PORT 0x40U
 #define PIT_COMMAND_PORT  0x43U
@@ -34,6 +35,7 @@ void pit_init(uint32_t frequency_hz) {
 
 void __attribute__((no_caller_saved_registers)) pit_handle_interrupt(void) {
     tick_count++;
+    sched_on_tick();
     pic_send_eoi(PIT_IRQ);
 }
 

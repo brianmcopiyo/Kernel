@@ -10,6 +10,7 @@
 #include "store.h"
 #include "auth.h"
 #include "smp.h"
+#include "sched.h"
 #include "memory.h"
 #include "gpu.h"
 #include "../mm/pmm.h"
@@ -473,6 +474,89 @@ static int run_exc_command(void) {
     bound64_put_hex64(rec->rflags);
     shell_emit_raw_puts(" recovered=");
     bound64_put_dec((uint64_t)rec->recovered);
+    shell_emit_raw_putc('\n');
+    return 0;
+}
+
+static int parse_size_dec(const char *s, size_t *out_val);
+
+static int run_sched_command(void) {
+    const struct sched_cpu_stats *cpu = sched_cpu_stats(smp_current_cpu());
+    (void)sched_spawn(0xffffffff80001000ULL, 0ULL, 1U, 4ULL, 0xFFFFFFFFU);
+    shell_emit_raw_puts("sched cur=");
+    bound64_put_dec((uint64_t)sched_current());
+    shell_emit_raw_puts(" ticks=");
+    bound64_put_dec(sched_tick_count());
+    shell_emit_raw_puts(" pit=");
+    bound64_put_dec(pit_get_ticks());
+    shell_emit_raw_puts(" run=");
+    bound64_put_dec((uint64_t)sched_runnable_count());
+    shell_emit_raw_puts(" sleep=");
+    bound64_put_dec((uint64_t)sched_sleeping_count());
+    shell_emit_raw_puts(" preempt=");
+    bound64_put_dec(sched_preemptions());
+    shell_emit_raw_puts(" sleeps=");
+    bound64_put_dec(sched_sleeps_total());
+    shell_emit_raw_puts(" cpu-ticks=");
+    bound64_put_dec(cpu->ticks);
+    shell_emit_raw_puts(" cpu-preempt=");
+    bound64_put_dec(cpu->preemptions);
+    shell_emit_raw_putc('\n');
+    return 0;
+}
+
+static int run_tasks_command(void) {
+    uint32_t i;
+    shell_emit_raw_puts("tasks count=");
+    bound64_put_dec((uint64_t)SCHED_TASK_COUNT);
+    shell_emit_raw_puts(" cur=");
+    bound64_put_dec((uint64_t)sched_current());
+    shell_emit_raw_puts(" run=");
+    bound64_put_dec((uint64_t)sched_runnable_count());
+    shell_emit_raw_puts(" sleep=");
+    bound64_put_dec((uint64_t)sched_sleeping_count());
+    for (i = 0; i < SCHED_TASK_COUNT; i++) {
+        const struct sched_task *task = sched_task(i);
+        if (task->state == SCHED_STATE_IDLE) {
+            continue;
+        }
+        shell_emit_raw_puts(" t");
+        bound64_put_dec((uint64_t)i);
+        shell_emit_raw_puts("={state=");
+        bound64_put_dec((uint64_t)task->state);
+        shell_emit_raw_puts(" ticks=");
+        bound64_put_dec(task->ticks);
+        shell_emit_raw_puts(" preempt=");
+        bound64_put_dec(task->preemptions);
+        shell_emit_raw_puts(" sleeps=");
+        bound64_put_dec(task->sleeps);
+        shell_emit_raw_puts(" pri=");
+        bound64_put_dec((uint64_t)task->priority);
+        shell_emit_raw_puts("}");
+    }
+    shell_emit_raw_putc('\n');
+    return 0;
+}
+
+static int run_sleep_command(const char *arg) {
+    size_t delay = 2U;
+    if (arg != 0 && *arg != '\0') {
+        if (parse_size_dec(arg, &delay) != 0) {
+            return 0;
+        }
+    }
+    (void)sched_spawn(0xffffffff80002000ULL, 0ULL, 2U, 4ULL, 0xFFFFFFFFU);
+    (void)sched_sleep((uint64_t)delay);
+    shell_emit_raw_puts("sleep delay=");
+    bound64_put_dec((uint64_t)delay);
+    shell_emit_raw_puts(" sleeping=");
+    bound64_put_dec((uint64_t)sched_sleeping_count());
+    shell_emit_raw_puts(" cur=");
+    bound64_put_dec((uint64_t)sched_current());
+    shell_emit_raw_puts(" wakes=");
+    bound64_put_dec(sched_task(0)->wakes);
+    shell_emit_raw_puts(" total-sleeps=");
+    bound64_put_dec(sched_sleeps_total());
     shell_emit_raw_putc('\n');
     return 0;
 }
@@ -2963,6 +3047,22 @@ static int dispatch_single_command(const char *cmd) {
         return run_pf_command();
     }
 
+    if (str_equals(cmd, "sched")) {
+        return run_sched_command();
+    }
+
+    if (str_equals(cmd, "tasks")) {
+        return run_tasks_command();
+    }
+
+    if (str_equals(cmd, "sleep")) {
+        return run_sleep_command("");
+    }
+
+    if (str_starts_with(cmd, "sleep ")) {
+        return run_sleep_command(cmd + 6);
+    }
+
     if (store_is_session_active()) {
         char word[24];
         size_t n = 0;
@@ -2993,7 +3093,7 @@ static int dispatch_single_command(const char *cmd) {
     if (str_equals(cmd, "help")) {
         shell_emit_flag_puts("Commands: ");
         shell_set_color_role(COLOR_COMMAND);
-        shell_emit_puts("help, uptime, ticks, meminfo, pci, disks, readtest, ls, find, repeat, history, set, env, alias, unalias, source, stat, cat, write, append, truncate, rm, cp, mv, compress, decompress, mkdir, rmdir, cd, pwd, df, grep, head, tail, wc, sort, uniq, net, store, app, clear, whoami, id, user, su, chmod, chown, cpu, smp, mem, gpu, arch, width, bound64, exc, pf");
+        shell_emit_puts("help, uptime, ticks, meminfo, pci, disks, readtest, ls, find, repeat, history, set, env, alias, unalias, source, stat, cat, write, append, truncate, rm, cp, mv, compress, decompress, mkdir, rmdir, cd, pwd, df, grep, head, tail, wc, sort, uniq, net, store, app, clear, whoami, id, user, su, chmod, chown, cpu, smp, mem, gpu, arch, width, bound64, exc, pf, sched, tasks, sleep");
         shell_set_color_role(COLOR_DATA);
         shell_emit_puts("\n");
         return 0;
