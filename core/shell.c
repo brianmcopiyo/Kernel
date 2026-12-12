@@ -11,8 +11,11 @@
 #include "auth.h"
 #include "smp.h"
 #include "sched.h"
+#include "syscall.h"
 #include "memory.h"
 #include "gpu.h"
+#include "../arch/x86_64/gdt.h"
+#include "../arch/x86_64/tss.h"
 #include "../mm/pmm.h"
 #include "../mm/vmm.h"
 #include "../arch/variant.h"
@@ -557,6 +560,75 @@ static int run_sleep_command(const char *arg) {
     bound64_put_dec(sched_task(0)->wakes);
     shell_emit_raw_puts(" total-sleeps=");
     bound64_put_dec(sched_sleeps_total());
+    shell_emit_raw_putc('\n');
+    return 0;
+}
+
+static int run_ring_command(void) {
+    struct tss64 *tss = tss_get();
+    syscall_enter_user();
+    shell_emit_raw_puts("ring ring=");
+    bound64_put_dec((uint64_t)syscall_ring());
+    shell_emit_raw_puts(" user=");
+    bound64_put_dec((uint64_t)syscall_is_user());
+    shell_emit_raw_puts(" cs=");
+    bound64_put_dec((uint64_t)syscall_user_code_selector());
+    shell_emit_raw_puts(" ds=");
+    bound64_put_dec((uint64_t)syscall_user_data_selector());
+    shell_emit_raw_puts(" rsp0=");
+    bound64_put_hex64(syscall_get_rsp0());
+    shell_emit_raw_puts(" tss-rsp0=");
+    bound64_put_hex64(tss != 0 ? tss->rsp0 : 0ULL);
+    shell_emit_raw_puts(" gdt-user=");
+    bound64_put_dec((uint64_t)gdt_user_code_selector());
+    syscall_enter_kernel();
+    shell_emit_raw_putc('\n');
+    return 0;
+}
+
+static int run_usermode_command(void) {
+    syscall_enter_user();
+    shell_emit_raw_puts("usermode ring=");
+    bound64_put_dec((uint64_t)syscall_ring());
+    shell_emit_raw_puts(" ptr-ok=");
+    bound64_put_dec((uint64_t)syscall_user_pointer_ok(0x0000000000400000ULL, 16ULL));
+    shell_emit_raw_puts(" ptr-bad=");
+    bound64_put_dec((uint64_t)syscall_user_pointer_ok(0xffffffff80000000ULL, 16ULL));
+    shell_emit_raw_puts(" star=");
+    bound64_put_hex64(syscall_get_star());
+    shell_emit_raw_puts(" lstar=");
+    bound64_put_hex64(syscall_get_lstar());
+    shell_emit_raw_puts(" fmask=");
+    bound64_put_hex64(syscall_get_fmask());
+    shell_emit_raw_puts(" sce=");
+    bound64_put_dec((syscall_get_state()->efer & IA32_EFER_SCE) != 0ULL ? 1ULL : 0ULL);
+    syscall_enter_kernel();
+    shell_emit_raw_putc('\n');
+    return 0;
+}
+
+static int run_syscall_command(const char *arg) {
+    size_t number = SYSCALL_NR_GETRING;
+    uint64_t status;
+    if (arg != 0 && *arg != '\0') {
+        if (parse_size_dec(arg, &number) != 0) {
+            return 0;
+        }
+    }
+    syscall_enter_user();
+    status = syscall_dispatch((uint64_t)number, 0xffffffff80000000ULL, 8ULL, 0, 0, 0, 0);
+    shell_emit_raw_puts("syscall nr=");
+    bound64_put_dec(syscall_get_state()->last_number);
+    shell_emit_raw_puts(" status=");
+    bound64_put_dec(status);
+    shell_emit_raw_puts(" count=");
+    bound64_put_dec(syscall_get_state()->call_count);
+    shell_emit_raw_puts(" denied=");
+    bound64_put_dec((syscall_dispatch(SYSCALL_NR_PTRCHECK, 0xffffffff80000000ULL, 8ULL, 0, 0, 0, 0) ==
+                     SYSCALL_ERR_BADPTR) ? 1ULL : 0ULL);
+    shell_emit_raw_puts(" ring=");
+    bound64_put_dec((uint64_t)syscall_ring());
+    syscall_enter_kernel();
     shell_emit_raw_putc('\n');
     return 0;
 }
@@ -3063,6 +3135,22 @@ static int dispatch_single_command(const char *cmd) {
         return run_sleep_command(cmd + 6);
     }
 
+    if (str_equals(cmd, "ring")) {
+        return run_ring_command();
+    }
+
+    if (str_equals(cmd, "usermode") || str_equals(cmd, "userabi")) {
+        return run_usermode_command();
+    }
+
+    if (str_equals(cmd, "syscall")) {
+        return run_syscall_command("");
+    }
+
+    if (str_starts_with(cmd, "syscall ")) {
+        return run_syscall_command(cmd + 8);
+    }
+
     if (store_is_session_active()) {
         char word[24];
         size_t n = 0;
@@ -3093,7 +3181,7 @@ static int dispatch_single_command(const char *cmd) {
     if (str_equals(cmd, "help")) {
         shell_emit_flag_puts("Commands: ");
         shell_set_color_role(COLOR_COMMAND);
-        shell_emit_puts("help, uptime, ticks, meminfo, pci, disks, readtest, ls, find, repeat, history, set, env, alias, unalias, source, stat, cat, write, append, truncate, rm, cp, mv, compress, decompress, mkdir, rmdir, cd, pwd, df, grep, head, tail, wc, sort, uniq, net, store, app, clear, whoami, id, user, su, chmod, chown, cpu, smp, mem, gpu, arch, width, bound64, exc, pf, sched, tasks, sleep");
+        shell_emit_puts("help, uptime, ticks, meminfo, pci, disks, readtest, ls, find, repeat, history, set, env, alias, unalias, source, stat, cat, write, append, truncate, rm, cp, mv, compress, decompress, mkdir, rmdir, cd, pwd, df, grep, head, tail, wc, sort, uniq, net, store, app, clear, whoami, id, user, su, chmod, chown, cpu, smp, mem, gpu, arch, width, bound64, exc, pf, sched, tasks, sleep, ring, usermode, syscall");
         shell_set_color_role(COLOR_DATA);
         shell_emit_puts("\n");
         return 0;

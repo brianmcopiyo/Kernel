@@ -1,7 +1,7 @@
 #include "gdt.h"
 #include "tss.h"
 
-static struct gdt_entry gdt_table[5];
+static struct gdt_entry gdt_table[7];
 static struct gdt_descriptor gdt_ptr;
 
 static void gdt_set_entry(int index, uint32_t base, uint32_t limit, uint8_t access, uint8_t granularity) {
@@ -14,7 +14,7 @@ static void gdt_set_entry(int index, uint32_t base, uint32_t limit, uint8_t acce
 }
 
 static void gdt_set_tss_entry(uint64_t base, uint32_t limit) {
-    struct gdt_tss_entry *entry = (struct gdt_tss_entry *)&gdt_table[3];
+    struct gdt_tss_entry *entry = (struct gdt_tss_entry *)&gdt_table[5];
     entry->limit_low = (uint16_t)(limit & 0xFFFFU);
     entry->base_low = (uint16_t)(base & 0xFFFFU);
     entry->base_mid = (uint8_t)((base >> 16) & 0xFFU);
@@ -66,6 +66,14 @@ int x86_64_machine_support_ready(void) {
     return 1;
 }
 
+uint16_t gdt_user_code_selector(void) {
+    return GDT_USER_CODE_SELECTOR;
+}
+
+uint16_t gdt_user_data_selector(void) {
+    return GDT_USER_DATA_SELECTOR;
+}
+
 void gdt_load_tss(struct tss64 *tss) {
     if (tss == 0) {
         return;
@@ -81,8 +89,10 @@ void gdt_init(void) {
     gdt_set_entry(0, 0, 0, 0x00, 0x00);
     gdt_set_entry(1, 0, 0xFFFFF, 0x9A, 0xA0);
     gdt_set_entry(2, 0, 0xFFFFF, 0x92, 0xC0);
-    gdt_set_entry(3, 0, 0, 0x00, 0x00);
-    gdt_set_entry(4, 0, 0, 0x00, 0x00);
+    gdt_set_entry(3, 0, 0xFFFFF, 0xFA, 0xA0);
+    gdt_set_entry(4, 0, 0xFFFFF, 0xF2, 0xC0);
+    gdt_set_entry(5, 0, 0, 0x00, 0x00);
+    gdt_set_entry(6, 0, 0, 0x00, 0x00);
 
     gdt_ptr.limit = (uint16_t)(sizeof(gdt_table) - 1);
     gdt_ptr.base = (uint64_t)(uintptr_t)&gdt_table[0];

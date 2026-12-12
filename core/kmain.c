@@ -21,6 +21,7 @@
 #include "shell.h"
 #include "smp.h"
 #include "sched.h"
+#include "syscall.h"
 #include "memory.h"
 #include "gpu.h"
 #include "../arch/variant.h"
@@ -161,6 +162,9 @@ void kmain(void) {
 
     sched_init();
     uart16550_puts(COM1_BASE_PORT, "Scheduler initialized.\n");
+
+    syscall_init();
+    uart16550_puts(COM1_BASE_PORT, "Syscall ABI initialized.\n");
 
     mem_init();
     uart16550_puts(COM1_BASE_PORT, "Memory pools initialized.\n");

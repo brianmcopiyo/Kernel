@@ -6,7 +6,7 @@
 #define TSS_IST_DF 1U
 #define TSS_IST_NM 2U
 #define TSS_IST_MC 3U
-#define TSS_SELECTOR 0x18U
+#define TSS_SELECTOR 0x28U
 #define TSS_STACK_BYTES 4096U
 
 struct __attribute__((packed)) tss64 {

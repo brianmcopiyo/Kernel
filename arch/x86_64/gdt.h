@@ -5,7 +5,9 @@
 
 #define GDT_KERNEL_CODE_SELECTOR 0x08
 #define GDT_KERNEL_DATA_SELECTOR 0x10
-#define GDT_TSS_SELECTOR 0x18
+#define GDT_USER_CODE_SELECTOR 0x1B
+#define GDT_USER_DATA_SELECTOR 0x23
+#define GDT_TSS_SELECTOR 0x28
 
 struct __attribute__((packed)) gdt_entry {
     uint16_t limit_low;
@@ -36,6 +38,8 @@ struct tss64;
 
 void gdt_init(void);
 void gdt_load_tss(struct tss64 *tss);
+uint16_t gdt_user_code_selector(void);
+uint16_t gdt_user_data_selector(void);
 int x86_64_machine_support_ready(void);
 
 #endif
