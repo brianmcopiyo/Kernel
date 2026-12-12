@@ -842,9 +842,10 @@ The ISO layout copies the kernel to `/boot/kernel.elf`, installs Limine BIOS and
 | --- | --- |
 | SMP | Starts application processors from the Limine multiprocessor request and tracks per-CPU state |
 | GDT | Sets up the kernel code and data segments and loads the 64-bit TSS |
-| TSS | Supplies RSP0 and IST stacks for double fault, device-not-available, and machine-check delivery |
-| IDT | Installs all 256 interrupt and exception gates with IST wiring on vectors 7, 8, and 18 |
-| Exceptions | Dispatches architectural faults, records RIP/RSP/RFLAGS and `#PF` CR2 error flags, and supports controlled probe recovery |
+| TSS | Supplies RSP0 and IST stacks for double fault, device-not-available, and machine-check delivery on the 64-bit path |
+| IDT | Installs all 256 interrupt and exception gates with IST wiring on vectors 7, 8, and 18 for the 64-bit path |
+| 32-bit gates | Packs 8-byte interrupt, trap, and task gates with selector, offset, DPL, type, and present bits, tracks ESP0, and exposes `exc32` / `pf32` diagnostics only on `32bit` |
+| Exceptions | Dispatches architectural faults, records RIP/RSP/RFLAGS and `#PF` CR2 error flags on 64-bit, and records EIP/ESP/EFLAGS with the same page-fault flags on 32-bit |
 | PIC | Remaps and masks legacy IRQs |
 | PIT | Runs at 100 Hz and supplies `ticks` and `uptime` |
 | PS/2 keyboard | IRQ-driven scancode set 1 input delivered to the shell |
