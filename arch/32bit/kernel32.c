@@ -2,6 +2,7 @@
 #include "interrupt.h"
 #include "sched.h"
 #include "priv.h"
+#include "blk.h"
 #include "../variant.h"
 #include "../../core/shell.h"
 #include "../../drivers/serial/uart16550.h"
@@ -84,6 +85,7 @@ static void init32_state(void) {
     interrupt32_set_esp0(g_reg32_esp);
     sched32_init();
     priv32_init();
+    blk32_init();
 }
 
 static int auth32_execute(const char *line) {
@@ -152,7 +154,7 @@ static int parse32_u32(const char *s, uint32_t *out) {
 
 static int builtin32_dispatch(const char *line) {
     if (eq32(line, "help")) {
-        console_puts("arch width page32 map32 bound32 exc32 pf32 sched32 tick32 sleep32 ring32 syscall32 store\n");
+        console_puts("arch width page32 map32 bound32 exc32 pf32 sched32 tick32 sleep32 ring32 syscall32 blk32 fs32 store\n");
         return 0;
     }
     (void)line;
@@ -449,6 +451,56 @@ int shell_execute_line(const char *line) {
         console_puts(" dpl=");
         console_put_dec(interrupt32_gate_dpl(interrupt32_get_gate(PRIV32_SYSCALL_VECTOR)));
         priv32_enter_kernel();
+        console_putc('\n');
+        return 0;
+    }
+    if (eq32(line, "blk32")) {
+        priv32_enter_kernel();
+        (void)blk32_submit(BLK32_OP_WRITE, 0u, 1u);
+        (void)blk32_process();
+        console_puts("blk32 sectors=");
+        console_put_dec(blk32_sector_count());
+        console_puts(" bytes=");
+        console_put_dec(blk32_sector_bytes());
+        console_puts(" depth=");
+        console_put_dec(blk32_queue_depth());
+        console_puts(" dirty=");
+        console_put_dec(blk32_dirty_mask());
+        console_puts(" writes=");
+        console_put_dec(blk32_write_count());
+        console_puts(" reads=");
+        console_put_dec(blk32_read_count());
+        console_puts(" status=");
+        console_put_dec(blk32_status());
+        console_putc('\n');
+        return 0;
+    }
+    if (eq32(line, "fs32")) {
+        uint8_t data[4];
+        uint32_t got = 0;
+        struct fs32_entry info;
+        priv32_enter_kernel();
+        data[0] = 0x11u;
+        data[1] = 0x22u;
+        data[2] = 0x33u;
+        data[3] = 0x44u;
+        (void)fs32_create("demo", 1u);
+        (void)fs32_write("demo", data, 4u);
+        (void)fs32_read("demo", data, 4u, &got);
+        (void)fs32_stat("demo", &info);
+        console_puts("fs32 entries=");
+        console_put_dec(fs32_entry_count());
+        console_puts(" size=");
+        console_put_dec(info.size);
+        console_puts(" got=");
+        console_put_dec(got);
+        console_puts(" name=");
+        console_puts(info.name);
+        console_puts(" dirty=");
+        console_put_dec(blk32_dirty_mask());
+        (void)fs32_remove("demo");
+        console_puts(" removed=");
+        console_put_dec(fs32_entry_count());
         console_putc('\n');
         return 0;
     }
