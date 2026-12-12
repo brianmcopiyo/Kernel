@@ -1,5 +1,6 @@
 #include "width.h"
 #include "interrupt.h"
+#include "sched.h"
 #include "../variant.h"
 
 extern char variant_profile_width;
@@ -32,7 +33,9 @@ void variant_boot_init(void) {
     (void)variant_extent_ok((uint64_t)variant_offset16(variant_probe), 32ULL);
     (void)variant_mask16(variant_probe);
     interrupt16_init();
-    variant_check_state = (variant_self_test() == 0 && interrupt16_self_test() == 0) ? 1 : 0;
+    sched16_init();
+    variant_check_state = (variant_self_test() == 0 && interrupt16_self_test() == 0 &&
+                           sched16_self_test() == 0) ? 1 : 0;
 }
 
 int variant_self_check_ok(void) {

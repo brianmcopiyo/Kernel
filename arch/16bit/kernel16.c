@@ -1,5 +1,6 @@
 #include "width.h"
 #include "interrupt.h"
+#include "sched.h"
 #include "../variant.h"
 #include "../../core/shell.h"
 #include "../../drivers/serial/uart16550.h"
@@ -71,6 +72,7 @@ static void init16_state(void) {
     g_len16 = 0;
     g_store16_session = 0;
     interrupt16_init();
+    sched16_init();
 }
 
 static int auth16_execute(const char *line) {
@@ -139,7 +141,7 @@ static int parse16_u32(const char *s, uint32_t *out) {
 
 static int builtin16_dispatch(const char *line) {
     if (eq16(line, "help")) {
-        console_puts("arch width segs16 step16 bound16 vec16 trap16 store\n");
+        console_puts("arch width segs16 step16 bound16 vec16 trap16 sched16 tick16 sleep16 store\n");
         return 0;
     }
     (void)line;
@@ -298,6 +300,59 @@ int shell_execute_line(const char *line) {
         console_put_dec(exception16_last()->recovered);
         console_puts(" fault=");
         console_puts(exception16_vector_name(exception16_last()->vector));
+        console_putc('\n');
+        return 0;
+    }
+    if (eq16(line, "sched16")) {
+        (void)sched16_spawn(0x07C0u, 0x0100u, 0x0000u, 0x0400u, 0x1000u, 4u);
+        console_puts("sched16 cur=");
+        console_put_dec(sched16_current());
+        console_puts(" ticks=");
+        console_put_dec(sched16_tick_count());
+        console_puts(" run=");
+        console_put_dec(sched16_runnable_count());
+        console_puts(" sleep=");
+        console_put_dec(sched16_sleeping_count());
+        console_puts(" preempt=");
+        console_put_dec(sched16_preemptions());
+        console_puts(" cs:ip=");
+        console_put_dec(variant_cs_ip(sched16_task(sched16_current())->cs,
+                                      sched16_task(sched16_current())->ip));
+        console_puts(" sp=");
+        console_put_dec(sched16_task(sched16_current())->sp);
+        console_putc('\n');
+        return 0;
+    }
+    if (eq16(line, "tick16")) {
+        sched16_on_tick();
+        console_puts("tick16 ticks=");
+        console_put_dec(sched16_tick_count());
+        console_puts(" cur=");
+        console_put_dec(sched16_current());
+        console_puts(" preempt=");
+        console_put_dec(sched16_preemptions());
+        console_puts(" task-ticks=");
+        console_put_dec(sched16_task(sched16_current())->ticks);
+        console_puts(" timer-vec=");
+        console_put_dec(SCHED16_TIMER_VECTOR);
+        console_putc('\n');
+        return 0;
+    }
+    if (eq16(line, "sleep16") || starts16(line, "sleep16 ")) {
+        uint32_t raw = 2;
+        if (starts16(line, "sleep16 ")) {
+            if (parse16_u32(line + 8, &raw) != 0) {
+                return 0;
+            }
+        }
+        (void)sched16_spawn(0x07C0u, 0x0200u, 0x0000u, 0x0800u, 0x1000u, 4u);
+        (void)sched16_sleep(variant_offset16(raw));
+        console_puts("sleep16 delay=");
+        console_put_dec(variant_offset16(raw));
+        console_puts(" sleeping=");
+        console_put_dec(sched16_sleeping_count());
+        console_puts(" cur=");
+        console_put_dec(sched16_current());
         console_putc('\n');
         return 0;
     }
