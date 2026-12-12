@@ -5,6 +5,7 @@
 #include "blk.h"
 #include "net.h"
 #include "dma.h"
+#include "ipc.h"
 #include "../variant.h"
 #include "../../core/shell.h"
 #include "../../drivers/serial/uart16550.h"
@@ -90,6 +91,7 @@ static void init32_state(void) {
     blk32_init();
     net32_init();
     dma32_init();
+    ipc32_init();
 }
 
 static int auth32_execute(const char *line) {
@@ -158,7 +160,7 @@ static int parse32_u32(const char *s, uint32_t *out) {
 
 static int builtin32_dispatch(const char *line) {
     if (eq32(line, "help")) {
-        console_puts("arch width page32 map32 bound32 exc32 pf32 sched32 tick32 sleep32 ring32 syscall32 blk32 fs32 net32 bus32 dma32 audit32 store\n");
+        console_puts("arch width page32 map32 bound32 exc32 pf32 sched32 tick32 sleep32 ring32 syscall32 blk32 fs32 net32 bus32 dma32 audit32 ipc32 sync32 drv32 store\n");
         return 0;
     }
     (void)line;
@@ -579,6 +581,59 @@ int shell_execute_line(const char *line) {
         console_put_dec(audit32_dropped());
         console_puts(" status=");
         console_put_dec(dma32_status());
+        console_putc('\n');
+        return 0;
+    }
+    if (eq32(line, "ipc32")) {
+        struct ipc32_message msg;
+        priv32_enter_kernel();
+        (void)ipc32_post(1u, 2u, 0x55AAu);
+        (void)ipc32_take(2u, &msg);
+        console_puts("ipc32 depth=");
+        console_put_dec(ipc32_depth());
+        console_puts(" seq=");
+        console_put_dec(msg.sequence);
+        console_puts(" tag=");
+        console_put_dec(msg.tag);
+        console_puts(" status=");
+        console_put_dec(ipc32_status());
+        console_putc('\n');
+        return 0;
+    }
+    if (eq32(line, "sync32")) {
+        priv32_enter_kernel();
+        (void)sync32_mutex_try(7u);
+        (void)sync32_mutex_try(8u);
+        (void)sync32_sem_wait();
+        console_puts("sync32 held=");
+        console_put_dec(sync32_mutex_held());
+        console_puts(" contend=");
+        console_put_dec(sync32_mutex_contention());
+        console_puts(" waiters=");
+        console_put_dec(sync32_mutex_waiters());
+        console_puts(" sem=");
+        console_put_dec(sync32_sem_count());
+        (void)sync32_mutex_release(7u);
+        (void)sync32_sem_post();
+        console_puts(" free=");
+        console_puts(sync32_mutex_held() == 0u ? "1" : "0");
+        console_puts(" status=");
+        console_put_dec(ipc32_status());
+        console_putc('\n');
+        return 0;
+    }
+    if (eq32(line, "drv32")) {
+        priv32_enter_kernel();
+        (void)drv32_register("tty", 1u, 4u, 0u);
+        (void)drv32_open("tty");
+        console_puts("drv32 count=");
+        console_put_dec(drv32_count());
+        console_puts(" name=");
+        console_puts(drv32_get(0)->name);
+        console_puts(" opens=");
+        console_put_dec(drv32_get(0)->opens);
+        console_puts(" status=");
+        console_put_dec(ipc32_status());
         console_putc('\n');
         return 0;
     }
