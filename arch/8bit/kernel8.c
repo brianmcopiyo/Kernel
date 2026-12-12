@@ -1,6 +1,7 @@
 #include "width.h"
 #include "irq.h"
 #include "sched.h"
+#include "priv.h"
 #include "../variant.h"
 #include "../../core/shell.h"
 #include "../../drivers/serial/uart16550.h"
@@ -77,6 +78,7 @@ static void init8_state(void) {
     }
     irq8_init();
     sched8_init();
+    priv8_init();
 }
 
 static int auth8_execute(const char *line) {
@@ -145,7 +147,7 @@ static int parse8_u16(const char *s, uint16_t *out) {
 
 static int builtin8_dispatch(const char *line) {
     if (eq8(line, "help")) {
-        console_puts("arch width regs8 load8 add8 sat8 bank8 bound8 irq8 sched8 tick8 sleep8 store\n");
+        console_puts("arch width regs8 load8 add8 sat8 bank8 bound8 irq8 sched8 tick8 sleep8 priv8 syscall8 store\n");
         return 0;
     }
     (void)line;
@@ -364,6 +366,54 @@ int shell_execute_line(const char *line) {
         emit8_u8(sched8_sleeping_count());
         console_puts(" cur=");
         emit8_u8(sched8_current());
+        console_putc('\n');
+        return 0;
+    }
+    if (eq8(line, "priv8")) {
+        priv8_enter_user();
+        console_puts("priv8 mode=");
+        emit8_u8(priv8_mode());
+        console_puts(" user=");
+        console_puts(priv8_is_user() ? "1" : "0");
+        console_puts(" port-low=");
+        console_puts(priv8_port_allowed(0x01u) ? "1" : "0");
+        console_puts(" port-hi=");
+        console_puts(priv8_port_allowed(0x20u) ? "1" : "0");
+        console_puts(" zp-low=");
+        console_puts(priv8_zero_page_allowed(0x10u) ? "1" : "0");
+        console_puts(" zp-hi=");
+        console_puts(priv8_zero_page_allowed(0x90u) ? "1" : "0");
+        console_puts(" bank-ok=");
+        console_puts(priv8_bank_allowed(0x02u) ? "1" : "0");
+        console_puts(" bank-bad=");
+        console_puts(priv8_bank_allowed(0x10u) ? "1" : "0");
+        priv8_enter_kernel();
+        console_putc('\n');
+        return 0;
+    }
+    if (eq8(line, "syscall8") || starts8(line, "syscall8 ")) {
+        uint16_t number = PRIV8_SYSCALL_GETMODE;
+        uint16_t arg = 0x01u;
+        uint8_t status;
+        if (starts8(line, "syscall8 ")) {
+            if (parse8_u16(line + 9, &number) != 0) {
+                return 0;
+            }
+        }
+        priv8_enter_user();
+        status = priv8_syscall(variant_word_narrow(number), variant_word_narrow(arg));
+        console_puts("syscall8 nr=");
+        emit8_u8(priv8_last_number());
+        console_puts(" arg=");
+        emit8_u8(priv8_last_arg());
+        console_puts(" status=");
+        emit8_u8(status);
+        console_puts(" count=");
+        emit8_u8(priv8_syscall_count());
+        console_puts(" denied=");
+        console_puts((status == PRIV8_STATUS_DENIED ||
+                      priv8_syscall(PRIV8_SYSCALL_READ_PORT, 0x01u) == PRIV8_STATUS_DENIED) ? "1" : "0");
+        priv8_enter_kernel();
         console_putc('\n');
         return 0;
     }
