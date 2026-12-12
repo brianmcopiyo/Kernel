@@ -1,5 +1,6 @@
 #include "width.h"
 #include "interrupt.h"
+#include "sched.h"
 #include "../variant.h"
 #include "../../core/shell.h"
 #include "../../drivers/serial/uart16550.h"
@@ -80,6 +81,7 @@ static void init32_state(void) {
     g_store32_session = 0;
     interrupt32_init();
     interrupt32_set_esp0(g_reg32_esp);
+    sched32_init();
 }
 
 static int auth32_execute(const char *line) {
@@ -148,7 +150,7 @@ static int parse32_u32(const char *s, uint32_t *out) {
 
 static int builtin32_dispatch(const char *line) {
     if (eq32(line, "help")) {
-        console_puts("arch width page32 map32 bound32 exc32 pf32 store\n");
+        console_puts("arch width page32 map32 bound32 exc32 pf32 sched32 tick32 sleep32 store\n");
         return 0;
     }
     (void)line;
@@ -341,6 +343,62 @@ int shell_execute_line(const char *line) {
             return 0;
         }
         g_reg32_cr3 = variant_page_align(variant_mask32((uint64_t)g_reg32_cr3 + (uint64_t)add_off));
+        return 0;
+    }
+    if (eq32(line, "sched32")) {
+        (void)sched32_spawn(0xC0003000u, 0xC00FE000u, g_reg32_cr3, 1u, 4u);
+        console_puts("sched32 cur=");
+        console_put_dec(sched32_current());
+        console_puts(" ticks=");
+        console_put_dec(sched32_tick_count());
+        console_puts(" run=");
+        console_put_dec(sched32_runnable_count());
+        console_puts(" sleep=");
+        console_put_dec(sched32_sleeping_count());
+        console_puts(" preempt=");
+        console_put_dec(sched32_preemptions());
+        console_puts(" eip=");
+        put_hex32(sched32_task(sched32_current())->eip);
+        console_puts(" esp0=");
+        put_hex32(interrupt32_get_esp0());
+        console_puts(" pri=");
+        console_put_dec(sched32_task(sched32_current())->priority);
+        console_putc('\n');
+        return 0;
+    }
+    if (eq32(line, "tick32")) {
+        sched32_on_tick();
+        console_puts("tick32 ticks=");
+        console_put_dec(sched32_tick_count());
+        console_puts(" cur=");
+        console_put_dec(sched32_current());
+        console_puts(" preempt=");
+        console_put_dec(sched32_preemptions());
+        console_puts(" task-ticks=");
+        console_put_dec(sched32_task(sched32_current())->ticks);
+        console_puts(" timer-vec=");
+        console_put_dec(SCHED32_TIMER_VECTOR);
+        console_putc('\n');
+        return 0;
+    }
+    if (eq32(line, "sleep32") || starts32(line, "sleep32 ")) {
+        uint32_t raw = 2u;
+        if (starts32(line, "sleep32 ")) {
+            if (parse32_u32(line + 8, &raw) != 0) {
+                return 0;
+            }
+        }
+        (void)sched32_spawn(0xC0004000u, 0xC00FD000u, g_reg32_cr3, 2u, 4u);
+        (void)sched32_sleep(raw);
+        console_puts("sleep32 delay=");
+        console_put_dec(raw);
+        console_puts(" sleeping=");
+        console_put_dec(sched32_sleeping_count());
+        console_puts(" cur=");
+        console_put_dec(sched32_current());
+        console_puts(" wake=");
+        console_put_dec(sched32_task(0)->wake_tick);
+        console_putc('\n');
         return 0;
     }
     if (eq32(line, "bound32")) {
