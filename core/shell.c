@@ -20,6 +20,9 @@
 #include "gpu.h"
 #include "dma.h"
 #include "audit.h"
+#include "ipc.h"
+#include "syncprim.h"
+#include "../drivers/devreg.h"
 #include "../arch/x86_64/gdt.h"
 #include "../arch/x86_64/tss.h"
 #include "../mm/pmm.h"
@@ -173,6 +176,9 @@ static const char *const shell_command_names[] = {
     "status",
     "dma",
     "audit",
+    "ipc",
+    "sync",
+    "drv",
     "store",
     "app",
     "clear",
@@ -3205,6 +3211,80 @@ static int run_audit_command(void) {
     return 0;
 }
 
+static int run_ipc_command(void) {
+    struct ipc_message msg;
+    (void)ipc_channel_open(1U, 8U);
+    (void)ipc_send(1U, 10U, 20U, 42U, 0xABCDEFULL);
+    (void)ipc_recv(1U, 20U, &msg);
+    shell_emit_raw_puts("ipc channels=");
+    bound64_put_dec((uint64_t)ipc_channel_count());
+    shell_emit_raw_puts(" sent=");
+    bound64_put_dec(ipc_sent_count());
+    shell_emit_raw_puts(" recv=");
+    bound64_put_dec(ipc_received_count());
+    shell_emit_raw_puts(" queued=");
+    bound64_put_dec(ipc_queued_count());
+    shell_emit_raw_puts(" tag=");
+    bound64_put_dec((uint64_t)msg.tag);
+    shell_emit_raw_putc('\n');
+    return 0;
+}
+
+static int run_sync_command(void) {
+    uint32_t mid = 0;
+    uint32_t sid = 0;
+    uint32_t eid = 0;
+    uint32_t bid = 0;
+    (void)sync_mutex_create(&mid);
+    (void)sync_mutex_acquire(mid, 1U);
+    (void)sync_mutex_try(mid, 2U);
+    (void)sync_mutex_release(mid, 1U);
+    (void)sync_sem_create(1U, &sid);
+    (void)sync_sem_wait(sid);
+    (void)sync_sem_post(sid);
+    (void)sync_event_create(&eid);
+    (void)sync_event_raise(eid);
+    (void)sync_event_wait(eid);
+    (void)sync_barrier_create(2U, &bid);
+    (void)sync_barrier_arrive(bid);
+    (void)sync_barrier_arrive(bid);
+    shell_emit_raw_puts("sync mutex-contend=");
+    bound64_put_dec(sync_mutex_contention_total());
+    shell_emit_raw_puts(" sem-waits=");
+    bound64_put_dec(sync_sem_wait_total());
+    shell_emit_raw_puts(" event-raises=");
+    bound64_put_dec(sync_event_raise_total());
+    shell_emit_raw_puts(" barrier-rel=");
+    bound64_put_dec(sync_barrier_release_total());
+    shell_emit_raw_putc('\n');
+    return 0;
+}
+
+static int run_drv_command(void) {
+    struct console_session session;
+    const struct devreg_entry *entry;
+    (void)devreg_open("console");
+    (void)devreg_note_write("console", 16ULL);
+    (void)console_session_note_key();
+    (void)console_session_note_line();
+    console_session_get(&session);
+    entry = devreg_get(0);
+    shell_emit_raw_puts("drv count=");
+    bound64_put_dec((uint64_t)devreg_count());
+    shell_emit_raw_puts(" name=");
+    shell_emit_raw_puts(entry ? entry->name : "-");
+    shell_emit_raw_puts(" opens=");
+    bound64_put_dec(entry ? entry->opens : 0ULL);
+    shell_emit_raw_puts(" echo=");
+    bound64_put_dec((uint64_t)session.echo);
+    shell_emit_raw_puts(" lines=");
+    bound64_put_dec(session.lines);
+    shell_emit_raw_puts(" keys=");
+    bound64_put_dec(session.keystrokes);
+    shell_emit_raw_putc('\n');
+    return 0;
+}
+
 static int run_store(const char *arg) {
     while (arg != 0 && *arg == ' ') {
         arg++;
@@ -3373,6 +3453,18 @@ static int dispatch_single_command(const char *cmd) {
         return run_audit_command();
     }
 
+    if (str_equals(cmd, "ipc")) {
+        return run_ipc_command();
+    }
+
+    if (str_equals(cmd, "sync")) {
+        return run_sync_command();
+    }
+
+    if (str_equals(cmd, "drv")) {
+        return run_drv_command();
+    }
+
     if (store_is_session_active()) {
         char word[24];
         size_t n = 0;
@@ -3403,7 +3495,7 @@ static int dispatch_single_command(const char *cmd) {
     if (str_equals(cmd, "help")) {
         shell_emit_flag_puts("Commands: ");
         shell_set_color_role(COLOR_COMMAND);
-        shell_emit_puts("help, uptime, ticks, meminfo, pci, disks, readtest, ls, find, repeat, history, set, env, alias, unalias, source, stat, cat, write, append, truncate, rm, cp, mv, compress, decompress, mkdir, rmdir, cd, pwd, df, grep, head, tail, wc, sort, uniq, net, bus, time, status, dma, audit, store, app, clear, whoami, id, user, su, chmod, chown, cpu, smp, mem, gpu, arch, width, bound64, exc, pf, sched, tasks, sleep, ring, usermode, syscall, blk, rfs");
+        shell_emit_puts("help, uptime, ticks, meminfo, pci, disks, readtest, ls, find, repeat, history, set, env, alias, unalias, source, stat, cat, write, append, truncate, rm, cp, mv, compress, decompress, mkdir, rmdir, cd, pwd, df, grep, head, tail, wc, sort, uniq, net, bus, time, status, dma, audit, ipc, sync, drv, store, app, clear, whoami, id, user, su, chmod, chown, cpu, smp, mem, gpu, arch, width, bound64, exc, pf, sched, tasks, sleep, ring, usermode, syscall, blk, rfs");
         shell_set_color_role(COLOR_DATA);
         shell_emit_puts("\n");
         return 0;

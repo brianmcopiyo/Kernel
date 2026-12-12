@@ -29,6 +29,9 @@
 #include "gpu.h"
 #include "dma.h"
 #include "audit.h"
+#include "ipc.h"
+#include "syncprim.h"
+#include "../drivers/devreg.h"
 #include "../arch/variant.h"
 
 extern void arch_x86_64_simd_enable(void);
@@ -176,7 +179,10 @@ void kmain(void) {
 
     dma_init();
     audit_init();
-    uart16550_puts(COM1_BASE_PORT, "DMA and audit initialized.\n");
+    ipc_init();
+    syncprim_init();
+    devreg_init();
+    uart16550_puts(COM1_BASE_PORT, "DMA, audit, IPC, sync, and device registry initialized.\n");
 
     mem_init();
     uart16550_puts(COM1_BASE_PORT, "Memory pools initialized.\n");
