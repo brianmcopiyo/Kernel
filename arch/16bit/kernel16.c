@@ -1,6 +1,7 @@
 #include "width.h"
 #include "interrupt.h"
 #include "sched.h"
+#include "priv.h"
 #include "../variant.h"
 #include "../../core/shell.h"
 #include "../../drivers/serial/uart16550.h"
@@ -73,6 +74,7 @@ static void init16_state(void) {
     g_store16_session = 0;
     interrupt16_init();
     sched16_init();
+    priv16_init();
 }
 
 static int auth16_execute(const char *line) {
@@ -141,7 +143,7 @@ static int parse16_u32(const char *s, uint32_t *out) {
 
 static int builtin16_dispatch(const char *line) {
     if (eq16(line, "help")) {
-        console_puts("arch width segs16 step16 bound16 vec16 trap16 sched16 tick16 sleep16 store\n");
+        console_puts("arch width segs16 step16 bound16 vec16 trap16 sched16 tick16 sleep16 priv16 syscall16 store\n");
         return 0;
     }
     (void)line;
@@ -353,6 +355,50 @@ int shell_execute_line(const char *line) {
         console_put_dec(sched16_sleeping_count());
         console_puts(" cur=");
         console_put_dec(sched16_current());
+        console_putc('\n');
+        return 0;
+    }
+    if (eq16(line, "priv16")) {
+        priv16_enter_user();
+        console_puts("priv16 tier=");
+        console_put_dec(priv16_tier());
+        console_puts(" user=");
+        console_puts(priv16_is_user() ? "1" : "0");
+        console_puts(" seg-ok=");
+        console_puts(priv16_segment_allowed(0x07C0u, 0x0100u) ? "1" : "0");
+        console_puts(" seg-bad=");
+        console_puts(priv16_segment_allowed(0xA000u, 0x0000u) ? "1" : "0");
+        console_puts(" svc=");
+        console_puts(priv16_service_vector_ok() ? "1" : "0");
+        console_puts(" far-bad=");
+        console_puts(priv16_segment_allowed(0xFFFFu, 0xFFFFu) ? "1" : "0");
+        priv16_enter_supervisor();
+        console_putc('\n');
+        return 0;
+    }
+    if (eq16(line, "syscall16") || starts16(line, "syscall16 ")) {
+        uint32_t number = PRIV16_SYSCALL_GETTIER;
+        uint16_t status;
+        if (starts16(line, "syscall16 ")) {
+            if (parse16_u32(line + 10, &number) != 0) {
+                return 0;
+            }
+        }
+        priv16_enter_user();
+        status = priv16_syscall(variant_offset16(number), 0x07C0u, 0x0100u);
+        console_puts("syscall16 nr=");
+        console_put_dec(priv16_last_number());
+        console_puts(" status=");
+        console_put_dec(status);
+        console_puts(" count=");
+        console_put_dec(priv16_syscall_count());
+        console_puts(" denied=");
+        console_puts((priv16_syscall(PRIV16_SYSCALL_READSEG, 0xA000u, 0x0000u) ==
+                      PRIV16_STATUS_DENIED) ? "1" : "0");
+        console_puts(" far-bad=");
+        console_puts((priv16_syscall(PRIV16_SYSCALL_FARCHECK, 0xFFFFu, 0xFFFFu) ==
+                      PRIV16_STATUS_BADSEG) ? "1" : "0");
+        priv16_enter_supervisor();
         console_putc('\n');
         return 0;
     }
