@@ -5,6 +5,7 @@
 #include "blk.h"
 #include "net.h"
 #include "dma.h"
+#include "ipc.h"
 #include "../variant.h"
 #include "../../core/shell.h"
 #include "../../drivers/serial/uart16550.h"
@@ -81,6 +82,7 @@ static void init16_state(void) {
     blk16_init();
     net16_init();
     dma16_init();
+    ipc16_init();
 }
 
 static int auth16_execute(const char *line) {
@@ -149,7 +151,7 @@ static int parse16_u32(const char *s, uint32_t *out) {
 
 static int builtin16_dispatch(const char *line) {
     if (eq16(line, "help")) {
-        console_puts("arch width segs16 step16 bound16 vec16 trap16 sched16 tick16 sleep16 priv16 syscall16 blk16 sect16 net16 time16 dma16 audit16 store\n");
+        console_puts("arch width segs16 step16 bound16 vec16 trap16 sched16 tick16 sleep16 priv16 syscall16 blk16 sect16 net16 time16 dma16 audit16 ipc16 sync16 tty16 store\n");
         return 0;
     }
     (void)line;
@@ -525,6 +527,57 @@ int shell_execute_line(const char *line) {
         console_put_dec(audit16_last_event());
         console_puts(" status=");
         console_put_dec(dma16_status());
+        console_putc('\n');
+        return 0;
+    }
+    if (eq16(line, "ipc16")) {
+        struct ipc16_slot slot;
+        (void)ipc16_send(1u, 2u, 9u, 4u);
+        (void)ipc16_recv(2u, &slot);
+        console_puts("ipc16 depth=");
+        console_put_dec(ipc16_depth());
+        console_puts(" code=");
+        console_put_dec(slot.code);
+        console_puts(" len=");
+        console_put_dec(slot.length);
+        console_puts(" range-ok=");
+        console_puts(ipc16_range_ok(0x1000u, 0x0000u, 8u) ? "1" : "0");
+        console_puts(" status=");
+        console_put_dec(ipc16_status());
+        console_putc('\n');
+        return 0;
+    }
+    if (eq16(line, "sync16")) {
+        (void)sync16_mutex_acquire(3u);
+        (void)sync16_mutex_acquire(4u);
+        (void)sync16_sem_wait();
+        console_puts("sync16 held=");
+        console_put_dec(sync16_mutex_held());
+        console_puts(" contend=");
+        console_put_dec(sync16_mutex_contention());
+        console_puts(" sem=");
+        console_put_dec(sync16_sem_count());
+        (void)sync16_mutex_release(3u);
+        (void)sync16_sem_post();
+        console_puts(" free=");
+        console_puts(sync16_mutex_held() == 0u ? "1" : "0");
+        console_puts(" status=");
+        console_put_dec(ipc16_status());
+        console_putc('\n');
+        return 0;
+    }
+    if (eq16(line, "tty16")) {
+        (void)tty16_set_mode(TTY16_MODE_COOKED);
+        (void)tty16_set_echo(TTY16_ECHO_ON);
+        (void)tty16_set_cols(80u);
+        console_puts("tty16 mode=");
+        console_put_dec(tty16_mode());
+        console_puts(" echo=");
+        console_put_dec(tty16_echo());
+        console_puts(" cols=");
+        console_put_dec(tty16_cols());
+        console_puts(" status=");
+        console_put_dec(ipc16_status());
         console_putc('\n');
         return 0;
     }
