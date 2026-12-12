@@ -18,6 +18,8 @@
 #include "syscall.h"
 #include "memory.h"
 #include "gpu.h"
+#include "dma.h"
+#include "audit.h"
 #include "../arch/x86_64/gdt.h"
 #include "../arch/x86_64/tss.h"
 #include "../mm/pmm.h"
@@ -169,6 +171,8 @@ static const char *const shell_command_names[] = {
     "bus",
     "time",
     "status",
+    "dma",
+    "audit",
     "store",
     "app",
     "clear",
@@ -3157,6 +3161,50 @@ static int run_status_command(void) {
     return 0;
 }
 
+static int run_dma_command(void) {
+    struct dma_power_stats stats;
+    (void)dma_submit(0x1000ULL, 64U, DMA_DIR_TO_DEVICE);
+    (void)dma_process();
+    (void)dma_set_power_state(PWR_STATE_S0);
+    (void)dma_kick_watchdog();
+    dma_get_stats(&stats);
+    shell_emit_raw_puts("dma ring=");
+    bound64_put_dec((uint64_t)dma_ring_depth());
+    shell_emit_raw_puts(" xfers=");
+    bound64_put_dec(stats.transfers);
+    shell_emit_raw_puts(" bytes=");
+    bound64_put_dec(stats.bytes);
+    shell_emit_raw_puts(" pending=");
+    bound64_put_dec(stats.pending);
+    shell_emit_raw_puts(" power=");
+    bound64_put_dec((uint64_t)stats.power_state);
+    shell_emit_raw_puts(" subsys=");
+    bound64_put_dec((uint64_t)stats.subsystem_mask);
+    shell_emit_raw_puts(" wdog=");
+    bound64_put_dec(stats.watchdog_kicks);
+    shell_emit_raw_putc('\n');
+    (void)audit_record(AUDIT_KIND_DMA, 1U, pit_get_ticks());
+    return 0;
+}
+
+static int run_audit_command(void) {
+    uint64_t ticks = pit_get_ticks();
+    (void)audit_record(AUDIT_KIND_PRIV, 1U, ticks);
+    (void)audit_record(AUDIT_KIND_SYSCALL, 2U, ticks);
+    (void)audit_record(AUDIT_KIND_FAULT, 14U, ticks);
+    (void)audit_record(AUDIT_KIND_CONFIG, 3U, ticks);
+    shell_emit_raw_puts("audit events=");
+    bound64_put_dec(audit_count());
+    shell_emit_raw_puts(" dropped=");
+    bound64_put_dec(audit_dropped());
+    shell_emit_raw_puts(" stamp=");
+    bound64_put_dec(audit_next_stamp());
+    shell_emit_raw_puts(" ticks=");
+    bound64_put_dec(ticks);
+    shell_emit_raw_putc('\n');
+    return 0;
+}
+
 static int run_store(const char *arg) {
     while (arg != 0 && *arg == ' ') {
         arg++;
@@ -3317,6 +3365,14 @@ static int dispatch_single_command(const char *cmd) {
         return run_status_command();
     }
 
+    if (str_equals(cmd, "dma")) {
+        return run_dma_command();
+    }
+
+    if (str_equals(cmd, "audit")) {
+        return run_audit_command();
+    }
+
     if (store_is_session_active()) {
         char word[24];
         size_t n = 0;
@@ -3347,7 +3403,7 @@ static int dispatch_single_command(const char *cmd) {
     if (str_equals(cmd, "help")) {
         shell_emit_flag_puts("Commands: ");
         shell_set_color_role(COLOR_COMMAND);
-        shell_emit_puts("help, uptime, ticks, meminfo, pci, disks, readtest, ls, find, repeat, history, set, env, alias, unalias, source, stat, cat, write, append, truncate, rm, cp, mv, compress, decompress, mkdir, rmdir, cd, pwd, df, grep, head, tail, wc, sort, uniq, net, bus, time, status, store, app, clear, whoami, id, user, su, chmod, chown, cpu, smp, mem, gpu, arch, width, bound64, exc, pf, sched, tasks, sleep, ring, usermode, syscall, blk, rfs");
+        shell_emit_puts("help, uptime, ticks, meminfo, pci, disks, readtest, ls, find, repeat, history, set, env, alias, unalias, source, stat, cat, write, append, truncate, rm, cp, mv, compress, decompress, mkdir, rmdir, cd, pwd, df, grep, head, tail, wc, sort, uniq, net, bus, time, status, dma, audit, store, app, clear, whoami, id, user, su, chmod, chown, cpu, smp, mem, gpu, arch, width, bound64, exc, pf, sched, tasks, sleep, ring, usermode, syscall, blk, rfs");
         shell_set_color_role(COLOR_DATA);
         shell_emit_puts("\n");
         return 0;

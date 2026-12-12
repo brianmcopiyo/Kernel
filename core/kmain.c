@@ -27,6 +27,8 @@
 #include "syscall.h"
 #include "memory.h"
 #include "gpu.h"
+#include "dma.h"
+#include "audit.h"
 #include "../arch/variant.h"
 
 extern void arch_x86_64_simd_enable(void);
@@ -171,6 +173,10 @@ void kmain(void) {
 
     block_queue_init();
     uart16550_puts(COM1_BASE_PORT, "Block queue initialized.\n");
+
+    dma_init();
+    audit_init();
+    uart16550_puts(COM1_BASE_PORT, "DMA and audit initialized.\n");
 
     mem_init();
     uart16550_puts(COM1_BASE_PORT, "Memory pools initialized.\n");
