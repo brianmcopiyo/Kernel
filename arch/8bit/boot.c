@@ -4,6 +4,7 @@
 #include "priv.h"
 #include "blk.h"
 #include "net.h"
+#include "audit.h"
 #include "../variant.h"
 
 extern char variant_profile_width;
@@ -46,9 +47,11 @@ void variant_boot_init(void) {
     priv8_init();
     blk8_init();
     net8_init();
+    audit8_init();
     variant_check_state = (variant_self_test() == 0 && irq8_self_test() == 0 &&
                            sched8_self_test() == 0 && priv8_self_test() == 0 &&
-                           blk8_self_test() == 0 && net8_self_test() == 0) ? 1 : 0;
+                           blk8_self_test() == 0 && net8_self_test() == 0 &&
+                           audit8_self_test() == 0) ? 1 : 0;
 }
 
 int variant_self_check_ok(void) {

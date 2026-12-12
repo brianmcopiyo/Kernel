@@ -4,6 +4,7 @@
 #include "priv.h"
 #include "blk.h"
 #include "net.h"
+#include "audit.h"
 #include "../variant.h"
 #include "../../core/shell.h"
 #include "../../drivers/serial/uart16550.h"
@@ -83,6 +84,7 @@ static void init8_state(void) {
     priv8_init();
     blk8_init();
     net8_init();
+    audit8_init();
 }
 
 static int auth8_execute(const char *line) {
@@ -151,7 +153,7 @@ static int parse8_u16(const char *s, uint16_t *out) {
 
 static int builtin8_dispatch(const char *line) {
     if (eq8(line, "help")) {
-        console_puts("arch width regs8 load8 add8 sat8 bank8 bound8 irq8 sched8 tick8 sleep8 priv8 syscall8 blk8 store8 net8 io8 store\n");
+        console_puts("arch width regs8 load8 add8 sat8 bank8 bound8 irq8 sched8 tick8 sleep8 priv8 syscall8 blk8 store8 net8 io8 pwr8 audit8 store\n");
         return 0;
     }
     (void)line;
@@ -495,6 +497,43 @@ int shell_execute_line(const char *line) {
         console_puts(priv8_port_allowed(0x3Fu) ? "1" : "0");
         console_puts(" status=");
         emit8_u8(net8_status());
+        console_putc('\n');
+        return 0;
+    }
+    if (eq8(line, "pwr8")) {
+        (void)pwr8_enter_idle();
+        (void)pwr8_enter_low();
+        (void)pwr8_enter_active();
+        console_puts("pwr8 state=");
+        emit8_u8(pwr8_state());
+        console_puts(" events=");
+        emit8_u8(audit8_event_count());
+        console_puts(" last=");
+        emit8_u8(audit8_last_event());
+        console_puts(" status=");
+        emit8_u8(audit8_status());
+        console_putc('\n');
+        return 0;
+    }
+    if (eq8(line, "audit8")) {
+        uint8_t buf[4];
+        uint8_t sum;
+        buf[0] = 0x11u;
+        buf[1] = 0x22u;
+        buf[2] = 0x33u;
+        buf[3] = 0x44u;
+        sum = audit8_checksum(buf, 4u);
+        (void)audit8_record(AUDIT8_EVENT_CHECK);
+        console_puts("audit8 sum=");
+        emit8_u8(sum);
+        console_puts(" events=");
+        emit8_u8(audit8_event_count());
+        console_puts(" last=");
+        emit8_u8(audit8_last_event());
+        console_puts(" bank-ok=");
+        console_puts(priv8_bank_allowed(1u) ? "1" : "0");
+        console_puts(" status=");
+        emit8_u8(audit8_status());
         console_putc('\n');
         return 0;
     }
