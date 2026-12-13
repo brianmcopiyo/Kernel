@@ -6,6 +6,7 @@
 #include "net.h"
 #include "dma.h"
 #include "ipc.h"
+#include "coreinv.h"
 #include "../variant.h"
 #include "../../core/shell.h"
 #include "../../drivers/serial/uart16550.h"
@@ -83,6 +84,7 @@ static void init16_state(void) {
     net16_init();
     dma16_init();
     ipc16_init();
+    core16_init();
 }
 
 static int auth16_execute(const char *line) {
@@ -151,7 +153,7 @@ static int parse16_u32(const char *s, uint32_t *out) {
 
 static int builtin16_dispatch(const char *line) {
     if (eq16(line, "help")) {
-        console_puts("arch width segs16 step16 bound16 vec16 trap16 sched16 tick16 sleep16 priv16 syscall16 blk16 sect16 net16 time16 dma16 audit16 ipc16 sync16 tty16 store\n");
+        console_puts("arch width segs16 step16 bound16 vec16 trap16 sched16 tick16 sleep16 priv16 syscall16 blk16 sect16 net16 time16 dma16 audit16 ipc16 sync16 tty16 core16 inv16 store\n");
         return 0;
     }
     (void)line;
@@ -578,6 +580,32 @@ int shell_execute_line(const char *line) {
         console_put_dec(tty16_cols());
         console_puts(" status=");
         console_put_dec(ipc16_status());
+        console_putc('\n');
+        return 0;
+    }
+    if (eq16(line, "core16")) {
+        (void)core16_check();
+        console_puts("core16 ok=");
+        console_put_dec(core16_ok());
+        console_puts(" faults=");
+        console_put_dec(core16_faults());
+        console_puts(" mask=");
+        console_put_dec(core16_mask());
+        console_puts(" tasks=");
+        console_put_dec(SCHED16_TASK_COUNT);
+        console_puts(" status=");
+        console_put_dec(core16_status());
+        console_putc('\n');
+        return 0;
+    }
+    if (eq16(line, "inv16")) {
+        (void)inv16_run();
+        console_puts("inv16 ok=");
+        console_put_dec(core16_ok());
+        console_puts(" faults=");
+        console_put_dec(core16_faults());
+        console_puts(" status=");
+        console_put_dec(core16_status());
         console_putc('\n');
         return 0;
     }

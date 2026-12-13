@@ -131,7 +131,10 @@ uint16_t sched16_preemptions(void) {
 }
 
 const struct sched16_task *sched16_task(uint8_t id) {
-    return &sched16_tasks[id % SCHED16_TASK_COUNT];
+    if (id >= SCHED16_TASK_COUNT) {
+        return 0;
+    }
+    return &sched16_tasks[id];
 }
 
 int sched16_spawn(uint16_t cs, uint16_t ip, uint16_t ss, uint16_t sp, uint16_t ds, uint16_t quantum) {
