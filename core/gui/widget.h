@@ -2,6 +2,7 @@
 #define CORE_GUI_WIDGET_H
 
 #include "../gui.h"
+#include "../../libgui/form.h"
 
 #define GUI_WINDOW_MAX 8U
 #define GUI_CHROME_PX 12ULL
@@ -18,5 +19,6 @@ int widget_window_resize(uint32_t id, uint64_t w, uint64_t h);
 int widget_window_minimize(uint32_t id);
 int widget_window_toggle_max(uint32_t id);
 int widget_window_close(uint32_t id);
+int widget_fill_form(uint32_t id, struct libgui_form *form);
 
 #endif

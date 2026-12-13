@@ -1,4 +1,5 @@
 #include "widget_internal.h"
+#include "../../libgui/form.h"
 
 int widget_raise(uint32_t id) {
     if (id >= GUI_WINDOW_MAX || windows[id].used == 0U) {
@@ -78,32 +79,31 @@ uint32_t widget_hit_test(uint64_t x, uint64_t y, uint32_t *out_id) {
         *out_id = best;
     }
     {
-        uint64_t wx = windows[best].x;
-        uint64_t wy = windows[best].y;
-        uint64_t ww = windows[best].w;
-        uint64_t wh = window_height(&windows[best]);
-        uint64_t close_x = ww > GUI_CHROME_PX ? wx + ww - GUI_CHROME_PX : wx;
-        uint64_t max_x = ww > (GUI_CHROME_PX * 2ULL) ? wx + ww - (GUI_CHROME_PX * 2ULL) : wx;
-        uint64_t min_x = ww > (GUI_CHROME_PX * 3ULL) ? wx + ww - (GUI_CHROME_PX * 3ULL) : wx;
-        if (y >= wy + wh - GUI_RESIZE_PX && x >= wx + ww - GUI_RESIZE_PX && windows[best].minimized == 0U) {
+        struct libgui_form form;
+        uint32_t hit;
+        if (widget_fill_form(best, &form) != 0) {
+            return GUI_HIT_NONE;
+        }
+        hit = libgui_form_chrome_hit(&form, x, y);
+        if (hit == LIBGUI_FORM_HIT_CLOSE) {
+            return GUI_HIT_CLOSE;
+        }
+        if (hit == LIBGUI_FORM_HIT_MAXIMIZE) {
+            return GUI_HIT_MAXIMIZE;
+        }
+        if (hit == LIBGUI_FORM_HIT_MINIMIZE) {
+            return GUI_HIT_MINIMIZE;
+        }
+        if (hit == LIBGUI_FORM_HIT_RESIZE) {
             return GUI_HIT_RESIZE;
         }
-        if (y < wy + GUI_TITLE_PX) {
-            if (x >= close_x) {
-                return GUI_HIT_CLOSE;
-            }
-            if (x >= max_x) {
-                return GUI_HIT_MAXIMIZE;
-            }
-            if (x >= min_x) {
-                return GUI_HIT_MINIMIZE;
-            }
+        if (hit == LIBGUI_FORM_HIT_TITLE) {
             return GUI_HIT_TITLE;
         }
-        if (windows[best].minimized) {
-            return GUI_HIT_TITLE;
+        if (hit == LIBGUI_FORM_HIT_CLIENT) {
+            return GUI_HIT_CLIENT;
         }
-        return GUI_HIT_CLIENT;
+        return GUI_HIT_NONE;
     }
 }
 

@@ -8,8 +8,12 @@ uint32_t sys_id;
 uint32_t about_id;
 uint32_t drag_id;
 uint32_t dragging;
+uint32_t resize_id;
+uint32_t resizing;
 int32_t drag_mx;
 int32_t drag_my;
+int32_t resize_mx;
+int32_t resize_my;
 uint8_t last_buttons;
 uint64_t last_tick_paint;
 
@@ -49,7 +53,11 @@ static void desktop_paint_pass(struct framebuffer_info fb, int full) {
     uint64_t sw = fb.width;
     uint64_t sh = fb.height;
     struct libgui_taskbar bar;
-    paint_wallpaper(sw, sh);
+    if (full || damage_overflow() != 0U) {
+        paint_wallpaper(sw, sh);
+    } else {
+        paint_wallpaper_damage(sw, sh);
+    }
     if (full || damage_overflow() != 0U || damage_intersects(0ULL, 0ULL, sw, DESKTOP_BAR_H)) {
         paint_top_bar(sw);
     }
@@ -121,6 +129,7 @@ int gui_desktop_start(void) {
     fb = framebuffer_get_info();
     desktop_on = 1;
     dragging = 0U;
+    resizing = 0U;
     last_buttons = 0U;
     last_tick_paint = pit_get_ticks();
     libgui_init();

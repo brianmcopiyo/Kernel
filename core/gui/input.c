@@ -7,6 +7,7 @@ void gui_desktop_input_mouse(int32_t x, int32_t y, uint8_t buttons) {
     uint32_t hit;
     uint32_t id = 0U;
     uint32_t dock_hit;
+    uint32_t desk_hit;
     uint8_t pressed;
     uint8_t released;
     uint64_t px;
@@ -33,40 +34,53 @@ void gui_desktop_input_mouse(int32_t x, int32_t y, uint8_t buttons) {
     if (pressed) {
         libgui_taskbar_layout(&bar, fb.width, fb.height, DESKTOP_DOCK_H);
         dock_hit = libgui_taskbar_hit(&bar, px, py);
-        if (dock_hit == LIBGUI_TASKBAR_TERM) {
-            (void)widget_focus_set(term_id);
-            (void)widget_raise(term_id);
-            gui_desktop_present_damage();
-        } else if (dock_hit == LIBGUI_TASKBAR_SYS) {
-            (void)widget_focus_set(sys_id);
-            (void)widget_raise(sys_id);
-            gui_desktop_present_damage();
-        } else if (dock_hit == LIBGUI_TASKBAR_THEME) {
-            uint32_t next = (gui_theme() + 1U) % 3U;
-            (void)gui_desktop_theme_set(next);
-        }
-        hit = gui_hit_test(px, py, &id);
-        if (hit != GUI_HIT_NONE) {
-            (void)widget_focus_set(id);
-            (void)widget_raise(id);
-            if (hit == GUI_HIT_CLOSE) {
-                if (id != term_id) {
-                    (void)gui_window_close(id);
-                    if (id == about_id) {
-                        about_id = 0xFFFFFFFFU;
-                    }
-                }
-            } else if (hit == GUI_HIT_MINIMIZE) {
-                (void)gui_window_minimize(id);
-            } else if (hit == GUI_HIT_MAXIMIZE) {
-                (void)gui_window_toggle_max(id);
-            } else if (hit == GUI_HIT_TITLE) {
-                dragging = 1U;
-                drag_id = id;
-                drag_mx = x;
-                drag_my = y;
+        if (dock_hit != LIBGUI_TASKBAR_NONE) {
+            if (dock_hit == LIBGUI_TASKBAR_TERM) {
+                (void)widget_focus_set(term_id);
+                (void)widget_raise(term_id);
+                gui_desktop_present_damage();
+            } else if (dock_hit == LIBGUI_TASKBAR_SYS) {
+                (void)widget_focus_set(sys_id);
+                (void)widget_raise(sys_id);
+                gui_desktop_present_damage();
+            } else if (dock_hit == LIBGUI_TASKBAR_THEME) {
+                uint32_t next = (gui_theme() + 1U) % 3U;
+                (void)gui_desktop_theme_set(next);
             }
-            gui_desktop_present_damage();
+        } else {
+            hit = gui_hit_test(px, py, &id);
+            if (hit != GUI_HIT_NONE) {
+                (void)widget_focus_set(id);
+                (void)widget_raise(id);
+                if (hit == GUI_HIT_CLOSE) {
+                    if (id != term_id) {
+                        (void)gui_window_close(id);
+                        if (id == about_id) {
+                            about_id = 0xFFFFFFFFU;
+                        }
+                    }
+                } else if (hit == GUI_HIT_MINIMIZE) {
+                    (void)gui_window_minimize(id);
+                } else if (hit == GUI_HIT_MAXIMIZE) {
+                    (void)gui_window_toggle_max(id);
+                } else if (hit == GUI_HIT_TITLE) {
+                    dragging = 1U;
+                    drag_id = id;
+                    drag_mx = x;
+                    drag_my = y;
+                } else if (hit == GUI_HIT_RESIZE) {
+                    resizing = 1U;
+                    resize_id = id;
+                    resize_mx = x;
+                    resize_my = y;
+                }
+                gui_desktop_present_damage();
+            } else {
+                desk_hit = libgui_desktop_hit(px, py, fb.width, fb.height, DESKTOP_BAR_H, DESKTOP_DOCK_H);
+                if (desk_hit == LIBGUI_HIT_CLIENT || desk_hit == LIBGUI_HIT_WALL) {
+                    (void)damage_add_rect(px, py, 1ULL, 1ULL);
+                }
+            }
         }
     }
     if (dragging && (buttons & 1U) != 0U) {
@@ -91,22 +105,39 @@ void gui_desktop_input_mouse(int32_t x, int32_t y, uint8_t buttons) {
             gui_desktop_present_damage();
         }
     }
+    if (resizing && (buttons & 1U) != 0U) {
+        int32_t dw = x - resize_mx;
+        int32_t dh = y - resize_my;
+        uint64_t wx;
+        uint64_t wy;
+        uint64_t ww;
+        uint64_t wh;
+        if (widget_window_rect(resize_id, &wx, &wy, &ww, &wh) == 0) {
+            int32_t nw = (int32_t)ww + dw;
+            int32_t nh = (int32_t)wh + dh;
+            if (nw < 80) {
+                nw = 80;
+            }
+            if (nh < 48) {
+                nh = 48;
+            }
+            (void)gui_window_resize(resize_id, (uint64_t)nw, (uint64_t)nh);
+            resize_mx = x;
+            resize_my = y;
+            gui_desktop_present_damage();
+        }
+    }
     if (released) {
         dragging = 0U;
+        resizing = 0U;
     }
     last_buttons = buttons;
 }
 
 int gui_desktop_scancode(uint8_t scancode, uint8_t alt) {
-    struct framebuffer_info fb;
-    uint64_t cx;
-    uint64_t cy;
     if (!desktop_on) {
         return 0;
     }
-    fb = framebuffer_get_info();
-    cx = gui_cursor_x();
-    cy = gui_cursor_y();
     if (scancode == 0x3BU) {
         (void)gui_desktop_theme_set(GUI_THEME_DARK);
         return 1;
@@ -125,31 +156,19 @@ int gui_desktop_scancode(uint8_t scancode, uint8_t alt) {
         return 1;
     }
     if (scancode == 0x4BU) {
-        if (cx >= 8ULL) {
-            cx -= 8ULL;
-        }
-        (void)gui_cursor_move(cx, cy);
+        libgui_pointer_nudge(-8, 0);
         return 1;
     }
     if (scancode == 0x4DU) {
-        if (cx + 8ULL < fb.width) {
-            cx += 8ULL;
-        }
-        (void)gui_cursor_move(cx, cy);
+        libgui_pointer_nudge(8, 0);
         return 1;
     }
     if (scancode == 0x48U) {
-        if (cy >= 8ULL) {
-            cy -= 8ULL;
-        }
-        (void)gui_cursor_move(cx, cy);
+        libgui_pointer_nudge(0, -8);
         return 1;
     }
     if (scancode == 0x50U) {
-        if (cy + 8ULL < fb.height) {
-            cy += 8ULL;
-        }
-        (void)gui_cursor_move(cx, cy);
+        libgui_pointer_nudge(0, 8);
         return 1;
     }
     return 0;

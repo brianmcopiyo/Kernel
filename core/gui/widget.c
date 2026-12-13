@@ -69,6 +69,22 @@ int widget_window_rect(uint32_t id, uint64_t *x, uint64_t *y, uint64_t *w, uint6
     return 0;
 }
 
+int widget_fill_form(uint32_t id, struct libgui_form *form) {
+    if (!form || id >= GUI_WINDOW_MAX || windows[id].used == 0U) {
+        gui_set_status(GUI_STATUS_RANGE);
+        return -1;
+    }
+    form->x = windows[id].x;
+    form->y = windows[id].y;
+    form->w = windows[id].w;
+    form->h = windows[id].h;
+    form->focused = windows[id].focused;
+    form->minimized = windows[id].minimized;
+    form->maximized = windows[id].maximized;
+    gui_set_status(GUI_STATUS_OK);
+    return 0;
+}
+
 uint32_t widget_focus(void) {
     return focus_id;
 }

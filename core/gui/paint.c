@@ -143,8 +143,72 @@ const char *theme_name(void) {
     return "Dark";
 }
 
+static int rect_inside(uint64_t x, uint64_t y, uint64_t w, uint64_t h, uint64_t ox, uint64_t oy, uint64_t ow,
+                       uint64_t oh) {
+    uint64_t x1;
+    uint64_t y1;
+    uint64_t ox1;
+    uint64_t oy1;
+    if (w == 0ULL || h == 0ULL || ow == 0ULL || oh == 0ULL) {
+        return 0;
+    }
+    x1 = x + w;
+    y1 = y + h;
+    ox1 = ox + ow;
+    oy1 = oy + oh;
+    return (x >= ox && y >= oy && x1 <= ox1 && y1 <= oy1) ? 1 : 0;
+}
+
+static int wallpaper_rect_obscured(uint64_t x, uint64_t y, uint64_t w, uint64_t h, uint64_t sw, uint64_t sh) {
+    struct libgui_taskbar bar;
+    uint32_t i;
+    if (rect_inside(x, y, w, h, 0ULL, 0ULL, sw, DESKTOP_BAR_H)) {
+        return 1;
+    }
+    libgui_taskbar_layout(&bar, sw, sh, DESKTOP_DOCK_H);
+    if (rect_inside(x, y, w, h, bar.x, bar.y, bar.w, bar.h)) {
+        return 1;
+    }
+    for (i = 0U; i < GUI_WINDOW_MAX; i++) {
+        uint64_t wx;
+        uint64_t wy;
+        uint64_t ww;
+        uint64_t wh;
+        if (widget_window_rect(i, &wx, &wy, &ww, &wh) != 0) {
+            continue;
+        }
+        if (rect_inside(x, y, w, h, wx, wy, ww, wh)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 void paint_wallpaper(uint64_t sw, uint64_t sh) {
     libgui_desktop_paint(sw, sh, col_desktop(), rgb(30, 41, 59), col_line());
+}
+
+void paint_wallpaper_damage(uint64_t sw, uint64_t sh) {
+    uint32_t i;
+    uint32_t n;
+    uint32_t backdrop = col_desktop();
+    uint32_t grid = rgb(30, 41, 59);
+    uint32_t frame = col_line();
+    if (damage_overflow() != 0U) {
+        paint_wallpaper(sw, sh);
+        return;
+    }
+    n = compositor_dirty_count();
+    for (i = 0U; i < n; i++) {
+        const struct gui_rect *d = compositor_dirty_at(i);
+        if (!d) {
+            continue;
+        }
+        if (wallpaper_rect_obscured(d->x, d->y, d->w, d->h, sw, sh)) {
+            continue;
+        }
+        libgui_desktop_paint_rect(d->x, d->y, d->w, d->h, backdrop, grid, frame);
+    }
 }
 
 void paint_top_bar(uint64_t sw) {
@@ -171,33 +235,19 @@ void paint_top_bar(uint64_t sw) {
 }
 
 void paint_window_chrome(uint32_t id, const char *title, uint32_t client) {
-    uint64_t x;
-    uint64_t y;
-    uint64_t w;
-    uint64_t h;
-    uint32_t focused;
+    struct libgui_form form;
     uint32_t title_c;
     uint32_t frame;
-    if (widget_window_rect(id, &x, &y, &w, &h) != 0) {
+    if (widget_fill_form(id, &form) != 0) {
         return;
     }
-    focused = (widget_focus() == id) ? 1U : 0U;
-    title_c = focused ? rgb(30, 41, 59) : rgb(15, 23, 42);
+    title_c = form.focused ? rgb(30, 41, 59) : rgb(15, 23, 42);
     if (gui_theme() == GUI_THEME_LIGHT) {
-        title_c = focused ? rgb(203, 213, 225) : rgb(226, 232, 240);
+        title_c = form.focused ? rgb(203, 213, 225) : rgb(226, 232, 240);
     }
-    frame = focused ? col_accent() : col_line();
-    {
-        struct libgui_form form;
-        form.x = x;
-        form.y = y;
-        form.w = w;
-        form.h = h;
-        form.focused = focused;
-        form.minimized = 0U;
-        libgui_form_draw(&form, client, title_c, frame);
-    }
-    draw_str(x + 10ULL, y + 8ULL, title, col_text(), title_c);
+    frame = form.focused ? col_accent() : col_line();
+    libgui_form_draw(&form, client, title_c, frame);
+    draw_str(form.x + 10ULL, form.y + 8ULL, title, col_text(), title_c);
 }
 
 void paint_sysmon(uint64_t sw, uint64_t sh) {
@@ -271,41 +321,31 @@ void paint_about(void) {
 
 void paint_dock(uint64_t sw, uint64_t sh) {
     struct libgui_taskbar bar;
-    uint32_t fg = col_text();
-    uint32_t fill = col_panel();
     libgui_taskbar_layout(&bar, sw, sh, DESKTOP_DOCK_H);
     bar.focus_term = widget_focus() == term_id ? 1U : 0U;
     bar.focus_sys = widget_focus() == sys_id ? 1U : 0U;
-    libgui_taskbar_paint(&bar, fill, col_line(), col_accent());
-    draw_str(bar.x + 24ULL, bar.y + 12ULL, "Terminal", fg, widget_focus() == term_id ? col_accent() : fill);
-    draw_str(bar.x + 124ULL, bar.y + 12ULL, "System Monitor", fg, widget_focus() == sys_id ? col_accent() : fill);
-    draw_str(bar.x + 250ULL, bar.y + 12ULL, theme_name(), fg, fill);
-    draw_str(bar.x + 310ULL, bar.y + 12ULL, "Tab: Focus | F1-F3: Theme | Mouse: Click/Drag", col_muted(), fill);
+    libgui_taskbar_paint(&bar, col_panel(), col_line(), col_accent(), col_text(), col_muted(), theme_name());
 }
 
 void bind_terminal(void) {
-    uint64_t x;
-    uint64_t y;
-    uint64_t w;
-    uint64_t h;
+    struct libgui_form form;
     uint64_t cx;
     uint64_t cy;
     uint64_t cw;
     uint64_t ch;
     uint32_t bg;
-    if (widget_window_rect(term_id, &x, &y, &w, &h) != 0) {
+    int geometry;
+    if (widget_fill_form(term_id, &form) != 0) {
         return;
     }
     bg = col_term();
     paint_window_chrome(term_id, "Terminal", bg);
-    cx = x + 1ULL + DESKTOP_PAD;
-    cy = y + GUI_TITLE_PX + DESKTOP_PAD;
-    if (w <= DESKTOP_PAD * 2ULL + 2ULL || h <= GUI_TITLE_PX + DESKTOP_PAD * 2ULL + 2ULL) {
+    if (form.minimized) {
         return;
     }
-    cw = w - DESKTOP_PAD * 2ULL - 2ULL;
-    ch = h - GUI_TITLE_PX - DESKTOP_PAD * 2ULL - 2ULL;
-    if (term_cx != cx || term_cy != cy || term_cw != cw || term_ch != ch || term_bound == 0) {
+    libgui_form_client(&form, &cx, &cy, &cw, &ch);
+    geometry = (term_cx != cx || term_cy != cy || term_cw != cw || term_ch != ch || term_bound == 0) ? 1 : 0;
+    if (geometry) {
         (void)libgui_surface_fill(cx, cy, cw, ch, bg);
         term_cx = cx;
         term_cy = cy;
@@ -315,6 +355,9 @@ void bind_terminal(void) {
     }
     console_set_palette(0xE2E8F0U, 0x0B1220U);
     console_set_viewport(cx, cy, cw, ch);
+    if (geometry) {
+        console_replay_viewport();
+    }
 }
 
 void layout_windows(uint64_t sw, uint64_t sh) {
