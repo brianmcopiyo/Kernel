@@ -36,16 +36,40 @@ static void term16_scroll_up(void) {
     }
 }
 
+static uint16_t term16_left(void) {
+    return (TERM16_PAD_X < TERM16_COLS) ? TERM16_PAD_X : 0U;
+}
+
+static uint16_t term16_right(void) {
+    uint16_t left = term16_left();
+    if (TERM16_COLS > left + TERM16_PAD_X) {
+        return (uint16_t)(TERM16_COLS - TERM16_PAD_X);
+    }
+    return TERM16_COLS;
+}
+
+static uint16_t term16_top(void) {
+    return (TERM16_PAD_Y < TERM16_ROWS) ? TERM16_PAD_Y : 0U;
+}
+
+static void term16_home(void) {
+    term16_st.cursor_row = term16_top();
+    term16_st.cursor_col = term16_left();
+    term16_st.offset = (uint16_t)((term16_st.cursor_row * TERM16_COLS + term16_st.cursor_col) * 2U);
+}
+
 static void term16_newline(void) {
-    term16_st.cursor_col = 0;
+    term16_st.cursor_col = term16_left();
     if (term16_st.cursor_row + 1U < TERM16_ROWS) {
         term16_st.cursor_row = (uint16_t)(term16_st.cursor_row + 1U);
+        term16_st.offset = (uint16_t)((term16_st.cursor_row * TERM16_COLS + term16_st.cursor_col) * 2U);
         return;
     }
     if (term16_st.flags & TERM16_FLAG_SCROLL) {
         term16_scroll_up();
         term16_st.cursor_row = (uint16_t)(TERM16_ROWS - 1U);
     }
+    term16_st.offset = (uint16_t)((term16_st.cursor_row * TERM16_COLS + term16_st.cursor_col) * 2U);
 }
 
 void term16_init(void) {
@@ -55,16 +79,14 @@ void term16_init(void) {
         term16_buf[i].attr = 0x07U;
     }
     term16_st.segment = 0xB800U;
-    term16_st.offset = 0U;
     term16_st.rows = TERM16_ROWS;
     term16_st.cols = TERM16_COLS;
-    term16_st.cursor_row = 0;
-    term16_st.cursor_col = 0;
     term16_st.flags = TERM16_FLAG_WRAP;
     term16_st.level = TERM16_LEVEL_INFO;
     term16_st.wraps = 0;
     term16_st.scrolls = 0;
     term16_st.status = TERM16_STATUS_OK;
+    term16_home();
 }
 
 uint16_t term16_rows(void) {
@@ -158,9 +180,7 @@ int term16_clear(void) {
         term16_buf[i].ch = ' ';
         term16_buf[i].attr = 0x07U;
     }
-    term16_st.cursor_row = 0;
-    term16_st.cursor_col = 0;
-    term16_st.offset = 0;
+    term16_home();
     term16_st.wraps = 0;
     term16_st.scrolls = 0;
     (void)tty16_set_cols(TERM16_COLS);
@@ -179,13 +199,13 @@ int term16_put(uint16_t ch) {
         return 0;
     }
     if (ch == '\r') {
-        term16_st.cursor_col = 0;
-        term16_st.offset = (uint16_t)(term16_st.cursor_row * TERM16_COLS * 2U);
+        term16_st.cursor_col = term16_left();
+        term16_st.offset = (uint16_t)((term16_st.cursor_row * TERM16_COLS + term16_st.cursor_col) * 2U);
         term16_st.status = TERM16_STATUS_OK;
         return 0;
     }
     if (ch == '\b') {
-        if (term16_st.cursor_col > 0U) {
+        if (term16_st.cursor_col > term16_left()) {
             term16_st.cursor_col = (uint16_t)(term16_st.cursor_col - 1U);
             term16_mark(term16_st.cursor_row, term16_st.cursor_col, ' ', 0x07U);
             term16_st.offset = (uint16_t)((term16_st.cursor_row * TERM16_COLS + term16_st.cursor_col) * 2U);
@@ -195,14 +215,15 @@ int term16_put(uint16_t ch) {
     }
     if (ch == '\t') {
         uint16_t next = (uint16_t)(((term16_st.cursor_col / TERM16_TAB) + 1U) * TERM16_TAB);
-        if (next >= TERM16_COLS) {
+        uint16_t right = term16_right();
+        if (next >= right) {
             if (term16_st.flags & TERM16_FLAG_WRAP) {
                 if (term16_st.wraps < 0xFFFFU) {
                     term16_st.wraps = (uint16_t)(term16_st.wraps + 1U);
                 }
                 term16_newline();
-            } else {
-                term16_st.cursor_col = (uint16_t)(TERM16_COLS - 1U);
+            } else if (right > term16_left()) {
+                term16_st.cursor_col = (uint16_t)(right - 1U);
             }
         } else {
             while (term16_st.cursor_col < next) {
@@ -217,7 +238,7 @@ int term16_put(uint16_t ch) {
     attr = (uint16_t)(0x0700U | (term16_st.level & 0x0FU));
     term16_mark(term16_st.cursor_row, term16_st.cursor_col, ch, attr);
     (void)vid16_set_cursor(term16_st.cursor_row, term16_st.cursor_col);
-    if (term16_st.cursor_col + 1U < TERM16_COLS) {
+    if (term16_st.cursor_col + 1U < term16_right()) {
         term16_st.cursor_col = (uint16_t)(term16_st.cursor_col + 1U);
     } else if (term16_st.flags & TERM16_FLAG_WRAP) {
         if (term16_st.wraps < 0xFFFFU) {
@@ -280,18 +301,22 @@ int term16_self_test(void) {
     if (term16_clear() != 0) {
         return -1;
     }
-    for (i = 0; i < TERM16_COLS; i++) {
-        if (term16_put('B') != 0) {
-            return -1;
+    {
+        uint16_t width = (uint16_t)(term16_right() - term16_left());
+        for (i = 0; i < width; i++) {
+            if (term16_put('B') != 0) {
+                return -1;
+            }
         }
     }
-    if (term16_wraps() != 1U || term16_cursor_row() != 1U) {
+    if (term16_wraps() != 1U || term16_cursor_row() != (uint16_t)(term16_top() + 1U) ||
+        term16_cursor_col() != term16_left()) {
         return -1;
     }
     if (term16_log(TERM16_LEVEL_DEBUG, 2U) != 0 || term16_level() != TERM16_LEVEL_DEBUG) {
         return -1;
     }
-    cell = term16_cell(0U, 0U);
+    cell = term16_cell(term16_top(), term16_left());
     if (!cell || cell->ch != 'B') {
         return -1;
     }

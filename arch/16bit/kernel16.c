@@ -680,8 +680,14 @@ int shell_execute_line(const char *line) {
         (void)term16_set_flags(TERM16_FLAG_WRAP | TERM16_FLAG_SCROLL);
         (void)term16_clear();
         (void)term16_set_level(TERM16_LEVEL_INFO);
-        for (i = 0u; i < TERM16_COLS; i++) {
-            (void)term16_put('B');
+        {
+            uint16_t width = (uint16_t)(TERM16_COLS - (TERM16_PAD_X * 2u));
+            if (width == 0u) {
+                width = TERM16_COLS;
+            }
+            for (i = 0u; i < width; i++) {
+                (void)term16_put('B');
+            }
         }
         (void)term16_log(TERM16_LEVEL_DEBUG, 2u);
         console_puts("term16 wrap=");
@@ -699,7 +705,7 @@ int shell_execute_line(const char *line) {
         console_puts(" seg=");
         console_put_dec(term16_segment());
         console_puts(" ch=");
-        console_put_dec(term16_cell(0u, 0u)->ch);
+        console_put_dec(term16_cell(TERM16_PAD_Y, TERM16_PAD_X)->ch);
         console_puts(" status=");
         console_put_dec(term16_status());
         console_putc('\n');
