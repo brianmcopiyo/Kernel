@@ -38,6 +38,10 @@ int libgui_event_poll(struct libgui_event *out) {
     return 1;
 }
 
+int libgui_bridge_poll_event(libgui_event_t *out) {
+    return libgui_event_poll(out);
+}
+
 int libgui_surface_put(uint64_t x, uint64_t y, uint32_t color) {
     if (damage_clip_active() && damage_overflow() == 0U && !damage_intersects(x, y, 1ULL, 1ULL)) {
         return 0;
@@ -93,26 +97,37 @@ int libgui_surface_size(uint64_t *width, uint64_t *height) {
     return 0;
 }
 
-uint64_t libgui_bridge_syscall_event(uint64_t kind, uint64_t arg0, uint64_t arg1) {
+uint64_t libgui_bridge_syscall_event(uint64_t kind, uint64_t arg0, uint64_t arg1, uint64_t arg2) {
     struct libgui_event ev;
-    ev.kind = (uint32_t)kind;
+    ev.type = (uint32_t)kind;
     ev.x = (int32_t)arg0;
     ev.y = (int32_t)arg1;
-    ev.dx = 0;
+    ev.dx = (int32_t)arg2;
     ev.dy = 0;
-    ev.buttons = (uint8_t)(kind == LIBGUI_EV_BUTTON ? (arg0 & 0xFFULL) : 0U);
+    ev.button_mask = (uint8_t)(kind == LIBGUI_EV_BUTTON ? (arg0 & 0xFFULL) : 0U);
     ev.scancode = (uint8_t)(kind == LIBGUI_EV_KEY ? (arg0 & 0xFFULL) : 0U);
     ev.alt = (uint8_t)(kind == LIBGUI_EV_KEY ? (arg1 & 0xFFULL) : 0U);
     if (kind == LIBGUI_EV_MOTION) {
         libgui_pointer_warp(ev.x, ev.y);
     }
     if (kind == LIBGUI_EV_BUTTON) {
-        libgui_pointer_buttons(ev.buttons);
+        libgui_pointer_set_buttons(ev.button_mask);
     }
     if (libgui_event_post(&ev) != 0) {
         return SYSCALL_ERR_FAULT;
     }
     return SYSCALL_OK;
+}
+
+int64_t syscall_dispatch_gui_bridge(uint64_t nr, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4,
+                                    uint64_t a5) {
+    if (nr == SYSCALL_NR_EVENT) {
+        return (int64_t)libgui_bridge_syscall_event(a0, a1, a2, a3);
+    }
+    if (nr == SYSCALL_NR_SURFACE) {
+        return (int64_t)libgui_bridge_syscall_surface(a0, a1, a2, a3, a4, a5);
+    }
+    return -1;
 }
 
 uint64_t libgui_bridge_syscall_surface(uint64_t op, uint64_t x, uint64_t y, uint64_t w, uint64_t h, uint64_t color) {

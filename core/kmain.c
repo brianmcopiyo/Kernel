@@ -265,7 +265,7 @@ void kmain(void) {
 
     for (;;) {
         if (gui_desktop_active()) {
-            (void)libgui_pointer_pump();
+            libgui_pointer_pump();
             gui_desktop_input_mouse(libgui_pointer_x(), libgui_pointer_y(), libgui_pointer_buttons_get());
             gui_desktop_tick();
         } else {

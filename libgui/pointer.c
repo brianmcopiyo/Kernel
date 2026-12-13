@@ -12,6 +12,7 @@ static uint64_t bound_h;
 static int32_t last_draw_x;
 static int32_t last_draw_y;
 static int have_last_draw;
+static int needs_redraw;
 
 static void clamp_pointer(void) {
     int32_t max_x;
@@ -39,6 +40,7 @@ void libgui_pointer_reset(void) {
     bound_w = 0ULL;
     bound_h = 0ULL;
     have_last_draw = 0;
+    needs_redraw = 1;
 }
 
 void libgui_pointer_bounds(uint64_t width, uint64_t height) {
@@ -52,6 +54,7 @@ void libgui_pointer_warp(int32_t x, int32_t y) {
     ptr_y = y;
     clamp_pointer();
     ps2_mouse_warp(ptr_x, ptr_y);
+    needs_redraw = 1;
 }
 
 int libgui_pointer_apply_delta(int32_t dx, int32_t dy) {
@@ -59,31 +62,25 @@ int libgui_pointer_apply_delta(int32_t dx, int32_t dy) {
     ptr_y += dy;
     clamp_pointer();
     ps2_mouse_warp(ptr_x, ptr_y);
+    needs_redraw = 1;
     return 0;
 }
 
-static void flush_pointer_move(int moved) {
-    uint64_t ox;
-    uint64_t oy;
-    if (!moved) {
-        libgui_pointer_draw();
-        return;
-    }
-    ox = gui_cursor_x();
-    oy = gui_cursor_y();
-    gui_cursor_restore_under();
-    (void)damage_add_rect(ox, oy, GUI_CURSOR_W, GUI_CURSOR_H);
-    (void)damage_add_rect((uint64_t)ptr_x, (uint64_t)ptr_y, GUI_CURSOR_W, GUI_CURSOR_H);
-    have_last_draw = 0;
-    gui_desktop_present_damage();
+void libgui_pointer_move_delta(int32_t dx, int32_t dy) {
+    (void)libgui_pointer_apply_delta(dx, dy);
 }
 
 void libgui_pointer_nudge(int32_t dx, int32_t dy) {
     (void)libgui_pointer_apply_delta(dx, dy);
-    flush_pointer_move(1);
+    libgui_pointer_invalidate();
+    libgui_pointer_draw();
 }
 
 void libgui_pointer_buttons(uint8_t buttons) {
+    ptr_buttons = buttons;
+}
+
+void libgui_pointer_set_buttons(uint8_t buttons) {
     ptr_buttons = buttons;
 }
 
@@ -101,53 +98,63 @@ uint8_t libgui_pointer_buttons_get(void) {
 
 void libgui_pointer_invalidate(void) {
     have_last_draw = 0;
+    needs_redraw = 1;
+}
+
+int libgui_pointer_needs_redraw(void) {
+    return needs_redraw || !have_last_draw;
+}
+
+void libgui_pointer_sync_ps2(void) {
+    if (ps2_mouse_x() != ptr_x || ps2_mouse_y() != ptr_y) {
+        ptr_x = ps2_mouse_x();
+        ptr_y = ps2_mouse_y();
+        clamp_pointer();
+        ps2_mouse_warp(ptr_x, ptr_y);
+        needs_redraw = 1;
+    }
+    ptr_buttons = ps2_mouse_buttons();
 }
 
 void libgui_pointer_draw(void) {
-    uint64_t x = (uint64_t)ptr_x;
-    uint64_t y = (uint64_t)ptr_y;
-    if (have_last_draw && last_draw_x == ptr_x && last_draw_y == ptr_y) {
+    if (have_last_draw && last_draw_x == ptr_x && last_draw_y == ptr_y && !needs_redraw) {
         if (gui_cursor_visible() == 0U) {
-            (void)gui_cursor_set(x, y);
+            (void)gui_cursor_set((uint64_t)ptr_x, (uint64_t)ptr_y);
         }
         return;
     }
-    (void)gui_cursor_move(x, y);
+    (void)gui_cursor_move((uint64_t)ptr_x, (uint64_t)ptr_y);
     last_draw_x = ptr_x;
     last_draw_y = ptr_y;
     have_last_draw = 1;
+    needs_redraw = 0;
 }
 
-int libgui_pointer_pump(void) {
-    struct libgui_event ev;
-    int moved = 0;
+void libgui_pointer_pump(void) {
+    libgui_event_t ev;
+    int32_t moved = 0;
     uint64_t sw = 0;
     uint64_t sh = 0;
     ps2_mouse_drain();
     if (libgui_surface_size(&sw, &sh) == 0) {
         libgui_pointer_bounds(sw, sh);
     }
-    while (libgui_event_poll(&ev)) {
-        if (ev.kind == LIBGUI_EV_MOTION) {
-            ptr_x = ev.x;
-            ptr_y = ev.y;
-            clamp_pointer();
-            ps2_mouse_warp(ptr_x, ptr_y);
-            ptr_buttons = ev.buttons;
+    while (libgui_bridge_poll_event(&ev)) {
+        if (ev.type == LIBGUI_EV_MOTION) {
+            libgui_pointer_move_delta(ev.dx, ev.dy);
+            ptr_buttons = ev.button_mask;
             moved = 1;
-        } else if (ev.kind == LIBGUI_EV_BUTTON) {
-            ptr_buttons = ev.buttons;
-            moved = 1;
+        } else if (ev.type == LIBGUI_EV_BUTTON) {
+            libgui_pointer_set_buttons(ev.button_mask);
         }
     }
-    if (ps2_mouse_x() != ptr_x || ps2_mouse_y() != ptr_y) {
-        ptr_x = ps2_mouse_x();
-        ptr_y = ps2_mouse_y();
-        clamp_pointer();
-        ps2_mouse_warp(ptr_x, ptr_y);
-        moved = 1;
+    libgui_pointer_sync_ps2();
+    if (moved) {
+        libgui_pointer_invalidate();
+        (void)damage_add_rect((uint64_t)last_draw_x, (uint64_t)last_draw_y, GUI_CURSOR_W, GUI_CURSOR_H);
+        (void)damage_add_rect((uint64_t)ptr_x, (uint64_t)ptr_y, GUI_CURSOR_W, GUI_CURSOR_H);
+        gui_desktop_present_damage();
+        return;
     }
-    ptr_buttons = ps2_mouse_buttons();
-    flush_pointer_move(moved);
-    return moved;
+    libgui_pointer_draw();
 }

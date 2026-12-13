@@ -10,5 +10,7 @@
 void gui_cursor_reset(void);
 void gui_cursor_restore_under(void);
 void gui_cursor_draw_overlay(void);
+void cursor_begin_paint(int32_t fb_w, int32_t fb_h);
+void cursor_end_paint(int32_t x, int32_t y, int32_t fb_w, int32_t fb_h, uint32_t accent);
 
 #endif

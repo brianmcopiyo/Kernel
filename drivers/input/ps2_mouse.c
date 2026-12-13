@@ -160,12 +160,12 @@ void ps2_mouse_drain(void) {
         pos_x += ev.dx;
         pos_y += ev.dy;
         buttons = ev.buttons;
-        ge.kind = LIBGUI_EV_MOTION;
+        ge.type = LIBGUI_EV_MOTION;
         ge.x = pos_x;
         ge.y = pos_y;
         ge.dx = ev.dx;
         ge.dy = ev.dy;
-        ge.buttons = ev.buttons;
+        ge.button_mask = ev.buttons;
         ge.scancode = 0U;
         ge.alt = 0U;
         (void)libgui_event_post(&ge);
