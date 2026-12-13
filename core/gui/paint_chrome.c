@@ -219,26 +219,96 @@ int32_t active_focused_dock_slot(void) {
     return -1;
 }
 
-void dock_draw_pill_label(ui_rect_t box, ui_rect_t clip, uint32_t fill_col, uint32_t text_col,
-                                 const char *label) {
+void fill_rect_unoccluded_spans(int32_t win_id, int32_t x, int32_t y, int32_t w, int32_t h, ui_rect_t clip,
+                                uint32_t color) {
+    int32_t x0;
+    int32_t y0;
+    int32_t x1;
+    int32_t y1;
+    int32_t py;
+    ui_rect_t sub;
+    ui_rect_t occ[GUI_WINDOW_MAX];
+    int32_t occ_n;
+    if (w <= 0 || h <= 0 || clip.w <= 0 || clip.h <= 0) {
+        return;
+    }
+    x0 = ui_max_i32(x, clip.x);
+    y0 = ui_max_i32(y, clip.y);
+    x1 = ui_min_i32(x + w, clip.x + clip.w);
+    y1 = ui_min_i32(y + h, clip.y + clip.h);
+    if (x1 <= x0 || y1 <= y0) {
+        return;
+    }
+    if (g_f2b_active && win_id < 0 && g_f2b_front_limit > 0) {
+        fill_span_front_priority(g_f2b_order, g_f2b_front_limit, x0, y0, x1 - x0, y1 - y0, clip, color);
+        return;
+    }
+    sub.x = x0;
+    sub.y = y0;
+    sub.w = x1 - x0;
+    sub.h = y1 - y0;
+    occ_n = collect_higher_occluders(win_id, sub, occ, (int32_t)GUI_WINDOW_MAX);
+    if (occ_n == 0) {
+        (void)libgui_surface_fill((uint64_t)x0, (uint64_t)y0, (uint64_t)(x1 - x0), (uint64_t)(y1 - y0), color);
+        return;
+    }
+    for (py = y0; py < y1; py++) {
+        int32_t px = x0;
+        while (px < x1) {
+            int32_t end;
+            if (occ_list_contains(occ, occ_n, px, py)) {
+                px += 1;
+                continue;
+            }
+            end = px + 1;
+            while (end < x1 && !occ_list_contains(occ, occ_n, end, py)) {
+                end += 1;
+            }
+            (void)libgui_surface_fill((uint64_t)px, (uint64_t)py, (uint64_t)(end - px), 1ULL, color);
+            px = end;
+        }
+    }
+}
+
+void dock_render_pill_clean(ui_rect_t box, ui_rect_t clip, uint32_t fill_col, uint32_t border_col, uint32_t text_col,
+                            const char *label) {
     int32_t len = 0;
     int32_t text_w;
     int32_t tx;
     int32_t ty;
-    if (!span_hits(box.x, box.y, box.w, box.h, clip.x, clip.y, clip.w, clip.h)) {
+    ui_rect_t pill_clip;
+    if (box.w <= 0 || box.h <= 0) {
         return;
     }
-    paint_span_filtered(-1, box.x, box.y, box.w, box.h, clip, fill_col);
+    if (!ui_rect_overlap(box, clip)) {
+        return;
+    }
+    pill_clip = box;
+    fill_rect_unoccluded_spans(-1, box.x, box.y, box.w, box.h, pill_clip, fill_col);
+    if (box.w >= 4 && box.h >= 4) {
+        fill_rect_unoccluded_spans(-1, box.x, box.y, box.w, 1, pill_clip, border_col);
+        fill_rect_unoccluded_spans(-1, box.x, box.y + box.h - 1, box.w, 1, pill_clip, border_col);
+        fill_rect_unoccluded_spans(-1, box.x, box.y, 1, box.h, pill_clip, border_col);
+        fill_rect_unoccluded_spans(-1, box.x + box.w - 1, box.y, 1, box.h, pill_clip, border_col);
+    }
     while (label && label[len] != '\0') {
         len += 1;
     }
     text_w = len * 8;
     tx = box.x + (box.w - text_w) / 2;
-    if (tx < box.x + 4) {
-        tx = box.x + 4;
+    if (tx < box.x + 6) {
+        tx = box.x + 6;
     }
     ty = box.y + (box.h - 8) / 2;
-    draw_str_clipped(tx, ty, label, text_col, fill_col, clip.x, clip.y, clip.w, clip.h);
+    if (ty < box.y + 1) {
+        ty = box.y + 1;
+    }
+    draw_str_clipped(tx, ty, label, text_col, fill_col, box.x + 2, box.y + 1, box.w > 4 ? box.w - 4 : 0,
+                     box.h > 2 ? box.h - 2 : 0);
+}
+
+void dock_draw_pill_label(ui_rect_t box, ui_rect_t clip, uint32_t fill_col, uint32_t text_col, const char *label) {
+    dock_render_pill_clean(box, clip, fill_col, col_line(), text_col, label);
 }
 
 void paint_dock(uint64_t sw, uint64_t sh) {
@@ -253,6 +323,7 @@ void paint_dock(uint64_t sw, uint64_t sh) {
     uint32_t fill_sys;
     uint32_t fill_abt;
     uint32_t fill_theme;
+    uint32_t border;
     libgui_taskbar_layout(&bar, (int32_t)sw, (int32_t)sh, (int32_t)DESKTOP_DOCK_H, 40, 8);
     libgui_taskbar_set_palette(&bar, col_panel(), col_line(), col_accent(), rgb(30, 41, 59), col_text());
     slot = active_focused_dock_slot();
@@ -286,6 +357,7 @@ void paint_dock(uint64_t sw, uint64_t sh) {
     theme_box.y = bar.theme_box.y;
     theme_box.w = bar.theme_box.w;
     theme_box.h = bar.theme_box.h;
+    border = col_line();
     {
         const ui_palette_bundle_t *b = gui_theme_bundle();
         uint32_t inactive = b ? b->pill_inactive : rgb(30, 41, 59);
@@ -294,8 +366,8 @@ void paint_dock(uint64_t sw, uint64_t sh) {
         fill_abt = slot == 2 ? col_accent() : inactive;
         fill_theme = inactive;
     }
-    dock_draw_pill_label(term_box, clip, fill_term, col_text(), "Terminal");
-    dock_draw_pill_label(sysmon_box, clip, fill_sys, col_text(), "System Monitor");
-    dock_draw_pill_label(about_box, clip, fill_abt, col_text(), "About");
-    dock_draw_pill_label(theme_box, clip, fill_theme, col_text(), theme_name());
+    dock_render_pill_clean(term_box, clip, fill_term, border, col_text(), "Terminal");
+    dock_render_pill_clean(sysmon_box, clip, fill_sys, border, col_text(), "System Monitor");
+    dock_render_pill_clean(about_box, clip, fill_abt, border, col_text(), "About");
+    dock_render_pill_clean(theme_box, clip, fill_theme, border, col_text(), theme_name());
 }

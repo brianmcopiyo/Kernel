@@ -75,8 +75,10 @@ int rects_tightly_mergeable(struct gui_rect a, struct gui_rect b) {
     uint64_t uy1;
     uint64_t union_area;
     uint64_t sum_area;
-    int touch_x;
-    int touch_y;
+    uint64_t x_gap;
+    uint64_t y_gap;
+    int a_cursor;
+    int b_cursor;
     if (a.w == 0ULL || a.h == 0ULL || b.w == 0ULL || b.h == 0ULL) {
         return 0;
     }
@@ -84,10 +86,35 @@ int rects_tightly_mergeable(struct gui_rect a, struct gui_rect b) {
         !span_end(b.y, b.h, &by1)) {
         return 0;
     }
-    touch_x = (ax1 >= b.x && bx1 >= a.x) ? 1 : 0;
-    touch_y = (ay1 >= b.y && by1 >= a.y) ? 1 : 0;
-    if (!touch_x && !touch_y) {
+    if (ax1 < b.x) {
+        x_gap = b.x - ax1;
+    } else if (bx1 < a.x) {
+        x_gap = a.x - bx1;
+    } else {
+        x_gap = 0ULL;
+    }
+    if (ay1 < b.y) {
+        y_gap = b.y - ay1;
+    } else if (by1 < a.y) {
+        y_gap = a.y - by1;
+    } else {
+        y_gap = 0ULL;
+    }
+    if (x_gap > 1ULL || y_gap > 1ULL) {
         return 0;
+    }
+    if (x_gap > 0ULL && y_gap > 0ULL) {
+        return 0;
+    }
+    a_cursor = (a.w <= 16ULL && a.h <= 16ULL) ? 1 : 0;
+    b_cursor = (b.w <= 16ULL && b.h <= 16ULL) ? 1 : 0;
+    if (a_cursor || b_cursor) {
+        if (x_gap > 0ULL || y_gap > 0ULL) {
+            return 0;
+        }
+        if ((a_cursor && !b_cursor) || (b_cursor && !a_cursor)) {
+            return 0;
+        }
     }
     ux0 = min_u64(a.x, b.x);
     uy0 = min_u64(a.y, b.y);

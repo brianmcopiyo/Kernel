@@ -49,6 +49,10 @@ int rect_inside(uint64_t x, uint64_t y, uint64_t w, uint64_t h, uint64_t ox, uin
 int wallpaper_rect_obscured(uint64_t x, uint64_t y, uint64_t w, uint64_t h, uint64_t sw, uint64_t sh);
 int32_t active_focused_dock_slot(void);
 void dock_draw_pill_label(ui_rect_t box, ui_rect_t clip, uint32_t fill_col, uint32_t text_col, const char *label);
+void dock_render_pill_clean(ui_rect_t box, ui_rect_t clip, uint32_t fill_col, uint32_t border_col, uint32_t text_col,
+                            const char *label);
+void fill_rect_unoccluded_spans(int32_t win_id, int32_t x, int32_t y, int32_t w, int32_t h, ui_rect_t clip,
+                                uint32_t color);
 void paint_window_chrome_front_priority(int32_t wid, struct gui_window *w, const z_entry_t *order, int32_t idx,
                                         fb_rect_t clip);
 void paint_terminal_client_front_priority(struct gui_window *w, const z_entry_t *order, int32_t idx, fb_rect_t clip);

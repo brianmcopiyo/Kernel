@@ -118,7 +118,7 @@ static uint32_t count_active_ui_components(void) {
     return count;
 }
 
-void gui_desktop_flush_frame(libgui_frame_pace_t *pace) {
+void gui_desktop_flush_frame_clean(libgui_frame_pace_t *pace) {
     int32_t fb_w;
     int32_t fb_h;
     uint32_t done_units;
@@ -161,6 +161,10 @@ void gui_desktop_flush_frame(libgui_frame_pace_t *pace) {
     cursor_ensure_visible();
     cursor_save_and_draw(libgui_pointer_x(), libgui_pointer_y(), fb_w, fb_h, current_cursor_accent());
     present_busy = 0;
+}
+
+void gui_desktop_flush_frame(libgui_frame_pace_t *pace) {
+    gui_desktop_flush_frame_clean(pace);
 }
 
 void gui_desktop_present_budgeted(libgui_frame_pace_t *pace) {

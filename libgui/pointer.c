@@ -42,6 +42,13 @@ static void clamp_pointer(void) {
     g_ptr_owner.y = ptr_clamp_bound(g_ptr_owner.y, 0, max_y);
 }
 
+void pointer_owner_mark_cursor_region(int32_t old_x, int32_t old_y, int32_t new_x, int32_t new_y) {
+    surface_mark_dirty(old_x - 2, old_y - 2, 12, 12);
+    if (new_x != old_x || new_y != old_y) {
+        surface_mark_dirty(new_x - 2, new_y - 2, 12, 12);
+    }
+}
+
 void pointer_owner_set_pos(int32_t nx, int32_t ny, int32_t fb_w, int32_t fb_h) {
     int32_t ox = g_ptr_owner.x;
     int32_t oy = g_ptr_owner.y;
@@ -53,8 +60,7 @@ void pointer_owner_set_pos(int32_t nx, int32_t ny, int32_t fb_w, int32_t fb_h) {
         g_ptr_owner.dirty = 1;
         needs_redraw = 1;
         ps2_mouse_set_coords(cx, cy);
-        surface_mark_dirty(ox - 1, oy - 1, 10, 10);
-        surface_mark_dirty(cx - 1, cy - 1, 10, 10);
+        pointer_owner_mark_cursor_region(ox, oy, cx, cy);
     }
 }
 
@@ -216,8 +222,7 @@ void libgui_pointer_pump(void) {
     }
     libgui_pointer_sync_ps2();
     if (g_ptr_owner.x != ox || g_ptr_owner.y != oy) {
-        surface_mark_dirty(ox - 1, oy - 1, 10, 10);
-        surface_mark_dirty(g_ptr_owner.x - 1, g_ptr_owner.y - 1, 10, 10);
+        pointer_owner_mark_cursor_region(ox, oy, g_ptr_owner.x, g_ptr_owner.y);
         gui_desktop_present_damage();
         last_draw_x = g_ptr_owner.x;
         last_draw_y = g_ptr_owner.y;

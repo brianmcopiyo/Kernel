@@ -263,9 +263,9 @@ void paint_scene_damage_front_to_back(int32_t dx, int32_t dy, int32_t dw, int32_
             paint_window_client_front_priority(wid, w, g_f2b_order, idx, clip);
         }
     }
+    paint_desktop_front_priority(g_f2b_order, win_count, clip, force_full);
     paint_top_bar_front_priority(g_f2b_order, win_count, clip, force_full);
     paint_dock_front_priority(g_f2b_order, win_count, clip, force_full);
-    paint_desktop_front_priority(g_f2b_order, win_count, clip, force_full);
     g_f2b_active = 0;
     g_f2b_front_limit = 0;
 }
