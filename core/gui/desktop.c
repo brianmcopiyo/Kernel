@@ -117,9 +117,13 @@ void gui_desktop_present_damage(void) {
     count = damage_rect_count();
     full = damage_is_full();
     ptr_dirty = libgui_pointer_needs_redraw();
-    if (count <= 0 && !full && !ptr_dirty) {
+    if (count <= 0 && !full) {
+        if (ptr_dirty) {
+            libgui_pointer_draw();
+        }
         return;
     }
+    (void)ptr_dirty;
     fb_w = gpu_screen_width();
     fb_h = gpu_screen_height();
     if (fb_w <= 0 || fb_h <= 0) {
@@ -258,9 +262,13 @@ void gui_desktop_tick(void) {
     }
     last_tick_paint = now;
     fb = framebuffer_get_info();
-    (void)damage_add_rect(0ULL, 0ULL, fb.width, DESKTOP_BAR_H);
+    (void)damage_add_rect(fb.width > 160ULL ? fb.width - 160ULL : 0ULL, 4ULL, 150ULL, 16ULL);
     if (widget_window_rect(sys_id, &x, &y, &w, &h) == 0) {
-        (void)damage_add_rect(x, y, w, h);
+        uint64_t lead = font_line_leading();
+        if (lead == 0ULL) {
+            lead = 14ULL;
+        }
+        (void)damage_add_rect(x + DESKTOP_PAD, y + GUI_TITLE_PX + 8ULL + lead * 2ULL, w > 24ULL ? w - 24ULL : w, lead);
     }
     gui_desktop_present_damage();
 }

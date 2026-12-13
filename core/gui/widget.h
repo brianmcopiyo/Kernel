@@ -8,6 +8,8 @@
 #define GUI_CHROME_PX 12ULL
 #define GUI_RESIZE_PX 8ULL
 
+struct gui_window;
+
 void widget_reset(void);
 int widget_paint_all(void);
 int widget_raise(uint32_t id);
@@ -20,5 +22,9 @@ int widget_window_minimize(uint32_t id);
 int widget_window_toggle_max(uint32_t id);
 int widget_window_close(uint32_t id);
 int widget_fill_form(uint32_t id, libgui_form_t *form);
+struct gui_window *window_slot_active(int32_t id);
+int32_t window_current_height(const struct gui_window *win);
+int32_t topmost_window_hit_test(int32_t px, int32_t py, int32_t *out_region);
+void window_drag_step_locked(int32_t win_id, int32_t new_x, int32_t new_y, int32_t min_y, int32_t max_w, int32_t max_h);
 
 #endif

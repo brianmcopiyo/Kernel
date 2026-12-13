@@ -361,6 +361,43 @@ void console_set_viewport(uint64_t x, uint64_t y, uint64_t w, uint64_t h) {
     }
 }
 
+void console_replay_clipped(uint64_t x, uint64_t y, uint64_t w, uint64_t h) {
+    uint64_t row;
+    uint64_t col;
+    uint64_t rows;
+    uint64_t cols;
+    uint64_t adv;
+    uint64_t lead;
+    if (!fb_active || !fb_output_enabled || !view_bound || w == 0ULL || h == 0ULL) {
+        return;
+    }
+    adv = font_char_advance();
+    lead = font_line_leading();
+    if (adv == 0ULL) {
+        adv = 8ULL;
+    }
+    if (lead == 0ULL) {
+        lead = 14ULL;
+    }
+    rows = keep_used < max_rows ? keep_used : max_rows;
+    cols = max_cols < CONSOLE_KEEP_COLS ? max_cols : CONSOLE_KEEP_COLS;
+    for (row = 0ULL; row < rows; row++) {
+        for (col = 0ULL; col < cols; col++) {
+            uint64_t gx = font_cell_x(col);
+            uint64_t gy = font_cell_y(row);
+            char ch;
+            if (gx + adv <= x || gy + lead <= y || gx >= x + w || gy >= y + h) {
+                continue;
+            }
+            ch = keep_buf[row][col];
+            if (ch == 0) {
+                ch = ' ';
+            }
+            font_draw_glyph(gx, gy, ch, fg_color, bg_color);
+        }
+    }
+}
+
 void console_replay_viewport(void) {
     uint64_t row;
     uint64_t col;

@@ -89,18 +89,9 @@ void gui_desktop_input_mouse(int32_t x, int32_t y, uint8_t buttons) {
         int32_t dy = y - drag_my;
         uint64_t wx;
         uint64_t wy;
-        uint64_t ww;
-        uint64_t wh;
-        if (widget_window_rect(drag_id, &wx, &wy, &ww, &wh) == 0) {
-            int32_t nx = (int32_t)wx + dx;
-            int32_t ny = (int32_t)wy + dy;
-            if (nx < 0) {
-                nx = 0;
-            }
-            if (ny < (int32_t)DESKTOP_BAR_H) {
-                ny = (int32_t)DESKTOP_BAR_H;
-            }
-            (void)gui_window_move(drag_id, (uint64_t)nx, (uint64_t)ny);
+        if (widget_window_rect(drag_id, &wx, &wy, 0, 0) == 0) {
+            window_drag_step_locked((int32_t)drag_id, (int32_t)wx + dx, (int32_t)wy + dy, (int32_t)DESKTOP_BAR_H,
+                                    (int32_t)fb.width, (int32_t)fb.height);
             drag_mx = x;
             drag_my = y;
             gui_desktop_present_damage();

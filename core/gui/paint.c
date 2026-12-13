@@ -1,4 +1,32 @@
 #include "desktop_internal.h"
+#include "widget_internal.h"
+
+static int clip_on;
+static int32_t clip_x;
+static int32_t clip_y;
+static int32_t clip_w;
+static int32_t clip_h;
+
+static int span_hits(int32_t x, int32_t y, int32_t w, int32_t h, int32_t dx, int32_t dy, int32_t dw, int32_t dh) {
+    if (w <= 0 || h <= 0 || dw <= 0 || dh <= 0) {
+        return 0;
+    }
+    if (x + w <= dx || y + h <= dy || x >= dx + dw || y >= dy + dh) {
+        return 0;
+    }
+    return 1;
+}
+
+void paint_clipped_fill(int32_t rx, int32_t ry, int32_t rw, int32_t rh, int32_t dx, int32_t dy, int32_t dw, int32_t dh,
+                        uint32_t color) {
+    int32_t x0 = rx > dx ? rx : dx;
+    int32_t y0 = ry > dy ? ry : dy;
+    int32_t x1 = (rx + rw) < (dx + dw) ? (rx + rw) : (dx + dw);
+    int32_t y1 = (ry + rh) < (dy + dh) ? (ry + rh) : (dy + dh);
+    if (x1 > x0 && y1 > y0) {
+        (void)libgui_surface_fill((uint64_t)x0, (uint64_t)y0, (uint64_t)(x1 - x0), (uint64_t)(y1 - y0), color);
+    }
+}
 
 static uint64_t term_cx;
 static uint64_t term_cy;
@@ -220,8 +248,13 @@ void paint_top_bar(uint64_t sw) {
     uint32_t fg = col_text();
     uint32_t muted = col_muted();
     uint64_t right = sw > 220ULL ? sw - 220ULL : 8ULL;
-    (void)libgui_surface_fill(0ULL, 0ULL, sw, DESKTOP_BAR_H, bar);
-    (void)libgui_surface_fill(0ULL, DESKTOP_BAR_H - 1ULL, sw, 1ULL, col_line());
+    if (clip_on) {
+        paint_clipped_fill(0, 0, (int32_t)sw, (int32_t)DESKTOP_BAR_H, clip_x, clip_y, clip_w, clip_h, bar);
+        paint_clipped_fill(0, (int32_t)DESKTOP_BAR_H - 1, (int32_t)sw, 1, clip_x, clip_y, clip_w, clip_h, col_line());
+    } else {
+        (void)libgui_surface_fill(0ULL, 0ULL, sw, DESKTOP_BAR_H, bar);
+        (void)libgui_surface_fill(0ULL, DESKTOP_BAR_H - 1ULL, sw, 1ULL, col_line());
+    }
     draw_str(10ULL, 8ULL, "Kernel x86_64", fg, bar);
     draw_str(160ULL, 8ULL, theme_name(), col_accent(), bar);
     draw_str(230ULL, 8ULL, "Free pages", muted, bar);
@@ -253,8 +286,17 @@ void paint_window_chrome(uint32_t id, const char *title, uint32_t client) {
     form.border_color = frame;
     form.client_color = client;
     eh = form.minimized ? form.title_h + form.border_px * 2 : form.h;
-    libgui_form_paint_damaged(&form, form.x, form.y, form.w, eh);
-    draw_str((uint64_t)form.x + 10ULL, (uint64_t)form.y + 8ULL, title, col_text(), title_c);
+    if (clip_on) {
+        if (!span_hits(form.x, form.y, form.w, eh, clip_x, clip_y, clip_w, clip_h)) {
+            return;
+        }
+        libgui_form_paint_damaged(&form, clip_x, clip_y, clip_w, clip_h);
+    } else {
+        libgui_form_paint_damaged(&form, form.x, form.y, form.w, eh);
+    }
+    if (!clip_on || span_hits(form.x + 8, form.y + 4, 180, 16, clip_x, clip_y, clip_w, clip_h)) {
+        draw_str((uint64_t)form.x + 10ULL, (uint64_t)form.y + 8ULL, title, col_text(), title_c);
+    }
 }
 
 void paint_sysmon(uint64_t sw, uint64_t sh) {
@@ -282,21 +324,33 @@ void paint_sysmon(uint64_t sw, uint64_t sh) {
     cx = x + DESKTOP_PAD;
     cy = y + GUI_TITLE_PX + 8ULL;
     stats = pmm_get_stats();
-    draw_str(cx, cy, "Architecture  64-bit", col_text(), bg);
+    if (!clip_on || span_hits((int32_t)cx, (int32_t)cy, 220, (int32_t)lead, clip_x, clip_y, clip_w, clip_h)) {
+        draw_str(cx, cy, "Architecture  64-bit", col_text(), bg);
+    }
     cy += lead;
-    draw_str(cx, cy, "Base", col_muted(), bg);
-    draw_hex64(cx + 50ULL, cy, variant_kernel_base(), col_text(), bg);
+    if (!clip_on || span_hits((int32_t)cx, (int32_t)cy, 220, (int32_t)lead, clip_x, clip_y, clip_w, clip_h)) {
+        draw_str(cx, cy, "Base", col_muted(), bg);
+        draw_hex64(cx + 50ULL, cy, variant_kernel_base(), col_text(), bg);
+    }
     cy += lead;
-    draw_str(cx, cy, "Free pages", col_muted(), bg);
-    draw_u64(cx + 100ULL, cy, stats.free_pages, col_text(), bg);
+    if (!clip_on || span_hits((int32_t)cx, (int32_t)cy, 220, (int32_t)lead, clip_x, clip_y, clip_w, clip_h)) {
+        draw_str(cx, cy, "Free pages", col_muted(), bg);
+        draw_u64(cx + 100ULL, cy, stats.free_pages, col_text(), bg);
+    }
     cy += lead;
-    draw_str(cx, cy, "Tasks", col_muted(), bg);
-    draw_u64(cx + 60ULL, cy, (uint64_t)sched_runnable_count(), col_text(), bg);
+    if (!clip_on || span_hits((int32_t)cx, (int32_t)cy, 160, (int32_t)lead, clip_x, clip_y, clip_w, clip_h)) {
+        draw_str(cx, cy, "Tasks", col_muted(), bg);
+        draw_u64(cx + 60ULL, cy, (uint64_t)sched_runnable_count(), col_text(), bg);
+    }
     cy += lead;
-    draw_str(cx, cy, "Jobs", col_muted(), bg);
-    draw_u64(cx + 50ULL, cy, (uint64_t)job_count(), col_text(), bg);
+    if (!clip_on || span_hits((int32_t)cx, (int32_t)cy, 160, (int32_t)lead, clip_x, clip_y, clip_w, clip_h)) {
+        draw_str(cx, cy, "Jobs", col_muted(), bg);
+        draw_u64(cx + 50ULL, cy, (uint64_t)job_count(), col_text(), bg);
+    }
     cy += lead;
-    draw_str(cx, cy, "GPU  Limine Linear FB", col_text(), bg);
+    if (!clip_on || span_hits((int32_t)cx, (int32_t)cy, 220, (int32_t)lead, clip_x, clip_y, clip_w, clip_h)) {
+        draw_str(cx, cy, "GPU  Limine Linear FB", col_text(), bg);
+    }
     cy += lead + 4ULL;
     if (stats.total_pages == 0ULL) {
         pct = 0U;
@@ -305,10 +359,20 @@ void paint_sysmon(uint64_t sw, uint64_t sh) {
     } else {
         pct = (uint32_t)((stats.free_pages * 100ULL) / stats.total_pages);
     }
-    (void)libgui_surface_fill(cx, cy, w > 32ULL ? w - 32ULL : 8ULL, 8ULL, col_line());
+    if (clip_on) {
+        paint_clipped_fill((int32_t)cx, (int32_t)cy, w > 32ULL ? (int32_t)(w - 32ULL) : 8, 8, clip_x, clip_y, clip_w,
+                           clip_h, col_line());
+    } else {
+        (void)libgui_surface_fill(cx, cy, w > 32ULL ? w - 32ULL : 8ULL, 8ULL, col_line());
+    }
     if (pct > 0U && w > 32ULL) {
         uint64_t fill = ((w - 32ULL) * (uint64_t)pct) / 100ULL;
-        (void)libgui_surface_fill(cx, cy, fill == 0ULL ? 1ULL : fill, 8ULL, col_accent());
+        if (clip_on) {
+            paint_clipped_fill((int32_t)cx, (int32_t)cy, (int32_t)(fill == 0ULL ? 1ULL : fill), 8, clip_x, clip_y, clip_w,
+                               clip_h, col_accent());
+        } else {
+            (void)libgui_surface_fill(cx, cy, fill == 0ULL ? 1ULL : fill, 8ULL, col_accent());
+        }
     }
 }
 
@@ -323,7 +387,12 @@ void paint_about(void) {
     }
     bg = col_panel();
     paint_window_chrome(about_id, "About", bg);
-    draw_str(x + DESKTOP_PAD, y + GUI_TITLE_PX + 10ULL, "Pixel desktop on Limine FB", col_text(), bg);
+    if (!clip_on || span_hits((int32_t)(x + DESKTOP_PAD), (int32_t)(y + GUI_TITLE_PX + 10ULL), 240, 16, clip_x, clip_y,
+                              clip_w, clip_h)) {
+        draw_str(x + DESKTOP_PAD, y + GUI_TITLE_PX + 10ULL, "Pixel desktop on Limine FB", col_text(), bg);
+    }
+    (void)w;
+    (void)h;
 }
 
 void paint_dock(uint64_t sw, uint64_t sh) {
@@ -338,12 +407,27 @@ void paint_dock(uint64_t sw, uint64_t sh) {
     } else if (about_id != 0xFFFFFFFFU && widget_focus() == about_id) {
         slot = 2;
     }
-    libgui_taskbar_paint_damaged(&bar, bar.x, bar.y, bar.w, bar.h, slot);
+    if (clip_on) {
+        libgui_taskbar_paint_damaged(&bar, clip_x, clip_y, clip_w, clip_h, slot);
+    } else {
+        libgui_taskbar_paint_damaged(&bar, bar.x, bar.y, bar.w, bar.h, slot);
+    }
     pill_y = bar.y + 8;
-    draw_str((uint64_t)bar.term_x + 8ULL, (uint64_t)pill_y, "Terminal", col_text(), slot == 0 ? col_accent() : rgb(30, 41, 59));
-    draw_str((uint64_t)bar.sysmon_x + 8ULL, (uint64_t)pill_y, "System Monitor", col_text(), slot == 1 ? col_accent() : rgb(30, 41, 59));
-    draw_str((uint64_t)bar.about_x + 8ULL, (uint64_t)pill_y, "About", col_text(), slot == 2 ? col_accent() : rgb(30, 41, 59));
-    draw_str((uint64_t)bar.theme_x + 8ULL, (uint64_t)pill_y, theme_name(), col_text(), rgb(30, 41, 59));
+    if (!clip_on || span_hits(bar.term_x, pill_y, bar.term_w, 16, clip_x, clip_y, clip_w, clip_h)) {
+        draw_str((uint64_t)bar.term_x + 8ULL, (uint64_t)pill_y, "Terminal", col_text(),
+                 slot == 0 ? col_accent() : rgb(30, 41, 59));
+    }
+    if (!clip_on || span_hits(bar.sysmon_x, pill_y, bar.sysmon_w, 16, clip_x, clip_y, clip_w, clip_h)) {
+        draw_str((uint64_t)bar.sysmon_x + 8ULL, (uint64_t)pill_y, "System Monitor", col_text(),
+                 slot == 1 ? col_accent() : rgb(30, 41, 59));
+    }
+    if (!clip_on || span_hits(bar.about_x, pill_y, bar.about_w, 16, clip_x, clip_y, clip_w, clip_h)) {
+        draw_str((uint64_t)bar.about_x + 8ULL, (uint64_t)pill_y, "About", col_text(),
+                 slot == 2 ? col_accent() : rgb(30, 41, 59));
+    }
+    if (!clip_on || span_hits(bar.theme_x, pill_y, bar.theme_w, 16, clip_x, clip_y, clip_w, clip_h)) {
+        draw_str((uint64_t)bar.theme_x + 8ULL, (uint64_t)pill_y, theme_name(), col_text(), rgb(30, 41, 59));
+    }
 }
 
 void bind_terminal(void) {
@@ -367,19 +451,70 @@ void bind_terminal(void) {
                 term_bound == 0)
                    ? 1
                    : 0;
-    if (geometry && cw > 0 && ch > 0) {
-        (void)libgui_surface_fill((uint64_t)cx, (uint64_t)cy, (uint64_t)cw, (uint64_t)ch, bg);
-        term_cx = (uint64_t)cx;
-        term_cy = (uint64_t)cy;
-        term_cw = (uint64_t)cw;
-        term_ch = (uint64_t)ch;
-        term_bound = 1;
-    }
+    term_cx = (uint64_t)cx;
+    term_cy = (uint64_t)cy;
+    term_cw = (uint64_t)cw;
+    term_ch = (uint64_t)ch;
+    term_bound = 1;
+    (void)bg;
     console_set_palette(0xE2E8F0U, 0x0B1220U);
     console_set_viewport((uint64_t)cx, (uint64_t)cy, (uint64_t)cw, (uint64_t)ch);
-    if (geometry) {
+    if (clip_on) {
+        console_replay_clipped((uint64_t)clip_x, (uint64_t)clip_y, (uint64_t)clip_w, (uint64_t)clip_h);
+    } else if (geometry) {
         console_replay_viewport();
     }
+}
+
+static void paint_window_layer(int32_t win_id, int32_t dx, int32_t dy, int32_t dw, int32_t dh) {
+    struct gui_window *w = window_slot_active(win_id);
+    int32_t wh;
+    (void)dx;
+    (void)dy;
+    (void)dw;
+    (void)dh;
+    if (!w) {
+        return;
+    }
+    wh = window_current_height(w);
+    if (!span_hits((int32_t)w->x, (int32_t)w->y, (int32_t)w->w, wh, clip_x, clip_y, clip_w, clip_h)) {
+        return;
+    }
+    if ((uint32_t)win_id == term_id) {
+        bind_terminal();
+    } else if ((uint32_t)win_id == sys_id) {
+        paint_sysmon(0ULL, 0ULL);
+    } else if ((uint32_t)win_id == about_id) {
+        paint_about();
+    }
+}
+
+void paint_window_occluded(int32_t win_id, int32_t dx, int32_t dy, int32_t dw, int32_t dh) {
+    struct gui_window *w = window_slot_active(win_id);
+    int32_t wh;
+    int32_t j;
+    if (!w) {
+        return;
+    }
+    wh = window_current_height(w);
+    paint_window_layer(win_id, dx, dy, dw, dh);
+    for (j = 0; j < (int32_t)GUI_WINDOW_MAX; j++) {
+        struct gui_window *top;
+        int32_t th;
+        if (j == win_id) {
+            continue;
+        }
+        top = window_slot_active(j);
+        if (!top || top->z <= w->z) {
+            continue;
+        }
+        th = window_current_height(top);
+        if (!span_hits((int32_t)top->x, (int32_t)top->y, (int32_t)top->w, th, dx, dy, dw, dh)) {
+            continue;
+        }
+        paint_window_layer(j, dx, dy, dw, dh);
+    }
+    (void)wh;
 }
 
 void paint_damage_span(int32_t dx, int32_t dy, int32_t dw, int32_t dh) {
@@ -387,40 +522,60 @@ void paint_damage_span(int32_t dx, int32_t dy, int32_t dw, int32_t dh) {
     libgui_taskbar_t bar;
     int32_t sw;
     int32_t sh;
-    int32_t slot;
+    int32_t order[GUI_WINDOW_MAX];
+    int32_t n;
+    int32_t i;
+    int32_t j;
     if (!fb.ready || dw <= 0 || dh <= 0) {
         return;
     }
     sw = (int32_t)fb.width;
     sh = (int32_t)fb.height;
+    clip_on = 1;
+    clip_x = dx;
+    clip_y = dy;
+    clip_w = dw;
+    clip_h = dh;
     libgui_desktop_set_palette(&desktop_layer, col_desktop(), rgb(30, 41, 59), col_accent());
     if (!wallpaper_rect_obscured((uint64_t)dx, (uint64_t)dy, (uint64_t)dw, (uint64_t)dh, (uint64_t)sw, (uint64_t)sh)) {
         libgui_desktop_paint_damaged(&desktop_layer, dx, dy, dw, dh);
     }
-    if (dy < (int32_t)DESKTOP_BAR_H && dy + dh > 0) {
+    if (span_hits(0, 0, sw, (int32_t)DESKTOP_BAR_H, dx, dy, dw, dh)) {
         paint_top_bar((uint64_t)sw);
     }
-    if (desktop_window_intersects(sys_id)) {
-        paint_sysmon((uint64_t)sw, (uint64_t)sh);
+    n = 0;
+    for (i = 0; i < (int32_t)GUI_WINDOW_MAX; i++) {
+        if (window_slot_active(i)) {
+            order[n] = i;
+            n++;
+        }
     }
-    if (about_id != 0xFFFFFFFFU && desktop_window_intersects(about_id)) {
-        paint_about();
+    for (i = 0; i < n; i++) {
+        for (j = i + 1; j < n; j++) {
+            if (windows[order[j]].z < windows[order[i]].z) {
+                int32_t tmp = order[i];
+                order[i] = order[j];
+                order[j] = tmp;
+            }
+        }
     }
-    if (desktop_window_intersects(term_id)) {
-        bind_terminal();
+    for (i = 0; i < n; i++) {
+        struct gui_window *w = window_slot_active(order[i]);
+        int32_t wh;
+        if (!w) {
+            continue;
+        }
+        wh = window_current_height(w);
+        if (!span_hits((int32_t)w->x, (int32_t)w->y, (int32_t)w->w, wh, dx, dy, dw, dh)) {
+            continue;
+        }
+        paint_window_occluded(order[i], dx, dy, dw, dh);
     }
     libgui_taskbar_layout(&bar, sw, sh, (int32_t)DESKTOP_DOCK_H, 40, 8);
-    if (dx < bar.x + bar.w && dx + dw > bar.x && dy < bar.y + bar.h && dy + dh > bar.y) {
-        libgui_taskbar_set_palette(&bar, col_panel(), col_line(), col_accent(), rgb(30, 41, 59), col_text());
-        slot = 0;
-        if (widget_focus() == sys_id) {
-            slot = 1;
-        } else if (about_id != 0xFFFFFFFFU && widget_focus() == about_id) {
-            slot = 2;
-        }
-        libgui_taskbar_paint_damaged(&bar, dx, dy, dw, dh, slot);
+    if (span_hits(bar.x, bar.y, bar.w, bar.h, dx, dy, dw, dh)) {
         paint_dock((uint64_t)sw, (uint64_t)sh);
     }
+    clip_on = 0;
 }
 
 void layout_windows(uint64_t sw, uint64_t sh) {

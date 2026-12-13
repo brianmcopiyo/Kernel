@@ -42,98 +42,141 @@ int widget_cycle_focus(void) {
     return -1;
 }
 
-uint32_t widget_hit_test(uint64_t x, uint64_t y, uint32_t *out_id) {
-    uint32_t best = GUI_WINDOW_MAX;
+static int32_t drag_clamp(int32_t v, int32_t lo, int32_t hi) {
+    if (hi < lo) {
+        return lo;
+    }
+    if (v < lo) {
+        return lo;
+    }
+    if (v > hi) {
+        return hi;
+    }
+    return v;
+}
+
+struct gui_window *window_slot_active(int32_t id) {
+    if (id < 0 || (uint32_t)id >= GUI_WINDOW_MAX || windows[id].used == 0U) {
+        return 0;
+    }
+    return &windows[id];
+}
+
+int32_t window_current_height(const struct gui_window *win) {
+    return (int32_t)window_height(win);
+}
+
+static int32_t form_hit_region(const struct gui_window *win, int32_t px, int32_t py) {
+    libgui_form_t form;
+    uint32_t id;
+    if (!win) {
+        return LIBGUI_FORM_HIT_NONE;
+    }
+    id = (uint32_t)(win - windows);
+    if (widget_fill_form(id, &form) != 0) {
+        return LIBGUI_FORM_HIT_NONE;
+    }
+    return libgui_form_hit(&form, px, py);
+}
+
+int32_t topmost_window_hit_test(int32_t px, int32_t py, int32_t *out_region) {
+    int32_t best_id = -1;
     uint32_t best_z = 0U;
-    uint32_t i;
-    uint32_t found = 0U;
+    int32_t best_region = 0;
+    int32_t i;
+    for (i = 0; i < (int32_t)GUI_WINDOW_MAX; i++) {
+        struct gui_window *w = window_slot_active(i);
+        int32_t reg;
+        if (!w) {
+            continue;
+        }
+        reg = form_hit_region(w, px, py);
+        if (reg != 0 && (best_id < 0 || w->z > best_z)) {
+            best_id = i;
+            best_z = w->z;
+            best_region = reg;
+        }
+    }
+    if (out_region) {
+        *out_region = best_region;
+    }
+    return best_id;
+}
+
+void window_drag_step_locked(int32_t win_id, int32_t new_x, int32_t new_y, int32_t min_y, int32_t max_w, int32_t max_h) {
+    struct gui_window *w = window_slot_active(win_id);
+    int32_t old_x;
+    int32_t old_y;
+    int32_t ww;
+    int32_t wh;
+    int32_t cx;
+    int32_t cy;
+    int32_t limit_x;
+    int32_t limit_y;
+    if (!w) {
+        return;
+    }
+    old_x = (int32_t)w->x;
+    old_y = (int32_t)w->y;
+    ww = (int32_t)w->w;
+    wh = window_current_height(w);
+    limit_x = max_w - ww > 0 ? max_w - ww : 0;
+    limit_y = max_h - wh > min_y ? max_h - wh : min_y;
+    cx = drag_clamp(new_x, 0, limit_x);
+    cy = drag_clamp(new_y, min_y, limit_y);
+    if (cx == old_x && cy == old_y) {
+        return;
+    }
+    w->x = (uint64_t)cx;
+    w->y = (uint64_t)cy;
+    w->maximized = 0U;
+    (void)damage_add_rect((uint64_t)old_x, (uint64_t)old_y, (uint64_t)ww, (uint64_t)wh);
+    (void)damage_add_rect((uint64_t)cx, (uint64_t)cy, (uint64_t)ww, (uint64_t)wh);
+}
+
+static uint32_t map_form_hit(int32_t hit) {
+    if (hit == LIBGUI_FORM_HIT_CLOSE) {
+        return GUI_HIT_CLOSE;
+    }
+    if (hit == LIBGUI_FORM_HIT_MAX) {
+        return GUI_HIT_MAXIMIZE;
+    }
+    if (hit == LIBGUI_FORM_HIT_MIN) {
+        return GUI_HIT_MINIMIZE;
+    }
+    if (hit == LIBGUI_FORM_HIT_RESIZE) {
+        return GUI_HIT_RESIZE;
+    }
+    if (hit == LIBGUI_FORM_HIT_TITLE) {
+        return GUI_HIT_TITLE;
+    }
+    if (hit == LIBGUI_FORM_HIT_CLIENT) {
+        return GUI_HIT_CLIENT;
+    }
+    return GUI_HIT_NONE;
+}
+
+uint32_t widget_hit_test(uint64_t x, uint64_t y, uint32_t *out_id) {
+    int32_t region = 0;
+    int32_t id = topmost_window_hit_test((int32_t)x, (int32_t)y, &region);
     if (out_id) {
-        *out_id = GUI_WINDOW_MAX;
+        *out_id = id < 0 ? GUI_WINDOW_MAX : (uint32_t)id;
     }
-    for (i = 0U; i < GUI_WINDOW_MAX; i++) {
-        uint64_t x1;
-        uint64_t y1;
-        uint64_t h;
-        if (windows[i].used == 0U) {
-            continue;
-        }
-        h = window_height(&windows[i]);
-        if (windows[i].x > (~0ULL - windows[i].w) || windows[i].y > (~0ULL - h)) {
-            continue;
-        }
-        x1 = windows[i].x + windows[i].w;
-        y1 = windows[i].y + h;
-        if (x < windows[i].x || y < windows[i].y || x >= x1 || y >= y1) {
-            continue;
-        }
-        if (!found || windows[i].z >= best_z) {
-            best = i;
-            best_z = windows[i].z;
-            found = 1U;
-        }
-    }
-    if (!found) {
+    if (id < 0) {
         return GUI_HIT_NONE;
     }
-    if (out_id) {
-        *out_id = best;
-    }
-    {
-        libgui_form_t form;
-        int hit;
-        if (widget_fill_form(best, &form) != 0) {
-            return GUI_HIT_NONE;
-        }
-        hit = libgui_form_hit(&form, (int32_t)x, (int32_t)y);
-        if (hit == LIBGUI_FORM_HIT_CLOSE) {
-            return GUI_HIT_CLOSE;
-        }
-        if (hit == LIBGUI_FORM_HIT_MAX) {
-            return GUI_HIT_MAXIMIZE;
-        }
-        if (hit == LIBGUI_FORM_HIT_MIN) {
-            return GUI_HIT_MINIMIZE;
-        }
-        if (hit == LIBGUI_FORM_HIT_RESIZE) {
-            return GUI_HIT_RESIZE;
-        }
-        if (hit == LIBGUI_FORM_HIT_TITLE) {
-            return GUI_HIT_TITLE;
-        }
-        if (hit == LIBGUI_FORM_HIT_CLIENT) {
-            return GUI_HIT_CLIENT;
-        }
-        return GUI_HIT_NONE;
-    }
+    return map_form_hit(region);
 }
 
 int widget_window_move(uint32_t id, uint64_t x, uint64_t y) {
-    struct gui_rect req;
-    struct gui_rect hit;
     uint64_t sw;
     uint64_t sh;
     if (id >= GUI_WINDOW_MAX || windows[id].used == 0U) {
         gui_set_status(GUI_STATUS_RANGE);
         return -1;
     }
-    (void)surface_damage(windows[id].x, windows[id].y, windows[id].w, window_height(&windows[id]));
     surface_extent(&sw, &sh, 0, 0);
-    req.x = x;
-    req.y = y;
-    req.w = windows[id].w;
-    req.h = window_height(&windows[id]);
-    hit.x = 0ULL;
-    hit.y = 0ULL;
-    hit.w = sw;
-    hit.h = sh;
-    if (!surface_intersect(req, hit, &hit)) {
-        gui_set_status(GUI_STATUS_RANGE);
-        return -1;
-    }
-    windows[id].x = hit.x;
-    windows[id].y = hit.y;
-    windows[id].maximized = 0U;
-    (void)surface_damage(hit.x, hit.y, hit.w, hit.h);
+    window_drag_step_locked((int32_t)id, (int32_t)x, (int32_t)y, 0, (int32_t)sw, (int32_t)sh);
     gui_set_status(GUI_STATUS_OK);
     return 0;
 }
