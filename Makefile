@@ -57,6 +57,7 @@ BIT64_SUBSYSTEM_SRCS := \
 	core/audit.c \
 	core/ipc.c \
 	core/syncprim.c \
+	core/coreinv.c \
 	drivers/devreg.c \
 	core/memory.c \
 	core/memory/pool.c \

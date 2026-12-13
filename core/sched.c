@@ -216,7 +216,10 @@ uint64_t sched_sleeps_total(void) {
 }
 
 const struct sched_task *sched_task(uint32_t id) {
-    return &sched_tasks[id % SCHED_TASK_COUNT];
+    if (id >= SCHED_TASK_COUNT) {
+        return 0;
+    }
+    return &sched_tasks[id];
 }
 
 const struct sched_cpu_stats *sched_cpu_stats(uint32_t cpu) {

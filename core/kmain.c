@@ -31,6 +31,7 @@
 #include "audit.h"
 #include "ipc.h"
 #include "syncprim.h"
+#include "coreinv.h"
 #include "../drivers/devreg.h"
 #include "../arch/variant.h"
 
@@ -182,7 +183,8 @@ void kmain(void) {
     ipc_init();
     syncprim_init();
     devreg_init();
-    uart16550_puts(COM1_BASE_PORT, "DMA, audit, IPC, sync, and device registry initialized.\n");
+    coreinv_init();
+    uart16550_puts(COM1_BASE_PORT, "DMA, audit, IPC, sync, device registry, and core invariants initialized.\n");
 
     mem_init();
     uart16550_puts(COM1_BASE_PORT, "Memory pools initialized.\n");
