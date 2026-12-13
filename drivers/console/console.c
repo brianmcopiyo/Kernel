@@ -2,9 +2,7 @@
 #include "../gpu/font.h"
 #include "../gpu/framebuffer.h"
 #include "../serial/uart16550.h"
-
-#define CONSOLE_MARGIN_X 16ULL
-#define CONSOLE_MARGIN_Y 16ULL
+#include <stddef.h>
 
 enum console_ansi_state {
     ANSI_NONE = 0,
@@ -24,20 +22,45 @@ static enum console_ansi_state ansi_state = ANSI_NONE;
 static char ansi_buf[32];
 static size_t ansi_len = 0;
 
+static void console_recompute_grid(const struct framebuffer_info *fb) {
+    uint64_t mx = font_margin_x();
+    uint64_t my = font_margin_y();
+    uint64_t mr = font_margin_right();
+    uint64_t mb = font_margin_bottom();
+    uint64_t adv = font_char_advance();
+    uint64_t lead = font_line_leading();
+    if (!fb || !fb->ready || adv == 0ULL || lead == 0ULL) {
+        fb_active = 0;
+        max_cols = 0;
+        max_rows = 0;
+        return;
+    }
+    if (fb->width <= mx + mr || fb->height <= my + mb) {
+        fb_active = 0;
+        max_cols = 0;
+        max_rows = 0;
+        return;
+    }
+    fb_active = 1;
+    max_cols = (fb->width - mx - mr) / adv;
+    max_rows = (fb->height - my - mb) / lead;
+}
+
 static void __attribute__((no_caller_saved_registers)) console_newline(void) {
     cursor_col = 0;
     cursor_row++;
     if (fb_active && max_rows > 0 && cursor_row >= max_rows) {
         struct framebuffer_info fb = framebuffer_get_info();
-        uint64_t row_bytes = fb.pitch * FONT_GLYPH_HEIGHT;
+        uint64_t lead = font_line_leading();
+        uint64_t row_bytes = fb.pitch * lead;
         uint8_t *base = (uint8_t *)fb.address;
         uint64_t total_rows_px = fb.height;
-        if (total_rows_px > FONT_GLYPH_HEIGHT) {
-            uint64_t copy_bytes = (total_rows_px - FONT_GLYPH_HEIGHT) * fb.pitch;
+        if (total_rows_px > lead) {
+            uint64_t copy_bytes = (total_rows_px - lead) * fb.pitch;
             for (uint64_t i = 0; i < copy_bytes; i++) {
                 base[i] = base[i + row_bytes];
             }
-            framebuffer_fill_rect(0, fb.height - FONT_GLYPH_HEIGHT, fb.width, FONT_GLYPH_HEIGHT, bg_color);
+            framebuffer_fill_rect(0, fb.height - lead, fb.width, lead, bg_color);
         }
         cursor_row = max_rows - 1;
     }
@@ -140,9 +163,7 @@ static void __attribute__((no_caller_saved_registers)) console_draw_char(char c)
     if (c == '\b') {
         if (cursor_col > 0) {
             cursor_col--;
-            uint64_t px = CONSOLE_MARGIN_X + (cursor_col * FONT_GLYPH_WIDTH);
-            uint64_t py = CONSOLE_MARGIN_Y + (cursor_row * FONT_GLYPH_HEIGHT);
-            font_draw_glyph(px, py, ' ', fg_color, bg_color);
+            font_draw_glyph(font_cell_x(cursor_col), font_cell_y(cursor_row), ' ', fg_color, bg_color);
         }
         return;
     }
@@ -151,27 +172,23 @@ static void __attribute__((no_caller_saved_registers)) console_draw_char(char c)
         console_newline();
     }
 
-    uint64_t px = CONSOLE_MARGIN_X + (cursor_col * FONT_GLYPH_WIDTH);
-    uint64_t py = CONSOLE_MARGIN_Y + (cursor_row * FONT_GLYPH_HEIGHT);
-    font_draw_glyph(px, py, c, fg_color, bg_color);
+    font_draw_glyph(font_cell_x(cursor_col), font_cell_y(cursor_row), c, fg_color, bg_color);
     cursor_col++;
 }
 
 void console_init(uint32_t fg_rgb, uint32_t bg_rgb) {
     struct framebuffer_info fb = framebuffer_get_info();
-    if (fb.ready && fb.width > (CONSOLE_MARGIN_X * 2) && fb.height > (CONSOLE_MARGIN_Y * 2)) {
-        fb_active = 1;
+    font_layout_init();
+    console_recompute_grid(&fb);
+    if (fb_active) {
         fg_color = framebuffer_pack_rgb((uint8_t)((fg_rgb >> 16) & 0xFFU),
                                         (uint8_t)((fg_rgb >> 8) & 0xFFU),
                                         (uint8_t)(fg_rgb & 0xFFU));
         bg_color = framebuffer_pack_rgb((uint8_t)((bg_rgb >> 16) & 0xFFU),
                                         (uint8_t)((bg_rgb >> 8) & 0xFFU),
                                         (uint8_t)(bg_rgb & 0xFFU));
-        max_cols = (fb.width - (CONSOLE_MARGIN_X * 2)) / FONT_GLYPH_WIDTH;
-        max_rows = (fb.height - (CONSOLE_MARGIN_Y * 2)) / FONT_GLYPH_HEIGHT;
         framebuffer_clear(bg_color);
     } else {
-        fb_active = 0;
         fg_color = framebuffer_pack_rgb((uint8_t)((fg_rgb >> 16) & 0xFFU),
                                         (uint8_t)((fg_rgb >> 8) & 0xFFU),
                                         (uint8_t)(fg_rgb & 0xFFU));
@@ -218,18 +235,14 @@ void console_get_dimensions(uint64_t *cols, uint64_t *rows) {
 
 void console_refresh_display(void) {
     struct framebuffer_info fb = framebuffer_get_info();
-    if (fb.ready && fb.width > (CONSOLE_MARGIN_X * 2) && fb.height > (CONSOLE_MARGIN_Y * 2)) {
-        fb_active = 1;
-        max_cols = (fb.width - (CONSOLE_MARGIN_X * 2)) / FONT_GLYPH_WIDTH;
-        max_rows = (fb.height - (CONSOLE_MARGIN_Y * 2)) / FONT_GLYPH_HEIGHT;
+    console_recompute_grid(&fb);
+    if (fb_active) {
         if (cursor_col >= max_cols) {
             cursor_col = 0;
         }
         if (cursor_row >= max_rows) {
             cursor_row = max_rows > 0 ? max_rows - 1 : 0;
         }
-    } else {
-        fb_active = 0;
     }
 }
 

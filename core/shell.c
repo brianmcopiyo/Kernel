@@ -24,6 +24,7 @@
 #include "syncprim.h"
 #include "coreinv.h"
 #include "condiag.h"
+#include "textmetric.h"
 #include "../drivers/devreg.h"
 #include "../arch/x86_64/gdt.h"
 #include "../arch/x86_64/tss.h"
@@ -184,6 +185,7 @@ static const char *const shell_command_names[] = {
     "coreinv",
     "inv",
     "con",
+    "type",
     "store",
     "app",
     "clear",
@@ -3350,6 +3352,47 @@ static int run_con_command(void) {
     return 0;
 }
 
+static int run_type_command(void) {
+    const struct textmetric_state *st;
+    (void)textmetric_set_glyph(8ULL, 8ULL);
+    (void)textmetric_set_spacing(1ULL, 4ULL, 10ULL);
+    (void)textmetric_set_margins(16ULL, 16ULL, 16ULL, 16ULL);
+    st = textmetric_get();
+    shell_emit_raw_puts("type gw=");
+    bound64_put_dec(st ? st->glyph_w : 0ULL);
+    shell_emit_raw_puts(" gh=");
+    bound64_put_dec(st ? st->glyph_h : 0ULL);
+    shell_emit_raw_puts(" adv=");
+    bound64_put_dec(st ? st->char_adv : 0ULL);
+    shell_emit_raw_puts(" gap=");
+    bound64_put_dec(st ? st->char_gap : 0ULL);
+    shell_emit_raw_puts(" word=");
+    bound64_put_dec(st ? st->word_gap : 0ULL);
+    shell_emit_raw_puts(" lead=");
+    bound64_put_dec(st ? st->line_leading : 0ULL);
+    shell_emit_raw_puts(" margin=");
+    bound64_put_dec(st ? st->margin_left : 0ULL);
+    shell_emit_raw_puts(",");
+    bound64_put_dec(st ? st->margin_top : 0ULL);
+    shell_emit_raw_puts(",");
+    bound64_put_dec(st ? st->margin_right : 0ULL);
+    shell_emit_raw_puts(",");
+    bound64_put_dec(st ? st->margin_bottom : 0ULL);
+    shell_emit_raw_puts(" wrap=");
+    bound64_put_dec(st ? st->wrap_width : 0ULL);
+    shell_emit_raw_puts(",");
+    bound64_put_dec(st ? st->wrap_height : 0ULL);
+    shell_emit_raw_puts(" pitch=");
+    bound64_put_dec(st ? st->pitch : 0ULL);
+    shell_emit_raw_puts(" off=");
+    bound64_put_dec(textmetric_pixel_offset(2ULL, 1ULL));
+    shell_emit_raw_puts(" status=");
+    bound64_put_dec((uint64_t)(st ? st->status : 1U));
+    shell_emit_raw_putc('\n');
+    (void)textmetric_set_spacing(0ULL, 4ULL, 8ULL);
+    return 0;
+}
+
 static int run_store(const char *arg) {
     while (arg != 0 && *arg == ' ') {
         arg++;
@@ -3538,6 +3581,9 @@ static int dispatch_single_command(const char *cmd) {
     if (str_equals(cmd, "con")) {
         return run_con_command();
     }
+    if (str_equals(cmd, "type")) {
+        return run_type_command();
+    }
 
     if (store_is_session_active()) {
         char word[24];
@@ -3569,7 +3615,7 @@ static int dispatch_single_command(const char *cmd) {
     if (str_equals(cmd, "help")) {
         shell_emit_flag_puts("Commands: ");
         shell_set_color_role(COLOR_COMMAND);
-        shell_emit_puts("help, uptime, ticks, meminfo, pci, disks, readtest, ls, find, repeat, history, set, env, alias, unalias, source, stat, cat, write, append, truncate, rm, cp, mv, compress, decompress, mkdir, rmdir, cd, pwd, df, grep, head, tail, wc, sort, uniq, net, bus, time, status, dma, audit, ipc, sync, drv, coreinv, inv, con, store, app, clear, whoami, id, user, su, chmod, chown, cpu, smp, mem, gpu, arch, width, bound64, exc, pf, sched, tasks, sleep, ring, usermode, syscall, blk, rfs");
+        shell_emit_puts("help, uptime, ticks, meminfo, pci, disks, readtest, ls, find, repeat, history, set, env, alias, unalias, source, stat, cat, write, append, truncate, rm, cp, mv, compress, decompress, mkdir, rmdir, cd, pwd, df, grep, head, tail, wc, sort, uniq, net, bus, time, status, dma, audit, ipc, sync, drv, coreinv, inv, con, type, store, app, clear, whoami, id, user, su, chmod, chown, cpu, smp, mem, gpu, arch, width, bound64, exc, pf, sched, tasks, sleep, ring, usermode, syscall, blk, rfs");
         shell_set_color_role(COLOR_DATA);
         shell_emit_puts("\n");
         return 0;

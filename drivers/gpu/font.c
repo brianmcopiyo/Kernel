@@ -1,6 +1,114 @@
 #include "font.h"
 #include "framebuffer.h"
 
+static uint64_t font_gw = FONT_GLYPH_WIDTH;
+static uint64_t font_gh = FONT_GLYPH_HEIGHT;
+static uint64_t font_cgap = 0ULL;
+static uint64_t font_wgap = 4ULL;
+static uint64_t font_lead = FONT_GLYPH_HEIGHT;
+static uint64_t font_mx = FONT_MARGIN_X_DEFAULT;
+static uint64_t font_my = FONT_MARGIN_Y_DEFAULT;
+static uint64_t font_mr = FONT_MARGIN_X_DEFAULT;
+static uint64_t font_mb = FONT_MARGIN_Y_DEFAULT;
+
+void font_layout_init(void) {
+    font_gw = FONT_GLYPH_WIDTH;
+    font_gh = FONT_GLYPH_HEIGHT;
+    font_cgap = 0ULL;
+    font_wgap = 4ULL;
+    font_lead = FONT_GLYPH_HEIGHT;
+    font_mx = FONT_MARGIN_X_DEFAULT;
+    font_my = FONT_MARGIN_Y_DEFAULT;
+    font_mr = FONT_MARGIN_X_DEFAULT;
+    font_mb = FONT_MARGIN_Y_DEFAULT;
+}
+
+uint64_t font_glyph_width(void) {
+    return font_gw;
+}
+
+uint64_t font_glyph_height(void) {
+    return font_gh;
+}
+
+uint64_t font_char_gap(void) {
+    return font_cgap;
+}
+
+uint64_t font_word_gap(void) {
+    return font_wgap;
+}
+
+uint64_t font_line_leading(void) {
+    return font_lead;
+}
+
+uint64_t font_char_advance(void) {
+    return font_gw + font_cgap;
+}
+
+uint64_t font_margin_x(void) {
+    return font_mx;
+}
+
+uint64_t font_margin_y(void) {
+    return font_my;
+}
+
+uint64_t font_margin_right(void) {
+    return font_mr;
+}
+
+uint64_t font_margin_bottom(void) {
+    return font_mb;
+}
+
+uint64_t font_cell_x(uint64_t col) {
+    return font_mx + col * font_char_advance();
+}
+
+uint64_t font_cell_y(uint64_t row) {
+    return font_my + row * font_lead;
+}
+
+uint64_t font_scanline_offset(uint64_t x, uint64_t y, uint64_t pitch, uint64_t bpp) {
+    uint64_t bytes = bpp / 8ULL;
+    if (bytes == 0ULL) {
+        bytes = 4ULL;
+    }
+    return y * pitch + x * bytes;
+}
+
+int font_set_glyph_size(uint64_t width, uint64_t height) {
+    if (width == 0ULL || height == 0ULL || width > 32ULL || height > 32ULL) {
+        return -1;
+    }
+    font_gw = width;
+    font_gh = height;
+    if (font_lead < height) {
+        font_lead = height;
+    }
+    return 0;
+}
+
+int font_set_spacing(uint64_t char_gap, uint64_t word_gap, uint64_t line_leading) {
+    if (line_leading < font_gh) {
+        return -1;
+    }
+    font_cgap = char_gap;
+    font_wgap = word_gap;
+    font_lead = line_leading;
+    return 0;
+}
+
+int font_set_margins(uint64_t left, uint64_t top, uint64_t right, uint64_t bottom) {
+    font_mx = left;
+    font_my = top;
+    font_mr = right;
+    font_mb = bottom;
+    return 0;
+}
+
 const uint8_t font8x8_basic[128][8] = {
     [' ']  = { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 },
     ['!']  = { 0x18, 0x18, 0x18, 0x18, 0x18, 0x00, 0x18, 0x00 },
@@ -102,10 +210,18 @@ const uint8_t font8x8_basic[128][8] = {
 void __attribute__((no_caller_saved_registers)) font_draw_glyph(uint64_t x, uint64_t y, char c, uint32_t fg_color, uint32_t bg_color) {
     unsigned char uc = (unsigned char)c;
     const uint8_t *glyph = (uc < 128U) ? font8x8_basic[uc] : font8x8_basic['?'];
+    uint64_t rows = font_gh;
+    uint64_t cols = font_gw;
+    if (rows > FONT_GLYPH_HEIGHT) {
+        rows = FONT_GLYPH_HEIGHT;
+    }
+    if (cols > FONT_GLYPH_WIDTH) {
+        cols = FONT_GLYPH_WIDTH;
+    }
 
-    for (uint64_t row = 0; row < FONT_GLYPH_HEIGHT; row++) {
+    for (uint64_t row = 0; row < rows; row++) {
         uint8_t bits = glyph[row];
-        for (uint64_t col = 0; col < FONT_GLYPH_WIDTH; col++) {
+        for (uint64_t col = 0; col < cols; col++) {
             uint32_t color = ((bits & (0x80U >> col)) != 0) ? fg_color : bg_color;
             framebuffer_put_pixel(x + col, y + row, color);
         }
