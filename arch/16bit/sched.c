@@ -1,5 +1,6 @@
 #include "sched.h"
 #include "interrupt.h"
+#include "ipc.h"
 
 static struct sched16_task sched16_tasks[SCHED16_TASK_COUNT];
 static uint16_t sched16_ticks = 0;
@@ -49,7 +50,18 @@ static int sched16_context_ok(uint16_t cs, uint16_t ip, uint16_t ss, uint16_t sp
     if (!interrupt16_linear_ok(variant_segment_address(ss, sp))) {
         return 0;
     }
+    if (sp < SCHED16_STACK_LIMIT) {
+        return 0;
+    }
     return 1;
+}
+
+int sched16_stack_ok(uint8_t id) {
+    if (id >= SCHED16_TASK_COUNT) {
+        return 0;
+    }
+    return sched16_context_ok(sched16_tasks[id].cs, sched16_tasks[id].ip,
+                              sched16_tasks[id].ss, sched16_tasks[id].sp);
 }
 
 static void sched16_switch_to(uint8_t id) {
@@ -80,6 +92,14 @@ void sched16_init(void) {
         sched16_tasks[i].ticks = 0;
         sched16_tasks[i].preemptions = 0;
         sched16_tasks[i].wakes = 0;
+        sched16_tasks[i].flags = 0;
+        sched16_tasks[i].app_id = i;
+        sched16_tasks[i].parent = 0;
+        sched16_tasks[i].thread_id = i;
+        sched16_tasks[i].stack_limit = SCHED16_STACK_LIMIT;
+        sched16_tasks[i].exit_code = 0;
+        sched16_tasks[i].generation = 0;
+        sched16_tasks[i].waiter = 0xFFU;
     }
     sched16_ticks = 0;
     sched16_preempt_count = 0;
@@ -92,6 +112,9 @@ void sched16_init(void) {
     sched16_tasks[0].ds = 0x1000U;
     sched16_tasks[0].quantum = SCHED16_QUANTUM_DEFAULT;
     sched16_tasks[0].remaining = SCHED16_QUANTUM_DEFAULT;
+    sched16_tasks[0].stack_limit = SCHED16_STACK_LIMIT;
+    sched16_tasks[0].app_id = 0;
+    sched16_tasks[0].thread_id = 0;
     interrupt16_set_vector(SCHED16_TIMER_VECTOR, 0xF000U, 0x1C00U);
 }
 
@@ -146,8 +169,7 @@ int sched16_spawn(uint16_t cs, uint16_t ip, uint16_t ss, uint16_t sp, uint16_t d
         quantum = SCHED16_QUANTUM_DEFAULT;
     }
     for (i = 0; i < SCHED16_TASK_COUNT; i++) {
-        if (sched16_tasks[i].state == SCHED16_STATE_IDLE ||
-            sched16_tasks[i].state == SCHED16_STATE_DONE) {
+        if (sched16_tasks[i].state == SCHED16_STATE_IDLE) {
             sched16_tasks[i].state = SCHED16_STATE_READY;
             sched16_tasks[i].cs = cs;
             sched16_tasks[i].ip = variant_offset16(ip);
@@ -157,10 +179,150 @@ int sched16_spawn(uint16_t cs, uint16_t ip, uint16_t ss, uint16_t sp, uint16_t d
             sched16_tasks[i].quantum = quantum;
             sched16_tasks[i].remaining = quantum;
             sched16_tasks[i].sleep = 0;
+            sched16_tasks[i].flags = 0;
+            sched16_tasks[i].app_id = i;
+            sched16_tasks[i].parent = sched16_current_id;
+            sched16_tasks[i].thread_id = i;
+            sched16_tasks[i].stack_limit = SCHED16_STACK_LIMIT;
+            sched16_tasks[i].exit_code = 0;
+            sched16_tasks[i].generation = (uint16_t)(sched16_tasks[i].generation + 1U);
+            sched16_tasks[i].waiter = 0xFFU;
             return (int)i;
         }
     }
     return -1;
+}
+
+int sched16_spawn_bg(uint16_t cs, uint16_t ip, uint16_t ss, uint16_t sp, uint16_t ds, uint16_t quantum) {
+    int id = sched16_spawn(cs, ip, ss, sp, ds, quantum);
+    if (id < 0) {
+        return -1;
+    }
+    sched16_tasks[id].flags = (uint16_t)(sched16_tasks[id].flags | SCHED16_FLAG_BG);
+    return id;
+}
+
+uint8_t sched16_blocked_count(void) {
+    uint8_t i;
+    uint8_t n = 0;
+    for (i = 0; i < SCHED16_TASK_COUNT; i++) {
+        if (sched16_tasks[i].state == SCHED16_STATE_BLOCKED) {
+            n = (uint8_t)(n + 1U);
+        }
+    }
+    return n;
+}
+
+uint8_t sched16_exited_count(void) {
+    uint8_t i;
+    uint8_t n = 0;
+    for (i = 0; i < SCHED16_TASK_COUNT; i++) {
+        if (sched16_tasks[i].state == SCHED16_STATE_EXITED) {
+            n = (uint8_t)(n + 1U);
+        }
+    }
+    return n;
+}
+
+int sched16_set_background(uint8_t id, uint16_t on) {
+    if (id >= SCHED16_TASK_COUNT) {
+        return -1;
+    }
+    if (on) {
+        sched16_tasks[id].flags = (uint16_t)(sched16_tasks[id].flags | SCHED16_FLAG_BG);
+    } else {
+        sched16_tasks[id].flags = (uint16_t)(sched16_tasks[id].flags & (uint16_t)~SCHED16_FLAG_BG);
+    }
+    return 0;
+}
+
+uint16_t sched16_background(uint8_t id) {
+    if (id >= SCHED16_TASK_COUNT) {
+        return 0;
+    }
+    return (uint16_t)((sched16_tasks[id].flags & SCHED16_FLAG_BG) != 0U ? 1U : 0U);
+}
+
+int sched16_block(void) {
+    uint8_t next;
+    if (sched16_tasks[sched16_current_id].state != SCHED16_STATE_RUNNING &&
+        sched16_tasks[sched16_current_id].state != SCHED16_STATE_READY) {
+        return -1;
+    }
+    sched16_tasks[sched16_current_id].state = SCHED16_STATE_BLOCKED;
+    next = sched16_next_ready(sched16_current_id);
+    if (next != sched16_current_id && sched16_tasks[next].state == SCHED16_STATE_READY) {
+        sched16_switch_to(next);
+    }
+    return 0;
+}
+
+int sched16_unblock(uint8_t id) {
+    if (id >= SCHED16_TASK_COUNT || sched16_tasks[id].state != SCHED16_STATE_BLOCKED) {
+        return -1;
+    }
+    sched16_tasks[id].state = SCHED16_STATE_READY;
+    sched16_tasks[id].wakes = (uint16_t)(sched16_tasks[id].wakes + 1U);
+    return 0;
+}
+
+int sched16_exit_slot(uint8_t id, uint16_t code) {
+    uint8_t waiter;
+    if (id >= SCHED16_TASK_COUNT || sched16_tasks[id].state == SCHED16_STATE_IDLE) {
+        return -1;
+    }
+    sched16_tasks[id].exit_code = code;
+    sched16_tasks[id].state = SCHED16_STATE_EXITED;
+    waiter = sched16_tasks[id].waiter;
+    if (waiter < SCHED16_TASK_COUNT && sched16_tasks[waiter].state == SCHED16_STATE_BLOCKED) {
+        (void)sched16_unblock(waiter);
+        sched16_tasks[id].waiter = 0xFFU;
+    }
+    (void)sync16_mutex_release((uint16_t)id);
+    if (sched16_current_id == id) {
+        uint8_t next = sched16_next_ready(id);
+        if (next != id && sched16_tasks[next].state == SCHED16_STATE_READY) {
+            sched16_switch_to(next);
+        } else if (id != 0U) {
+            sched16_current_id = 0;
+            if (sched16_tasks[0].state != SCHED16_STATE_EXITED) {
+                sched16_tasks[0].state = SCHED16_STATE_RUNNING;
+            }
+        }
+    }
+    return 0;
+}
+
+int sched16_exit(uint16_t code) {
+    return sched16_exit_slot(sched16_current_id, code);
+}
+
+int sched16_wait(uint8_t id, uint16_t *code) {
+    if (id >= SCHED16_TASK_COUNT || id == sched16_current_id) {
+        return -1;
+    }
+    if (sched16_tasks[id].state == SCHED16_STATE_EXITED) {
+        if (code) {
+            *code = sched16_tasks[id].exit_code;
+        }
+        return 0;
+    }
+    if (sched16_tasks[id].state == SCHED16_STATE_IDLE) {
+        return -1;
+    }
+    sched16_tasks[id].waiter = sched16_current_id;
+    return sched16_block();
+}
+
+int sched16_reap(uint8_t id) {
+    if (id >= SCHED16_TASK_COUNT || sched16_tasks[id].state != SCHED16_STATE_EXITED) {
+        return -1;
+    }
+    sched16_tasks[id].state = SCHED16_STATE_IDLE;
+    sched16_tasks[id].flags = 0;
+    sched16_tasks[id].waiter = 0xFFU;
+    sched16_tasks[id].generation = (uint16_t)(sched16_tasks[id].generation + 1U);
+    return 0;
 }
 
 int sched16_sleep(uint16_t ticks) {
@@ -241,5 +403,24 @@ int sched16_self_test(void) {
         return -1;
     }
     (void)sched16_yield();
+    {
+        int bg = sched16_spawn_bg(0x07C0U, 0x0100U, 0x0000U, 0x0400U, 0x1000U, 2U);
+        uint16_t code = 0xFFFFU;
+        if (bg < 1) {
+            return -1;
+        }
+        if (sched16_background((uint8_t)bg) != 1U || !sched16_stack_ok((uint8_t)bg)) {
+            return -1;
+        }
+        if (sched16_exit_slot((uint8_t)bg, 9U) != 0) {
+            return -1;
+        }
+        if (sched16_wait((uint8_t)bg, &code) != 0 || code != 9U) {
+            return -1;
+        }
+        if (sched16_reap((uint8_t)bg) != 0) {
+            return -1;
+        }
+    }
     return 0;
 }

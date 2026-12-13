@@ -1,6 +1,11 @@
 #include "ipc.h"
 #include "priv.h"
 #include "interrupt.h"
+#include "sched.h"
+
+#define SYNC16_ORDER_NONE 0U
+#define SYNC16_ORDER_MUTEX 1U
+#define SYNC16_ORDER_SEM 2U
 
 static struct ipc16_slot ipc16_slots[IPC16_SLOT_CAP];
 static uint16_t ipc16_used = 0;
@@ -13,6 +18,9 @@ static uint16_t sync16_s_waiters = 0;
 static uint16_t tty16_cur_mode = TTY16_MODE_COOKED;
 static uint16_t tty16_cur_echo = TTY16_ECHO_ON;
 static uint16_t tty16_cur_cols = 80;
+static uint16_t sync16_order[SCHED16_TASK_COUNT];
+static uint8_t sync16_mutex_waiter = 0xFFU;
+static uint8_t sync16_sem_waiter = 0xFFU;
 
 void ipc16_init(void) {
     uint16_t i;
@@ -37,6 +45,11 @@ void ipc16_init(void) {
     tty16_cur_mode = TTY16_MODE_COOKED;
     tty16_cur_echo = TTY16_ECHO_ON;
     tty16_cur_cols = 80;
+    for (i = 0; i < SCHED16_TASK_COUNT; i++) {
+        sync16_order[i] = SYNC16_ORDER_NONE;
+    }
+    sync16_mutex_waiter = 0xFFU;
+    sync16_sem_waiter = 0xFFU;
 }
 
 uint16_t ipc16_depth(void) {
@@ -150,24 +163,47 @@ int sync16_mutex_acquire(uint16_t owner) {
         ipc16_last_status = IPC16_STATUS_DENIED;
         return -1;
     }
+    if (owner < SCHED16_TASK_COUNT && sync16_order[owner] >= SYNC16_ORDER_SEM) {
+        ipc16_last_status = IPC16_STATUS_DENIED;
+        return -1;
+    }
     if (sync16_m_held) {
         sync16_m_contend = (uint16_t)(sync16_m_contend + 1U);
+        if (sync16_mutex_waiter == 0xFFU) {
+            sync16_mutex_waiter = sched16_current();
+            (void)sched16_block();
+        }
         ipc16_last_status = IPC16_STATUS_FULL;
         return -1;
     }
     sync16_m_held = SYNC16_HELD;
     sync16_m_owner = owner;
+    if (owner < SCHED16_TASK_COUNT) {
+        sync16_order[owner] = SYNC16_ORDER_MUTEX;
+    }
     ipc16_last_status = IPC16_STATUS_OK;
     return 0;
 }
 
 int sync16_mutex_release(uint16_t owner) {
-    if (priv16_is_user() || !sync16_m_held || sync16_m_owner != owner) {
+    if (!sync16_m_held || sync16_m_owner != owner) {
+        ipc16_last_status = IPC16_STATUS_DENIED;
+        return -1;
+    }
+    if (priv16_is_user()) {
         ipc16_last_status = IPC16_STATUS_DENIED;
         return -1;
     }
     sync16_m_held = SYNC16_FREE;
     sync16_m_owner = 0;
+    if (owner < SCHED16_TASK_COUNT) {
+        sync16_order[owner] = SYNC16_ORDER_NONE;
+    }
+    if (sync16_mutex_waiter < SCHED16_TASK_COUNT) {
+        uint8_t waiter = sync16_mutex_waiter;
+        sync16_mutex_waiter = 0xFFU;
+        (void)sched16_unblock(waiter);
+    }
     ipc16_last_status = IPC16_STATUS_OK;
     return 0;
 }
@@ -181,21 +217,38 @@ int sync16_sem_post(void) {
     if (sync16_s_waiters > 0U) {
         sync16_s_waiters = (uint16_t)(sync16_s_waiters - 1U);
     }
+    if (sync16_sem_waiter < SCHED16_TASK_COUNT) {
+        uint8_t waiter = sync16_sem_waiter;
+        sync16_sem_waiter = 0xFFU;
+        (void)sched16_unblock(waiter);
+    }
     ipc16_last_status = IPC16_STATUS_OK;
     return 0;
 }
 
 int sync16_sem_wait(void) {
+    uint8_t owner = sched16_current();
     if (priv16_is_user()) {
+        ipc16_last_status = IPC16_STATUS_DENIED;
+        return -1;
+    }
+    if (owner < SCHED16_TASK_COUNT && sync16_order[owner] > SYNC16_ORDER_SEM) {
         ipc16_last_status = IPC16_STATUS_DENIED;
         return -1;
     }
     if (sync16_s_count == 0U) {
         sync16_s_waiters = (uint16_t)(sync16_s_waiters + 1U);
+        if (sync16_sem_waiter == 0xFFU) {
+            sync16_sem_waiter = owner;
+            (void)sched16_block();
+        }
         ipc16_last_status = IPC16_STATUS_EMPTY;
         return -1;
     }
     sync16_s_count = (uint16_t)(sync16_s_count - 1U);
+    if (owner < SCHED16_TASK_COUNT && sync16_order[owner] < SYNC16_ORDER_SEM) {
+        sync16_order[owner] = SYNC16_ORDER_SEM;
+    }
     ipc16_last_status = IPC16_STATUS_OK;
     return 0;
 }

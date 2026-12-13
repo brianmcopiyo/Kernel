@@ -16,7 +16,8 @@ static int core16_state_valid(uint8_t state) {
             state == SCHED16_STATE_READY ||
             state == SCHED16_STATE_RUNNING ||
             state == SCHED16_STATE_SLEEPING ||
-            state == SCHED16_STATE_DONE) ? 1 : 0;
+            state == SCHED16_STATE_DONE ||
+            state == SCHED16_STATE_BLOCKED) ? 1 : 0;
 }
 
 void core16_init(void) {

@@ -156,7 +156,7 @@ static int parse16_u32(const char *s, uint32_t *out) {
 
 static int builtin16_dispatch(const char *line) {
     if (eq16(line, "help")) {
-        console_puts("arch width segs16 step16 bound16 vec16 trap16 sched16 tick16 sleep16 priv16 syscall16 blk16 sect16 net16 time16 dma16 audit16 ipc16 sync16 tty16 core16 inv16 vid16 mode16 type16 term16 hint16 filter16 hist16 table16 store\n");
+        console_puts("arch width segs16 step16 bound16 vec16 trap16 sched16 tick16 sleep16 bg16 jobs16 wait16 priv16 syscall16 blk16 sect16 net16 time16 dma16 audit16 ipc16 sync16 tty16 core16 inv16 vid16 mode16 type16 term16 hint16 filter16 hist16 table16 store\n");
         return 0;
     }
     (void)line;
@@ -335,6 +335,46 @@ int shell_execute_line(const char *line) {
                                       sched16_task(sched16_current())->ip));
         console_puts(" sp=");
         console_put_dec(sched16_task(sched16_current())->sp);
+        console_puts(" bg=");
+        console_put_dec(sched16_background(sched16_current()));
+        console_putc('\n');
+        return 0;
+    }
+    if (eq16(line, "bg16")) {
+        int id = sched16_spawn_bg(0x07C0u, 0x0100u, 0x0000u, 0x0400u, 0x1000u, 4u);
+        console_puts("bg16 id=");
+        console_put_dec(id < 0 ? 65535u : (uint32_t)id);
+        console_puts(" flag=");
+        console_put_dec(id < 0 ? 0u : (uint32_t)sched16_background((uint8_t)id));
+        console_puts(" stack=");
+        console_put_dec(id < 0 ? 0u : (uint32_t)sched16_stack_ok((uint8_t)id));
+        console_putc('\n');
+        return 0;
+    }
+    if (eq16(line, "jobs16")) {
+        console_puts("jobs16 run=");
+        console_put_dec(sched16_runnable_count());
+        console_puts(" sleep=");
+        console_put_dec(sched16_sleeping_count());
+        console_puts(" blocked=");
+        console_put_dec(sched16_blocked_count());
+        console_puts(" exited=");
+        console_put_dec(sched16_exited_count());
+        console_putc('\n');
+        return 0;
+    }
+    if (eq16(line, "wait16")) {
+        int id = sched16_spawn(0x07C0u, 0x0100u, 0x0000u, 0x0400u, 0x1000u, 4u);
+        uint16_t code = 0;
+        if (id >= 1) {
+            (void)sched16_exit_slot((uint8_t)id, 4U);
+            (void)sched16_wait((uint8_t)id, &code);
+            (void)sched16_reap((uint8_t)id);
+        }
+        console_puts("wait16 code=");
+        console_put_dec(code);
+        console_puts(" exited=");
+        console_put_dec(sched16_exited_count());
         console_putc('\n');
         return 0;
     }
