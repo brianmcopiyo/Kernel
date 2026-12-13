@@ -1,5 +1,6 @@
 #include "ipc.h"
 #include "priv.h"
+#include "sched.h"
 
 static struct ipc32_message ipc32_ring[IPC32_RING_CAP];
 static struct drv32_slot drv32_table[DRV32_SLOT_CAP];
@@ -14,6 +15,7 @@ static uint32_t sync32_m_waiters = 0;
 static uint32_t sync32_s_count = 1;
 static uint32_t sync32_s_waiters = 0;
 static uint32_t drv32_used = 0;
+static uint8_t sync32_mutex_waiter = 0xFFU;
 
 static int ipc32_priv_ok(void) {
     if (priv32_is_user()) {
@@ -84,6 +86,7 @@ void ipc32_init(void) {
     sync32_s_count = 1;
     sync32_s_waiters = 0;
     drv32_used = 0;
+    sync32_mutex_waiter = 0xFFU;
 }
 
 uint32_t ipc32_depth(void) {
@@ -178,6 +181,10 @@ int sync32_mutex_acquire(uint32_t owner) {
     if (sync32_m_held) {
         sync32_m_contend = sync32_m_contend + 1U;
         sync32_m_waiters = sync32_m_waiters + 1U;
+        if (sync32_mutex_waiter == 0xFFU) {
+            sync32_mutex_waiter = sched32_current();
+            (void)sched32_block();
+        }
         ipc32_last_status = IPC32_STATUS_FULL;
         return -1;
     }
@@ -212,7 +219,29 @@ int sync32_mutex_release(uint32_t owner) {
     if (sync32_m_waiters > 0U) {
         sync32_m_waiters = sync32_m_waiters - 1U;
     }
+    if (sync32_mutex_waiter < SCHED32_TASK_COUNT) {
+        uint8_t waiter = sync32_mutex_waiter;
+        sync32_mutex_waiter = 0xFFU;
+        (void)sched32_unblock(waiter);
+    }
     ipc32_last_status = IPC32_STATUS_OK;
+    return 0;
+}
+
+int sync32_orphan_release(uint32_t owner) {
+    if (!sync32_m_held || sync32_m_owner != owner) {
+        return -1;
+    }
+    sync32_m_held = SYNC32_FREE;
+    sync32_m_owner = 0;
+    if (sync32_m_waiters > 0U) {
+        sync32_m_waiters = sync32_m_waiters - 1U;
+    }
+    if (sync32_mutex_waiter < SCHED32_TASK_COUNT) {
+        uint8_t waiter = sync32_mutex_waiter;
+        sync32_mutex_waiter = 0xFFU;
+        (void)sched32_unblock(waiter);
+    }
     return 0;
 }
 

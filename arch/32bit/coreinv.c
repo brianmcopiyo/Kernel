@@ -17,7 +17,9 @@ static int core32_state_valid(uint8_t state) {
             state == SCHED32_STATE_RUNNING ||
             state == SCHED32_STATE_SLEEPING ||
             state == SCHED32_STATE_BLOCKED ||
-            state == SCHED32_STATE_DONE) ? 1 : 0;
+            state == SCHED32_STATE_DONE ||
+            state == SCHED32_STATE_CREATED ||
+            state == SCHED32_STATE_ZOMBIE) ? 1 : 0;
 }
 
 void core32_init(void) {

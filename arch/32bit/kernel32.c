@@ -165,7 +165,7 @@ static int parse32_u32(const char *s, uint32_t *out) {
 
 static int builtin32_dispatch(const char *line) {
     if (eq32(line, "help")) {
-        console_puts("arch width page32 map32 bound32 exc32 pf32 sched32 tick32 sleep32 ring32 syscall32 blk32 fs32 net32 bus32 dma32 audit32 ipc32 sync32 drv32 core32 inv32 fb32 gpu32 type32 term32 search32 theme32 filter32 table32 store\n");
+        console_puts("arch width page32 map32 bound32 exc32 pf32 sched32 tick32 sleep32 bg32 jobs32 wait32 ring32 syscall32 blk32 fs32 net32 bus32 dma32 audit32 ipc32 sync32 drv32 core32 inv32 fb32 gpu32 type32 term32 search32 theme32 filter32 table32 store\n");
         return 0;
     }
     (void)line;
@@ -378,6 +378,44 @@ int shell_execute_line(const char *line) {
         put_hex32(interrupt32_get_esp0());
         console_puts(" pri=");
         console_put_dec(sched32_task(sched32_current())->priority);
+        console_puts(" bg=");
+        console_put_dec(sched32_background(sched32_current()));
+        console_putc('\n');
+        return 0;
+    }
+    if (eq32(line, "bg32")) {
+        int id = sched32_spawn_bg(0xC0003000u, 0xC00FE000u, g_reg32_cr3, 1u, 4u);
+        console_puts("bg32 id=");
+        console_put_dec(id < 0 ? 0xFFFFFFFFu : (uint32_t)id);
+        console_puts(" flag=");
+        console_put_dec(id < 0 ? 0u : sched32_background((uint8_t)id));
+        console_putc('\n');
+        return 0;
+    }
+    if (eq32(line, "jobs32")) {
+        console_puts("jobs32 run=");
+        console_put_dec(sched32_runnable_count());
+        console_puts(" sleep=");
+        console_put_dec(sched32_sleeping_count());
+        console_puts(" blocked=");
+        console_put_dec(sched32_blocked_count());
+        console_puts(" exited=");
+        console_put_dec(sched32_exited_count());
+        console_putc('\n');
+        return 0;
+    }
+    if (eq32(line, "wait32")) {
+        int id = sched32_spawn(0xC0003000u, 0xC00FE000u, g_reg32_cr3, 1u, 4u);
+        uint32_t code = 0;
+        if (id >= 1) {
+            (void)sched32_exit_slot((uint8_t)id, 5U);
+            (void)sched32_wait((uint8_t)id, &code);
+            (void)sched32_reap((uint8_t)id);
+        }
+        console_puts("wait32 code=");
+        console_put_dec(code);
+        console_puts(" exited=");
+        console_put_dec(sched32_exited_count());
         console_putc('\n');
         return 0;
     }

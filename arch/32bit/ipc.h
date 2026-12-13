@@ -50,6 +50,7 @@ uint32_t sync32_sem_waiters(void);
 int sync32_mutex_acquire(uint32_t owner);
 int sync32_mutex_try(uint32_t owner);
 int sync32_mutex_release(uint32_t owner);
+int sync32_orphan_release(uint32_t owner);
 int sync32_sem_post(void);
 int sync32_sem_wait(void);
 
