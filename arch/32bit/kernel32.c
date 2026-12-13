@@ -8,6 +8,7 @@
 #include "ipc.h"
 #include "coreinv.h"
 #include "video.h"
+#include "term.h"
 #include "../variant.h"
 #include "../../core/shell.h"
 #include "../../drivers/serial/uart16550.h"
@@ -164,7 +165,7 @@ static int parse32_u32(const char *s, uint32_t *out) {
 
 static int builtin32_dispatch(const char *line) {
     if (eq32(line, "help")) {
-        console_puts("arch width page32 map32 bound32 exc32 pf32 sched32 tick32 sleep32 ring32 syscall32 blk32 fs32 net32 bus32 dma32 audit32 ipc32 sync32 drv32 core32 inv32 fb32 gpu32 type32 store\n");
+        console_puts("arch width page32 map32 bound32 exc32 pf32 sched32 tick32 sleep32 ring32 syscall32 blk32 fs32 net32 bus32 dma32 audit32 ipc32 sync32 drv32 core32 inv32 fb32 gpu32 type32 term32 store\n");
         return 0;
     }
     (void)line;
@@ -741,6 +742,38 @@ int shell_execute_line(const char *line) {
         console_put_dec(fb32_glyphs());
         console_puts(" status=");
         console_put_dec(fb32_status());
+        console_putc('\n');
+        return 0;
+    }
+    if (eq32(line, "term32")) {
+        uint32_t i;
+        priv32_enter_kernel();
+        (void)term32_set_flags(TERM32_FLAG_WRAP | TERM32_FLAG_SCROLL | TERM32_FLAG_ANSI);
+        (void)term32_set_color(7u, 0u);
+        (void)term32_clear();
+        for (i = 0u; i < TERM32_COLS; i++) {
+            (void)term32_put('C');
+        }
+        (void)term32_log(TERM32_LEVEL_ERROR, 3u);
+        (void)drv32_register("term", 1u, 5u, 0u);
+        console_puts("term32 wrap=");
+        console_put_dec((term32_flags() & TERM32_FLAG_WRAP) != 0u ? 1u : 0u);
+        console_puts(" scroll=");
+        console_put_dec((term32_flags() & TERM32_FLAG_SCROLL) != 0u ? 1u : 0u);
+        console_puts(" ansi=");
+        console_put_dec((term32_flags() & TERM32_FLAG_ANSI) != 0u ? 1u : 0u);
+        console_puts(" level=");
+        console_put_dec(term32_level());
+        console_puts(" dirty=");
+        console_put_dec(term32_dirty_rows());
+        console_puts(" wraps=");
+        console_put_dec(term32_wraps());
+        console_puts(" logs=");
+        console_put_dec(term32_log_count());
+        console_puts(" ch=");
+        console_put_dec(term32_cell(0u, 0u)->ch);
+        console_puts(" status=");
+        console_put_dec(term32_status());
         console_putc('\n');
         return 0;
     }
