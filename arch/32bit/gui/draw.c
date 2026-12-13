@@ -14,6 +14,28 @@ int gui32_fill(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t color) {
         last_status = GUI32_STATUS_CLIP;
         return -1;
     }
+    if (damage_clip != 0U && damage_full == 0U && dirty_count > 0U) {
+        uint32_t i;
+        uint32_t any = 0U;
+        struct gui32_rect slice;
+        for (i = 0U; i < dirty_count; i++) {
+            if (intersect_rect(hit, dirty_list[i], &slice)) {
+                (void)fb32_fill(slice.x, slice.y, slice.w, slice.h, color);
+                framebuffer_fill_rect((uint64_t)slice.x, (uint64_t)slice.y, (uint64_t)slice.w, (uint64_t)slice.h,
+                                      color);
+                any = 1U;
+            }
+        }
+        if (any == 0U) {
+            last_status = GUI32_STATUS_CLIP;
+            return -1;
+        }
+        if (paint_count < 0xFFFFFFFFU) {
+            paint_count = paint_count + 1U;
+        }
+        last_status = GUI32_STATUS_OK;
+        return 0;
+    }
     if (fb32_fill(hit.x, hit.y, hit.w, hit.h, color) != 0) {
         last_status = GUI32_STATUS_CLIP;
         return -1;
@@ -186,7 +208,7 @@ int gui32_flush(void) {
     for (i = 0U; i < dirty_count; i++) {
         (void)fb32_pixel_offset(dirty_list[i].x, dirty_list[i].y);
     }
-    dirty_count = 0U;
+    damage_clear();
     if (was) {
         cursor_on = 1U;
         draw_cursor();

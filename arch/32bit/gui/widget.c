@@ -140,15 +140,17 @@ int gui32_desktop_present(void) {
     term = 0x000B1220U;
     text = 0x00E2E8F0U;
     line = 0x00334155U;
-    framebuffer_fill_rect(0ULL, 0ULL, (uint64_t)sw, (uint64_t)sh, bg);
+    (void)damage_add_rect(0U, 0U, sw, sh);
+    damage_begin();
+    (void)gui32_fill(0U, 0U, sw, sh, bg);
     for (x = 0U; x < sw; x += 32U) {
-        framebuffer_fill_rect((uint64_t)x, 0ULL, 1ULL, (uint64_t)sh, 0x001E293BU);
+        (void)gui32_fill(x, 0U, 1U, sh, 0x001E293BU);
     }
     for (y = 0U; y < sh; y += 32U) {
-        framebuffer_fill_rect(0ULL, (uint64_t)y, (uint64_t)sw, 1ULL, 0x001E293BU);
+        (void)gui32_fill(0U, y, sw, 1U, 0x001E293BU);
     }
-    framebuffer_fill_rect(0ULL, 0ULL, (uint64_t)sw, 28ULL, panel);
-    framebuffer_fill_rect(0ULL, 27ULL, (uint64_t)sw, 1ULL, line);
+    (void)gui32_fill(0U, 0U, sw, 28U, panel);
+    (void)gui32_fill(0U, 27U, sw, 1U, line);
     desktop32_text(10U, 8U, "Kernel 32-bit", text, panel);
     desktop32_text(160U, 8U, "Dark", 0x0038BDF8U, panel);
     term_w = (sw * 2U) / 3U;
@@ -161,19 +163,20 @@ int gui32_desktop_present(void) {
     (void)ui32_window_open(16U, 40U, term_w, term_h);
     (void)ui32_window_open(16U + term_w + 12U, 40U, sys_w, term_h);
     (void)ui32_raise(0U);
-    framebuffer_fill_rect(16ULL, 40ULL, (uint64_t)term_w, (uint64_t)term_h, term);
-    framebuffer_fill_rect(16ULL, 40ULL, (uint64_t)term_w, 26ULL, panel);
-    framebuffer_fill_rect(16ULL, 40ULL, (uint64_t)term_w, 1ULL, line);
-    framebuffer_fill_rect(16ULL, 40ULL + (uint64_t)term_h - 1ULL, (uint64_t)term_w, 1ULL, line);
-    framebuffer_fill_rect(16ULL, 40ULL, 1ULL, (uint64_t)term_h, line);
-    framebuffer_fill_rect(16ULL + (uint64_t)term_w - 1ULL, 40ULL, 1ULL, (uint64_t)term_h, line);
+    (void)gui32_fill(16U, 40U, term_w, term_h, term);
+    (void)gui32_fill(16U, 40U, term_w, 26U, panel);
+    (void)gui32_fill(16U, 40U, term_w, 1U, line);
+    (void)gui32_fill(16U, 40U + term_h - 1U, term_w, 1U, line);
+    (void)gui32_fill(16U, 40U, 1U, term_h, line);
+    (void)gui32_fill(16U + term_w - 1U, 40U, 1U, term_h, line);
     desktop32_text(26U, 48U, "Terminal", text, panel);
-    framebuffer_fill_rect(16ULL + (uint64_t)term_w + 12ULL, 40ULL, (uint64_t)sys_w, (uint64_t)term_h, panel);
-    framebuffer_fill_rect(16ULL + (uint64_t)term_w + 12ULL, 40ULL, (uint64_t)sys_w, 26ULL, 0x001E293BU);
+    (void)gui32_fill(16U + term_w + 12U, 40U, sys_w, term_h, panel);
+    (void)gui32_fill(16U + term_w + 12U, 40U, sys_w, 26U, 0x001E293BU);
     desktop32_text(16U + term_w + 22U, 48U, "System Monitor", text, 0x001E293BU);
     desktop32_text(16U + term_w + 22U, 72U, "32-bit fb32", text, panel);
-    framebuffer_fill_rect(40ULL, sh > 44U ? (uint64_t)(sh - 44U) : 0ULL, sw > 80U ? (uint64_t)(sw - 80U) : (uint64_t)sw, 36ULL, panel);
+    (void)gui32_fill(40U, sh > 44U ? sh - 44U : 0U, sw > 80U ? sw - 80U : sw, 36U, panel);
     desktop32_text(56U, sh > 32U ? sh - 32U : 8U, "Terminal  System Monitor  Mouse", text, panel);
+    damage_end();
     (void)gui32_cursor_set(sw / 2U, sh / 2U);
     (void)gui32_flush();
     {

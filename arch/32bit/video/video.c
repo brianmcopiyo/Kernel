@@ -285,6 +285,10 @@ int fb32_put_pixel(uint32_t x, uint32_t y, uint32_t color) {
     return 0;
 }
 
+uint32_t fb32_get_pixel(uint32_t x, uint32_t y) {
+    return framebuffer_get_pixel((uint64_t)x, (uint64_t)y);
+}
+
 int fb32_draw_glyph(uint32_t x, uint32_t y, const uint8_t *rows, uint32_t fg, uint32_t bg) {
     uint32_t row;
     uint32_t col;

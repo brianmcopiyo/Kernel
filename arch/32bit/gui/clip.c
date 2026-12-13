@@ -76,6 +76,27 @@ int rects_overlap(struct gui32_rect a, struct gui32_rect b) {
     return intersect_rect(a, b, &t);
 }
 
+int rects_mergeable(struct gui32_rect a, struct gui32_rect b) {
+    uint32_t ax1;
+    uint32_t ay1;
+    uint32_t bx1;
+    uint32_t by1;
+    if (rects_overlap(a, b)) {
+        return 1;
+    }
+    if (!rect_end(a.x, a.w, &ax1) || !rect_end(a.y, a.h, &ay1) ||
+        !rect_end(b.x, b.w, &bx1) || !rect_end(b.y, b.h, &by1)) {
+        return 0;
+    }
+    if (ax1 == b.x || bx1 == a.x) {
+        return (ay1 > b.y && by1 > a.y) ? 1 : 0;
+    }
+    if (ay1 == b.y || by1 == a.y) {
+        return (ax1 > b.x && bx1 > a.x) ? 1 : 0;
+    }
+    return 0;
+}
+
 void merge_into(struct gui32_rect *dst, struct gui32_rect src) {
     uint32_t dx1;
     uint32_t dy1;
@@ -144,6 +165,9 @@ int damage_rect(uint32_t x, uint32_t y, uint32_t w, uint32_t h) {
     struct gui32_rect req;
     struct gui32_rect hit;
     uint32_t i;
+    if (damage_full != 0U) {
+        return 0;
+    }
     req.x = x;
     req.y = y;
     req.w = w;
@@ -152,18 +176,42 @@ int damage_rect(uint32_t x, uint32_t y, uint32_t w, uint32_t h) {
         return -1;
     }
     for (i = 0U; i < dirty_count; i++) {
-        if (rects_overlap(dirty_list[i], hit)) {
+        if (rects_mergeable(dirty_list[i], hit)) {
             merge_into(&dirty_list[i], hit);
             return 0;
         }
     }
     if (dirty_count >= GUI32_DIRTY_MAX) {
-        merge_into(&dirty_list[0], hit);
+        dirty_list[0] = surface_rect();
+        dirty_count = 1U;
+        damage_full = 1U;
         return 0;
     }
     dirty_list[dirty_count] = hit;
     dirty_count = dirty_count + 1U;
     return 0;
+}
+
+int damage_add_rect(uint32_t x, uint32_t y, uint32_t w, uint32_t h) {
+    return damage_rect(x, y, w, h);
+}
+
+int damage_add_span(uint32_t x, uint32_t y, uint32_t w) {
+    return damage_rect(x, y, w, 1U);
+}
+
+void damage_clear(void) {
+    dirty_count = 0U;
+    damage_full = 0U;
+}
+
+void damage_begin(void) {
+    damage_clip = 1U;
+}
+
+void damage_end(void) {
+    damage_clip = 0U;
+    damage_clear();
 }
 
 uint32_t window_height(const struct gui32_window *win) {
@@ -186,8 +234,8 @@ void restore_cursor(void) {
     i = 0U;
     for (row = 0U; row < GUI32_CURSOR_H; row++) {
         for (col = 0U; col < GUI32_CURSOR_W; col++) {
-            uint32_t x = cursor_px + col;
-            uint32_t y = cursor_py + row;
+            uint32_t x = saved_px + col;
+            uint32_t y = saved_py + row;
             (void)cursor_off[i];
             (void)fb32_put_pixel(x, y, cursor_color[i]);
             i++;
@@ -206,10 +254,12 @@ void save_cursor(void) {
             uint32_t x = cursor_px + col;
             uint32_t y = cursor_py + row;
             cursor_off[i] = fb32_pixel_offset(x, y);
-            cursor_color[i] = palette.client;
+            cursor_color[i] = fb32_get_pixel(x, y);
             i++;
         }
     }
+    saved_px = cursor_px;
+    saved_py = cursor_py;
     cursor_saved = 1U;
 }
 
@@ -217,6 +267,9 @@ void draw_cursor(void) {
     uint32_t row;
     uint32_t col;
     if (cursor_on == 0U) {
+        return;
+    }
+    if (cursor_saved != 0U) {
         return;
     }
     save_cursor();

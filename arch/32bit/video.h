@@ -82,6 +82,7 @@ int fb32_clear(uint32_t color);
 int fb32_fill(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t color);
 int fb32_blit(uint32_t dx, uint32_t dy, uint32_t sx, uint32_t sy, uint32_t w, uint32_t h);
 int fb32_put_pixel(uint32_t x, uint32_t y, uint32_t color);
+uint32_t fb32_get_pixel(uint32_t x, uint32_t y);
 int fb32_draw_glyph(uint32_t x, uint32_t y, const uint8_t *rows, uint32_t fg, uint32_t bg);
 const struct fb32_surface *fb32_get(void);
 void gpu32_init(void);

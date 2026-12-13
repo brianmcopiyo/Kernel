@@ -15,10 +15,14 @@ uint32_t theme_id;
 struct gui32_palette palette;
 uint32_t cursor_px;
 uint32_t cursor_py;
+uint32_t saved_px;
+uint32_t saved_py;
 uint32_t cursor_on;
 uint32_t cursor_saved;
 uint32_t cursor_off[GUI32_CURSOR_CELLS];
 uint32_t cursor_color[GUI32_CURSOR_CELLS];
+uint32_t damage_full;
+uint32_t damage_clip;
 
 void gui32_init(void) {
     uint32_t i;
@@ -32,8 +36,12 @@ void gui32_init(void) {
     z_top = 0U;
     cursor_px = 0U;
     cursor_py = 0U;
+    saved_px = 0U;
+    saved_py = 0U;
     cursor_on = 0U;
     cursor_saved = 0U;
+    damage_full = 0U;
+    damage_clip = 0U;
     apply_theme(GUI32_THEME_DARK);
     for (i = 0U; i < GUI32_WINDOW_MAX; i++) {
         windows[i].used = 0U;
@@ -148,34 +156,13 @@ int gui32_clip_pop(void) {
 }
 
 int gui32_dirty_mark(uint32_t x, uint32_t y, uint32_t w, uint32_t h) {
-    struct gui32_rect req;
-    struct gui32_rect hit;
-    uint32_t i;
     if (!priv_ok()) {
         return -1;
     }
-    req.x = x;
-    req.y = y;
-    req.w = w;
-    req.h = h;
-    if (!intersect_rect(req, current_clip(), &hit) || !intersect_rect(hit, surface_rect(), &hit)) {
+    if (damage_add_rect(x, y, w, h) != 0) {
         last_status = GUI32_STATUS_CLIP;
         return -1;
     }
-    for (i = 0U; i < dirty_count; i++) {
-        if (rects_overlap(dirty_list[i], hit)) {
-            merge_into(&dirty_list[i], hit);
-            last_status = GUI32_STATUS_OK;
-            return 0;
-        }
-    }
-    if (dirty_count >= GUI32_DIRTY_MAX) {
-        merge_into(&dirty_list[0], hit);
-        last_status = GUI32_STATUS_OK;
-        return 0;
-    }
-    dirty_list[dirty_count] = hit;
-    dirty_count = dirty_count + 1U;
     last_status = GUI32_STATUS_OK;
     return 0;
 }
