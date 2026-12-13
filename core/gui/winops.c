@@ -103,6 +103,35 @@ int32_t topmost_window_hit_test(int32_t px, int32_t py, int32_t *out_region) {
     return best_id;
 }
 
+void emit_drag_delta_damage(int32_t old_x, int32_t old_y, int32_t new_x, int32_t new_y, int32_t w, int32_t h) {
+    int32_t dx = new_x - old_x;
+    int32_t dy = new_y - old_y;
+    if (dx == 0 && dy == 0) {
+        return;
+    }
+    if (dx < 0) {
+        dx = -dx;
+    }
+    if (dy < 0) {
+        dy = -dy;
+    }
+    if (dx >= w || dy >= h) {
+        (void)damage_add_rect((uint64_t)old_x, (uint64_t)old_y, (uint64_t)w, (uint64_t)h);
+        (void)damage_add_rect((uint64_t)new_x, (uint64_t)new_y, (uint64_t)w, (uint64_t)h);
+        return;
+    }
+    if (new_x > old_x) {
+        (void)damage_add_rect((uint64_t)old_x, (uint64_t)old_y, (uint64_t)(new_x - old_x), (uint64_t)h);
+    } else if (new_x < old_x) {
+        (void)damage_add_rect((uint64_t)(new_x + w), (uint64_t)old_y, (uint64_t)(old_x - new_x), (uint64_t)h);
+    }
+    if (new_y > old_y) {
+        (void)damage_add_rect((uint64_t)new_x, (uint64_t)old_y, (uint64_t)w, (uint64_t)(new_y - old_y));
+    } else if (new_y < old_y) {
+        (void)damage_add_rect((uint64_t)new_x, (uint64_t)(new_y + h), (uint64_t)w, (uint64_t)(old_y - new_y));
+    }
+}
+
 void window_drag_step_locked(int32_t win_id, int32_t new_x, int32_t new_y, int32_t min_y, int32_t max_w, int32_t max_h) {
     struct gui_window *w = window_slot_active(win_id);
     int32_t old_x;
@@ -130,8 +159,7 @@ void window_drag_step_locked(int32_t win_id, int32_t new_x, int32_t new_y, int32
     w->x = (uint64_t)cx;
     w->y = (uint64_t)cy;
     w->maximized = 0U;
-    (void)damage_add_rect((uint64_t)old_x, (uint64_t)old_y, (uint64_t)ww, (uint64_t)wh);
-    (void)damage_add_rect((uint64_t)cx, (uint64_t)cy, (uint64_t)ww, (uint64_t)wh);
+    emit_drag_delta_damage(old_x, old_y, cx, cy, ww, wh);
 }
 
 static uint32_t map_form_hit(int32_t hit) {

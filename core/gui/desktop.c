@@ -180,6 +180,7 @@ int gui_desktop_start(void) {
     (void)font_set_spacing(2ULL, 8ULL, 14ULL);
     layout_windows(fb.width, fb.height);
     console_set_glyph_hooks(desktop_glyph_before, desktop_glyph_after);
+    console_set_glyph_occlude(box_intersects_top_occluder);
     console_set_damage_hook(desktop_console_damage);
     termout_set_row_hook(desktop_termout_row);
     gui_desktop_present();

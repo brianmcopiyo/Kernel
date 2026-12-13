@@ -361,6 +361,70 @@ void console_set_viewport(uint64_t x, uint64_t y, uint64_t w, uint64_t h) {
     }
 }
 
+#define TERMINAL_WINDOW_ID 0
+
+static int (*glyph_occlude)(int32_t win_id, int32_t x0, int32_t y0, int32_t x1, int32_t y1) = 0;
+
+void console_set_glyph_occlude(int (*fn)(int32_t win_id, int32_t x0, int32_t y0, int32_t x1, int32_t y1)) {
+    glyph_occlude = fn;
+}
+
+static int32_t clip_i32_min(int32_t a, int32_t b) {
+    return a < b ? a : b;
+}
+
+static int32_t clip_i32_max(int32_t a, int32_t b) {
+    return a > b ? a : b;
+}
+
+static int glyph_pixel_occluded(int32_t px, int32_t py) {
+    if (!glyph_occlude) {
+        return 0;
+    }
+    return glyph_occlude(TERMINAL_WINDOW_ID, px, py, px + 1, py + 1);
+}
+
+static int glyph_cell_occluded(int32_t x0, int32_t y0, int32_t x1, int32_t y1) {
+    if (!glyph_occlude) {
+        return 0;
+    }
+    return glyph_occlude(TERMINAL_WINDOW_ID, x0, y0, x1, y1);
+}
+
+void console_draw_glyph_clipped(int32_t gx, int32_t gy, int32_t gw, int32_t gh, int32_t vx, int32_t vy, int32_t vw,
+                                int32_t vh, uint32_t fg, uint32_t bg, const uint8_t *rows, int32_t row_count) {
+    int32_t cx0 = clip_i32_max(gx, vx);
+    int32_t cy0 = clip_i32_max(gy, vy);
+    int32_t cx1 = clip_i32_min(gx + gw, vx + vw);
+    int32_t cy1 = clip_i32_min(gy + gh, vy + vh);
+    int32_t r;
+    (void)gh;
+    if (cx1 <= cx0 || cy1 <= cy0 || !rows) {
+        return;
+    }
+    for (r = 0; r < row_count && (gy + r) < cy1; r++) {
+        int32_t py = gy + r;
+        int32_t c;
+        uint8_t bits;
+        if (py < cy0) {
+            continue;
+        }
+        bits = rows[r];
+        for (c = 0; c < gw && (gx + c) < cx1; c++) {
+            int32_t px = gx + c;
+            uint32_t col;
+            if (px < cx0) {
+                continue;
+            }
+            if (glyph_pixel_occluded(px, py)) {
+                continue;
+            }
+            col = (bits & (uint8_t)(0x80u >> c)) ? fg : bg;
+            framebuffer_put_pixel((uint64_t)px, (uint64_t)py, col);
+        }
+    }
+}
+
 void console_replay_clipped(uint64_t x, uint64_t y, uint64_t w, uint64_t h) {
     uint64_t row;
     uint64_t col;
@@ -368,6 +432,8 @@ void console_replay_clipped(uint64_t x, uint64_t y, uint64_t w, uint64_t h) {
     uint64_t cols;
     uint64_t adv;
     uint64_t lead;
+    int32_t gw;
+    int32_t gh;
     if (!fb_active || !fb_output_enabled || !view_bound || w == 0ULL || h == 0ULL) {
         return;
     }
@@ -379,12 +445,22 @@ void console_replay_clipped(uint64_t x, uint64_t y, uint64_t w, uint64_t h) {
     if (lead == 0ULL) {
         lead = 14ULL;
     }
+    gw = (int32_t)font_glyph_width();
+    gh = (int32_t)font_glyph_height();
+    if (gw <= 0) {
+        gw = 8;
+    }
+    if (gh <= 0) {
+        gh = 8;
+    }
     rows = keep_used < max_rows ? keep_used : max_rows;
     cols = max_cols < CONSOLE_KEEP_COLS ? max_cols : CONSOLE_KEEP_COLS;
     for (row = 0ULL; row < rows; row++) {
         for (col = 0ULL; col < cols; col++) {
             uint64_t gx = font_cell_x(col);
             uint64_t gy = font_cell_y(row);
+            unsigned char uc;
+            const uint8_t *glyph;
             char ch;
             if (gx + adv <= x || gy + lead <= y || gx >= x + w || gy >= y + h) {
                 continue;
@@ -393,7 +469,13 @@ void console_replay_clipped(uint64_t x, uint64_t y, uint64_t w, uint64_t h) {
             if (ch == 0) {
                 ch = ' ';
             }
-            font_draw_glyph(gx, gy, ch, fg_color, bg_color);
+            uc = (unsigned char)ch;
+            glyph = (uc < 128U) ? font8x8_basic[uc] : font8x8_basic[(unsigned char)'?'];
+            if (glyph_cell_occluded((int32_t)gx, (int32_t)gy, (int32_t)(gx + adv), (int32_t)(gy + lead))) {
+                continue;
+            }
+            console_draw_glyph_clipped((int32_t)gx, (int32_t)gy, gw, gh, (int32_t)x, (int32_t)y, (int32_t)w, (int32_t)h,
+                                       fg_color, bg_color, glyph, gh);
         }
     }
 }

@@ -1,6 +1,15 @@
 #include "form.h"
 #include "bridge.h"
 
+static int32_t form_occlude_win = -1;
+
+void paint_span_unoccluded(int32_t win_id, int32_t rx, int32_t ry, int32_t rw, int32_t rh, int32_t dx, int32_t dy,
+                           int32_t dw, int32_t dh, uint32_t color);
+
+void libgui_form_set_occlude_win(int32_t win_id) {
+    form_occlude_win = win_id;
+}
+
 static int32_t fm_min_i32(int32_t a, int32_t b) {
     return a < b ? a : b;
 }
@@ -11,12 +20,18 @@ static int32_t fm_max_i32(int32_t a, int32_t b) {
 
 static void fm_fill_clipped(int32_t rx, int32_t ry, int32_t rw, int32_t rh, int32_t dx, int32_t dy, int32_t dw,
                             int32_t dh, uint32_t color) {
-    int32_t x0 = fm_max_i32(rx, dx);
-    int32_t y0 = fm_max_i32(ry, dy);
-    int32_t x1 = fm_min_i32(rx + rw, dx + dw);
-    int32_t y1 = fm_min_i32(ry + rh, dy + dh);
-    if (x1 > x0 && y1 > y0) {
-        (void)libgui_surface_fill((uint64_t)x0, (uint64_t)y0, (uint64_t)(x1 - x0), (uint64_t)(y1 - y0), color);
+    if (form_occlude_win >= 0) {
+        paint_span_unoccluded(form_occlude_win, rx, ry, rw, rh, dx, dy, dw, dh, color);
+        return;
+    }
+    {
+        int32_t x0 = fm_max_i32(rx, dx);
+        int32_t y0 = fm_max_i32(ry, dy);
+        int32_t x1 = fm_min_i32(rx + rw, dx + dw);
+        int32_t y1 = fm_min_i32(ry + rh, dy + dh);
+        if (x1 > x0 && y1 > y0) {
+            (void)libgui_surface_fill((uint64_t)x0, (uint64_t)y0, (uint64_t)(x1 - x0), (uint64_t)(y1 - y0), color);
+        }
     }
 }
 

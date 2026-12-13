@@ -1,5 +1,80 @@
 #include "desktop_internal.h"
+#include "widget_internal.h"
 #include "../../libgui/libgui.h"
+
+typedef struct {
+    int32_t active;
+    int32_t win_id;
+    int32_t grab_dx;
+    int32_t grab_dy;
+    int32_t last_x;
+    int32_t last_y;
+} drag_session_t;
+
+static drag_session_t g_drag_session;
+
+void drag_begin(int32_t win_id, int32_t px, int32_t py) {
+    struct gui_window *w = window_slot_active(win_id);
+    if (!w) {
+        return;
+    }
+    g_drag_session.active = 1;
+    g_drag_session.win_id = win_id;
+    g_drag_session.grab_dx = px - (int32_t)w->x;
+    g_drag_session.grab_dy = py - (int32_t)w->y;
+    g_drag_session.last_x = (int32_t)w->x;
+    g_drag_session.last_y = (int32_t)w->y;
+}
+
+void drag_update(int32_t px, int32_t py, int32_t min_y, int32_t max_w, int32_t max_h) {
+    struct gui_window *w;
+    int32_t wh;
+    int32_t target_x;
+    int32_t target_y;
+    int32_t bound_x;
+    int32_t bound_y;
+    int32_t prev_x;
+    int32_t prev_y;
+    if (!g_drag_session.active) {
+        return;
+    }
+    w = window_slot_active(g_drag_session.win_id);
+    if (!w) {
+        g_drag_session.active = 0;
+        return;
+    }
+    wh = window_current_height(w);
+    target_x = px - g_drag_session.grab_dx;
+    target_y = py - g_drag_session.grab_dy;
+    bound_x = max_w - (int32_t)w->w > 0 ? max_w - (int32_t)w->w : 0;
+    bound_y = max_h - wh > min_y ? max_h - wh : min_y;
+    if (target_x < 0) {
+        target_x = 0;
+    } else if (target_x > bound_x) {
+        target_x = bound_x;
+    }
+    if (target_y < min_y) {
+        target_y = min_y;
+    } else if (target_y > bound_y) {
+        target_y = bound_y;
+    }
+    if (target_x == (int32_t)w->x && target_y == (int32_t)w->y) {
+        return;
+    }
+    prev_x = (int32_t)w->x;
+    prev_y = (int32_t)w->y;
+    w->x = (uint64_t)target_x;
+    w->y = (uint64_t)target_y;
+    w->maximized = 0U;
+    emit_drag_delta_damage(prev_x, prev_y, target_x, target_y, (int32_t)w->w, wh);
+    g_drag_session.last_x = target_x;
+    g_drag_session.last_y = target_y;
+}
+
+void drag_end(void) {
+    g_drag_session.active = 0;
+    g_drag_session.win_id = -1;
+}
 
 void gui_desktop_input_mouse(int32_t x, int32_t y, uint8_t buttons) {
     struct framebuffer_info fb = framebuffer_get_info();
@@ -67,8 +142,7 @@ void gui_desktop_input_mouse(int32_t x, int32_t y, uint8_t buttons) {
                 } else if (hit == GUI_HIT_TITLE) {
                     dragging = 1U;
                     drag_id = id;
-                    drag_mx = x;
-                    drag_my = y;
+                    drag_begin((int32_t)id, x, y);
                 } else if (hit == GUI_HIT_RESIZE) {
                     resizing = 1U;
                     resize_id = id;
@@ -85,17 +159,8 @@ void gui_desktop_input_mouse(int32_t x, int32_t y, uint8_t buttons) {
         }
     }
     if (dragging && (buttons & 1U) != 0U) {
-        int32_t dx = x - drag_mx;
-        int32_t dy = y - drag_my;
-        uint64_t wx;
-        uint64_t wy;
-        if (widget_window_rect(drag_id, &wx, &wy, 0, 0) == 0) {
-            window_drag_step_locked((int32_t)drag_id, (int32_t)wx + dx, (int32_t)wy + dy, (int32_t)DESKTOP_BAR_H,
-                                    (int32_t)fb.width, (int32_t)fb.height);
-            drag_mx = x;
-            drag_my = y;
-            gui_desktop_present_damage();
-        }
+        drag_update(x, y, (int32_t)DESKTOP_BAR_H, (int32_t)fb.width, (int32_t)fb.height);
+        gui_desktop_present_damage();
     }
     if (resizing && (buttons & 1U) != 0U) {
         int32_t dw = x - resize_mx;
@@ -120,6 +185,9 @@ void gui_desktop_input_mouse(int32_t x, int32_t y, uint8_t buttons) {
         }
     }
     if (released) {
+        if (dragging) {
+            drag_end();
+        }
         dragging = 0U;
         resizing = 0U;
     }

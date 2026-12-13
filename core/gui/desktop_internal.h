@@ -59,6 +59,12 @@ const char *theme_name(void);
 void paint_wallpaper(uint64_t sw, uint64_t sh);
 void paint_wallpaper_damage(uint64_t sw, uint64_t sh);
 void paint_damage_span(int32_t dx, int32_t dy, int32_t dw, int32_t dh);
+void paint_span_unoccluded(int32_t win_id, int32_t rx, int32_t ry, int32_t rw, int32_t rh, int32_t dx, int32_t dy,
+                           int32_t dw, int32_t dh, uint32_t color);
+int box_intersects_top_occluder(int32_t win_id, int32_t x0, int32_t y0, int32_t x1, int32_t y1);
+void drag_begin(int32_t win_id, int32_t px, int32_t py);
+void drag_update(int32_t px, int32_t py, int32_t min_y, int32_t max_w, int32_t max_h);
+void drag_end(void);
 uint32_t current_cursor_accent(void);
 void paint_top_bar(uint64_t sw);
 void paint_window_chrome(uint32_t id, const char *title, uint32_t client);

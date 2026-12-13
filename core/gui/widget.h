@@ -26,5 +26,6 @@ struct gui_window *window_slot_active(int32_t id);
 int32_t window_current_height(const struct gui_window *win);
 int32_t topmost_window_hit_test(int32_t px, int32_t py, int32_t *out_region);
 void window_drag_step_locked(int32_t win_id, int32_t new_x, int32_t new_y, int32_t min_y, int32_t max_w, int32_t max_h);
+void emit_drag_delta_damage(int32_t old_x, int32_t old_y, int32_t new_x, int32_t new_y, int32_t w, int32_t h);
 
 #endif

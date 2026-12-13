@@ -6,6 +6,15 @@ static int32_t clip_x;
 static int32_t clip_y;
 static int32_t clip_w;
 static int32_t clip_h;
+static int32_t paint_win_ctx = -1;
+
+static int32_t clip_i32_min(int32_t a, int32_t b) {
+    return a < b ? a : b;
+}
+
+static int32_t clip_i32_max(int32_t a, int32_t b) {
+    return a > b ? a : b;
+}
 
 static int span_hits(int32_t x, int32_t y, int32_t w, int32_t h, int32_t dx, int32_t dy, int32_t dw, int32_t dh) {
     if (w <= 0 || h <= 0 || dw <= 0 || dh <= 0) {
@@ -17,14 +26,116 @@ static int span_hits(int32_t x, int32_t y, int32_t w, int32_t h, int32_t dx, int
     return 1;
 }
 
+int box_intersects_top_occluder(int32_t win_id, int32_t x0, int32_t y0, int32_t x1, int32_t y1) {
+    struct gui_window *self = window_slot_active(win_id);
+    int32_t i;
+    if (!self) {
+        return 0;
+    }
+    for (i = 0; i < (int32_t)GUI_WINDOW_MAX; i++) {
+        struct gui_window *other;
+        int32_t oh;
+        int32_t ox0;
+        int32_t oy0;
+        int32_t ox1;
+        int32_t oy1;
+        if (i == win_id) {
+            continue;
+        }
+        other = window_slot_active(i);
+        if (!other || other->minimized || other->z <= self->z) {
+            continue;
+        }
+        oh = window_current_height(other);
+        ox0 = (int32_t)other->x;
+        oy0 = (int32_t)other->y;
+        ox1 = (int32_t)other->x + (int32_t)other->w;
+        oy1 = (int32_t)other->y + oh;
+        if (x0 >= ox0 && x1 <= ox1 && y0 >= oy0 && y1 <= oy1) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+void paint_span_unoccluded(int32_t win_id, int32_t rx, int32_t ry, int32_t rw, int32_t rh, int32_t dx, int32_t dy,
+                           int32_t dw, int32_t dh, uint32_t color) {
+    int32_t x0 = clip_i32_max(rx, dx);
+    int32_t y0 = clip_i32_max(ry, dy);
+    int32_t x1 = clip_i32_min(rx + rw, dx + dw);
+    int32_t y1 = clip_i32_min(ry + rh, dy + dh);
+    int32_t i;
+    if (x1 <= x0 || y1 <= y0) {
+        return;
+    }
+    if (win_id >= 0 && box_intersects_top_occluder(win_id, x0, y0, x1, y1)) {
+        return;
+    }
+    for (i = 0; i < (int32_t)GUI_WINDOW_MAX; i++) {
+        struct gui_window *top;
+        int32_t th;
+        int32_t tx0;
+        int32_t ty0;
+        int32_t tx1;
+        int32_t ty1;
+        if (i == win_id) {
+            continue;
+        }
+        top = window_slot_active(i);
+        if (!top || top->minimized) {
+            continue;
+        }
+        if (win_id >= 0) {
+            struct gui_window *self = window_slot_active(win_id);
+            if (!self || top->z <= self->z) {
+                continue;
+            }
+        }
+        th = window_current_height(top);
+        tx0 = (int32_t)top->x;
+        ty0 = (int32_t)top->y;
+        tx1 = (int32_t)top->x + (int32_t)top->w;
+        ty1 = (int32_t)top->y + th;
+        if (x1 <= tx0 || x0 >= tx1 || y1 <= ty0 || y0 >= ty1) {
+            continue;
+        }
+        if (ty0 > y0) {
+            paint_span_unoccluded(win_id, x0, y0, x1 - x0, ty0 - y0, dx, dy, dw, dh, color);
+            y0 = ty0;
+        }
+        if (ty1 < y1) {
+            paint_span_unoccluded(win_id, x0, ty1, x1 - x0, y1 - ty1, dx, dy, dw, dh, color);
+            y1 = ty1;
+        }
+        if (tx0 > x0) {
+            paint_span_unoccluded(win_id, x0, y0, tx0 - x0, y1 - y0, dx, dy, dw, dh, color);
+            x0 = tx0;
+        }
+        if (tx1 < x1) {
+            paint_span_unoccluded(win_id, tx1, y0, x1 - tx1, y1 - y0, dx, dy, dw, dh, color);
+            x1 = tx1;
+        }
+        if (x1 <= x0 || y1 <= y0) {
+            return;
+        }
+    }
+    (void)libgui_surface_fill((uint64_t)x0, (uint64_t)y0, (uint64_t)(x1 - x0), (uint64_t)(y1 - y0), color);
+}
+
 void paint_clipped_fill(int32_t rx, int32_t ry, int32_t rw, int32_t rh, int32_t dx, int32_t dy, int32_t dw, int32_t dh,
                         uint32_t color) {
-    int32_t x0 = rx > dx ? rx : dx;
-    int32_t y0 = ry > dy ? ry : dy;
-    int32_t x1 = (rx + rw) < (dx + dw) ? (rx + rw) : (dx + dw);
-    int32_t y1 = (ry + rh) < (dy + dh) ? (ry + rh) : (dy + dh);
-    if (x1 > x0 && y1 > y0) {
-        (void)libgui_surface_fill((uint64_t)x0, (uint64_t)y0, (uint64_t)(x1 - x0), (uint64_t)(y1 - y0), color);
+    if (paint_win_ctx >= 0) {
+        paint_span_unoccluded(paint_win_ctx, rx, ry, rw, rh, dx, dy, dw, dh, color);
+        return;
+    }
+    {
+        int32_t x0 = clip_i32_max(rx, dx);
+        int32_t y0 = clip_i32_max(ry, dy);
+        int32_t x1 = clip_i32_min(rx + rw, dx + dw);
+        int32_t y1 = clip_i32_min(ry + rh, dy + dh);
+        if (x1 > x0 && y1 > y0) {
+            (void)libgui_surface_fill((uint64_t)x0, (uint64_t)y0, (uint64_t)(x1 - x0), (uint64_t)(y1 - y0), color);
+        }
     }
 }
 
@@ -113,12 +224,34 @@ void draw_str(uint64_t x, uint64_t y, const char *text, uint32_t fg, uint32_t bg
         return;
     }
     while (*text != '\0') {
+        if (paint_win_ctx >= 0 &&
+            box_intersects_top_occluder(paint_win_ctx, (int32_t)x, (int32_t)y, (int32_t)(x + adv), (int32_t)(y + lead))) {
+            x += adv;
+            text++;
+            continue;
+        }
         if (!damage_clip_active() || damage_overflow() != 0U || damage_intersects(x, y, adv, lead)) {
             font_draw_glyph(x, y, *text, fg, bg);
         }
         x += adv;
         text++;
     }
+}
+
+static void draw_glyph_checked(uint64_t x, uint64_t y, char ch, uint32_t fg, uint32_t bg) {
+    uint64_t adv = font_char_advance();
+    uint64_t lead = font_line_leading();
+    if (adv == 0ULL) {
+        adv = 10ULL;
+    }
+    if (lead == 0ULL) {
+        lead = 14ULL;
+    }
+    if (paint_win_ctx >= 0 &&
+        box_intersects_top_occluder(paint_win_ctx, (int32_t)x, (int32_t)y, (int32_t)(x + adv), (int32_t)(y + lead))) {
+        return;
+    }
+    font_draw_glyph(x, y, ch, fg, bg);
 }
 
 void draw_u64(uint64_t x, uint64_t y, uint64_t value, uint32_t fg, uint32_t bg) {
@@ -130,7 +263,7 @@ void draw_u64(uint64_t x, uint64_t y, uint64_t value, uint32_t fg, uint32_t bg) 
         adv = 10ULL;
     }
     if (value == 0ULL) {
-        font_draw_glyph(x, y, '0', fg, bg);
+        draw_glyph_checked(x, y, '0', fg, bg);
         return;
     }
     while (value > 0ULL && n < 20) {
@@ -138,7 +271,7 @@ void draw_u64(uint64_t x, uint64_t y, uint64_t value, uint32_t fg, uint32_t bg) 
         value /= 10ULL;
     }
     for (i = n - 1; i >= 0; i--) {
-        font_draw_glyph(x, y, buf[i], fg, bg);
+        draw_glyph_checked(x, y, buf[i], fg, bg);
         x += adv;
     }
 }
@@ -150,12 +283,12 @@ void draw_hex64(uint64_t x, uint64_t y, uint64_t value, uint32_t fg, uint32_t bg
     if (adv == 0ULL) {
         adv = 10ULL;
     }
-    font_draw_glyph(x, y, '0', fg, bg);
+    draw_glyph_checked(x, y, '0', fg, bg);
     x += adv;
-    font_draw_glyph(x, y, 'x', fg, bg);
+    draw_glyph_checked(x, y, 'x', fg, bg);
     x += adv;
     for (shift = 60U;; shift -= 4U) {
-        font_draw_glyph(x, y, hex[(value >> shift) & 0xFULL], fg, bg);
+        draw_glyph_checked(x, y, hex[(value >> shift) & 0xFULL], fg, bg);
         x += adv;
         if (shift == 0U) {
             break;
@@ -286,14 +419,17 @@ void paint_window_chrome(uint32_t id, const char *title, uint32_t client) {
     form.border_color = frame;
     form.client_color = client;
     eh = form.minimized ? form.title_h + form.border_px * 2 : form.h;
+    libgui_form_set_occlude_win((int32_t)id);
     if (clip_on) {
         if (!span_hits(form.x, form.y, form.w, eh, clip_x, clip_y, clip_w, clip_h)) {
+            libgui_form_set_occlude_win(-1);
             return;
         }
         libgui_form_paint_damaged(&form, clip_x, clip_y, clip_w, clip_h);
     } else {
         libgui_form_paint_damaged(&form, form.x, form.y, form.w, eh);
     }
+    libgui_form_set_occlude_win(-1);
     if (!clip_on || span_hits(form.x + 8, form.y + 4, 180, 16, clip_x, clip_y, clip_w, clip_h)) {
         draw_str((uint64_t)form.x + 10ULL, (uint64_t)form.y + 8ULL, title, col_text(), title_c);
     }
@@ -469,6 +605,7 @@ void bind_terminal(void) {
 static void paint_window_layer(int32_t win_id, int32_t dx, int32_t dy, int32_t dw, int32_t dh) {
     struct gui_window *w = window_slot_active(win_id);
     int32_t wh;
+    int32_t prev_ctx;
     (void)dx;
     (void)dy;
     (void)dw;
@@ -480,6 +617,8 @@ static void paint_window_layer(int32_t win_id, int32_t dx, int32_t dy, int32_t d
     if (!span_hits((int32_t)w->x, (int32_t)w->y, (int32_t)w->w, wh, clip_x, clip_y, clip_w, clip_h)) {
         return;
     }
+    prev_ctx = paint_win_ctx;
+    paint_win_ctx = win_id;
     if ((uint32_t)win_id == term_id) {
         bind_terminal();
     } else if ((uint32_t)win_id == sys_id) {
@@ -487,34 +626,11 @@ static void paint_window_layer(int32_t win_id, int32_t dx, int32_t dy, int32_t d
     } else if ((uint32_t)win_id == about_id) {
         paint_about();
     }
+    paint_win_ctx = prev_ctx;
 }
 
 void paint_window_occluded(int32_t win_id, int32_t dx, int32_t dy, int32_t dw, int32_t dh) {
-    struct gui_window *w = window_slot_active(win_id);
-    int32_t wh;
-    int32_t j;
-    if (!w) {
-        return;
-    }
-    wh = window_current_height(w);
     paint_window_layer(win_id, dx, dy, dw, dh);
-    for (j = 0; j < (int32_t)GUI_WINDOW_MAX; j++) {
-        struct gui_window *top;
-        int32_t th;
-        if (j == win_id) {
-            continue;
-        }
-        top = window_slot_active(j);
-        if (!top || top->z <= w->z) {
-            continue;
-        }
-        th = window_current_height(top);
-        if (!span_hits((int32_t)top->x, (int32_t)top->y, (int32_t)top->w, th, dx, dy, dw, dh)) {
-            continue;
-        }
-        paint_window_layer(j, dx, dy, dw, dh);
-    }
-    (void)wh;
 }
 
 void paint_damage_span(int32_t dx, int32_t dy, int32_t dw, int32_t dh) {

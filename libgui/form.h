@@ -36,6 +36,7 @@ typedef struct {
 } libgui_form_t;
 
 void libgui_form_init(libgui_form_t *form, int32_t x, int32_t y, int32_t w, int32_t h, int32_t title_h);
+void libgui_form_set_occlude_win(int32_t win_id);
 void libgui_form_paint_damaged(const libgui_form_t *form, int32_t dx, int32_t dy, int32_t dw, int32_t dh);
 int libgui_form_hit(const libgui_form_t *form, int32_t px, int32_t py);
 void libgui_form_client_rect(const libgui_form_t *form, int32_t *out_x, int32_t *out_y, int32_t *out_w, int32_t *out_h);
