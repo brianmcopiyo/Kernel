@@ -28,13 +28,8 @@ void drag_begin(int32_t win_id, int32_t px, int32_t py) {
 
 void drag_update(int32_t px, int32_t py, int32_t min_y, int32_t max_w, int32_t max_h) {
     struct gui_window *w;
-    int32_t wh;
     int32_t target_x;
     int32_t target_y;
-    int32_t bound_x;
-    int32_t bound_y;
-    int32_t prev_x;
-    int32_t prev_y;
     if (!g_drag_session.active) {
         return;
     }
@@ -43,32 +38,11 @@ void drag_update(int32_t px, int32_t py, int32_t min_y, int32_t max_w, int32_t m
         g_drag_session.active = 0;
         return;
     }
-    wh = window_current_height(w);
     target_x = px - g_drag_session.grab_dx;
     target_y = py - g_drag_session.grab_dy;
-    bound_x = max_w - (int32_t)w->w > 0 ? max_w - (int32_t)w->w : 0;
-    bound_y = max_h - wh > min_y ? max_h - wh : min_y;
-    if (target_x < 0) {
-        target_x = 0;
-    } else if (target_x > bound_x) {
-        target_x = bound_x;
-    }
-    if (target_y < min_y) {
-        target_y = min_y;
-    } else if (target_y > bound_y) {
-        target_y = bound_y;
-    }
-    if (target_x == (int32_t)w->x && target_y == (int32_t)w->y) {
-        return;
-    }
-    prev_x = (int32_t)w->x;
-    prev_y = (int32_t)w->y;
-    w->x = (uint64_t)target_x;
-    w->y = (uint64_t)target_y;
-    w->maximized = 0U;
-    emit_drag_delta_damage(prev_x, prev_y, target_x, target_y, (int32_t)w->w, wh);
-    g_drag_session.last_x = target_x;
-    g_drag_session.last_y = target_y;
+    drag_move_window_clean(g_drag_session.win_id, target_x, target_y, min_y, max_w, max_h);
+    g_drag_session.last_x = (int32_t)w->x;
+    g_drag_session.last_y = (int32_t)w->y;
 }
 
 void drag_end(void) {

@@ -1,6 +1,9 @@
 #include "widget_internal.h"
 #include "../../libgui/form.h"
 
+extern uint32_t term_id;
+void sync_terminal_viewport_preserve_text(void);
+
 int widget_raise(uint32_t id) {
     if (id >= GUI_WINDOW_MAX || windows[id].used == 0U) {
         gui_set_status(GUI_STATUS_RANGE);
@@ -104,62 +107,45 @@ int32_t topmost_window_hit_test(int32_t px, int32_t py, int32_t *out_region) {
 }
 
 void emit_drag_delta_damage(int32_t old_x, int32_t old_y, int32_t new_x, int32_t new_y, int32_t w, int32_t h) {
-    int32_t dx = new_x - old_x;
-    int32_t dy = new_y - old_y;
-    if (dx == 0 && dy == 0) {
+    (void)damage_add_rect((uint64_t)old_x, (uint64_t)old_y, (uint64_t)w, (uint64_t)h);
+    (void)damage_add_rect((uint64_t)new_x, (uint64_t)new_y, (uint64_t)w, (uint64_t)h);
+}
+
+void drag_move_window_clean(int32_t win_id, int32_t target_x, int32_t target_y, int32_t min_y, int32_t max_w,
+                            int32_t max_h) {
+    struct gui_window *w = window_slot_active(win_id);
+    int32_t wh;
+    int32_t max_x;
+    int32_t max_y;
+    int32_t nx;
+    int32_t ny;
+    int32_t ox;
+    int32_t oy;
+    if (!w) {
         return;
     }
-    if (dx < 0) {
-        dx = -dx;
-    }
-    if (dy < 0) {
-        dy = -dy;
-    }
-    if (dx >= w || dy >= h) {
-        (void)damage_add_rect((uint64_t)old_x, (uint64_t)old_y, (uint64_t)w, (uint64_t)h);
-        (void)damage_add_rect((uint64_t)new_x, (uint64_t)new_y, (uint64_t)w, (uint64_t)h);
+    wh = window_current_height(w);
+    max_x = max_w - (int32_t)w->w > 0 ? max_w - (int32_t)w->w : 0;
+    max_y = max_h - wh > min_y ? max_h - wh : min_y;
+    nx = drag_clamp(target_x, 0, max_x);
+    ny = drag_clamp(target_y, min_y, max_y);
+    if (nx == (int32_t)w->x && ny == (int32_t)w->y) {
         return;
     }
-    if (new_x > old_x) {
-        (void)damage_add_rect((uint64_t)old_x, (uint64_t)old_y, (uint64_t)(new_x - old_x), (uint64_t)h);
-    } else if (new_x < old_x) {
-        (void)damage_add_rect((uint64_t)(new_x + w), (uint64_t)old_y, (uint64_t)(old_x - new_x), (uint64_t)h);
-    }
-    if (new_y > old_y) {
-        (void)damage_add_rect((uint64_t)new_x, (uint64_t)old_y, (uint64_t)w, (uint64_t)(new_y - old_y));
-    } else if (new_y < old_y) {
-        (void)damage_add_rect((uint64_t)new_x, (uint64_t)(new_y + h), (uint64_t)w, (uint64_t)(old_y - new_y));
+    ox = (int32_t)w->x;
+    oy = (int32_t)w->y;
+    w->x = (uint64_t)nx;
+    w->y = (uint64_t)ny;
+    w->maximized = 0U;
+    (void)damage_add_rect((uint64_t)ox, (uint64_t)oy, w->w, (uint64_t)wh);
+    (void)damage_add_rect((uint64_t)nx, (uint64_t)ny, w->w, (uint64_t)wh);
+    if ((uint32_t)win_id == term_id) {
+        sync_terminal_viewport_preserve_text();
     }
 }
 
 void window_drag_step_locked(int32_t win_id, int32_t new_x, int32_t new_y, int32_t min_y, int32_t max_w, int32_t max_h) {
-    struct gui_window *w = window_slot_active(win_id);
-    int32_t old_x;
-    int32_t old_y;
-    int32_t ww;
-    int32_t wh;
-    int32_t cx;
-    int32_t cy;
-    int32_t limit_x;
-    int32_t limit_y;
-    if (!w) {
-        return;
-    }
-    old_x = (int32_t)w->x;
-    old_y = (int32_t)w->y;
-    ww = (int32_t)w->w;
-    wh = window_current_height(w);
-    limit_x = max_w - ww > 0 ? max_w - ww : 0;
-    limit_y = max_h - wh > min_y ? max_h - wh : min_y;
-    cx = drag_clamp(new_x, 0, limit_x);
-    cy = drag_clamp(new_y, min_y, limit_y);
-    if (cx == old_x && cy == old_y) {
-        return;
-    }
-    w->x = (uint64_t)cx;
-    w->y = (uint64_t)cy;
-    w->maximized = 0U;
-    emit_drag_delta_damage(old_x, old_y, cx, cy, ww, wh);
+    drag_move_window_clean(win_id, new_x, new_y, min_y, max_w, max_h);
 }
 
 static uint32_t map_form_hit(int32_t hit) {
