@@ -146,6 +146,12 @@ FORBIDDEN_8BIT = COMMON_FORBIDDEN + [
     "variant_higher_half_ok",
     "variant_hhdm_bound_ok",
     "variant_kernel_base_ok",
+    "gui32_init",
+    "ui32_window_open",
+    "gui_init",
+    "compositor_flush",
+    "surface_pixel_offset",
+    "widget_window_open",
 ]
 
 FORBIDDEN_16BIT = COMMON_FORBIDDEN + [
