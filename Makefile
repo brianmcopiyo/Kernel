@@ -52,6 +52,8 @@ BIT64_SUBSYSTEM_SRCS := \
 	core/smp/dispatch.c \
 	core/smp/cmd.c \
 	core/sched.c \
+	core/process.c \
+	core/job.c \
 	core/syscall.c \
 	core/dma.c \
 	core/audit.c \

@@ -15,6 +15,8 @@
 #include "auth.h"
 #include "smp.h"
 #include "sched.h"
+#include "process.h"
+#include "job.h"
 #include "syscall.h"
 #include "memory.h"
 #include "gpu.h"
@@ -235,6 +237,9 @@ static const char *const shell_command_names[] = {
     "sched",
     "tasks",
     "sleep",
+    "jobs",
+    "fg",
+    "bg",
     "ring",
     "usermode",
     "syscall",
@@ -574,7 +579,82 @@ static int run_sched_command(void) {
     bound64_put_dec(cpu->ticks);
     shell_emit_raw_puts(" cpu-preempt=");
     bound64_put_dec(cpu->preemptions);
+    shell_emit_raw_puts(" bg=");
+    bound64_put_dec((uint64_t)sched_background(sched_current()));
     shell_emit_raw_putc('\n');
+    return 0;
+}
+
+static int run_jobs_command(void) {
+    uint32_t i;
+    (void)job_notify_exits();
+    shell_emit_raw_puts("jobs count=");
+    bound64_put_dec((uint64_t)job_count());
+    for (i = 0; i < JOB_CAP; i++) {
+        const struct job_record *entry = job_get(i);
+        if (!entry || entry->state == JOB_STATE_EMPTY) {
+            continue;
+        }
+        shell_emit_raw_puts(" [");
+        bound64_put_dec((uint64_t)entry->id);
+        shell_emit_raw_puts("] pid=");
+        bound64_put_dec((uint64_t)entry->pid);
+        shell_emit_raw_puts(" bg=");
+        bound64_put_dec((uint64_t)entry->background);
+        shell_emit_raw_puts(" state=");
+        bound64_put_dec((uint64_t)entry->state);
+    }
+    shell_emit_raw_putc('\n');
+    return 0;
+}
+
+static int run_fg_command(const char *arg) {
+    size_t id = 1U;
+    if (arg != 0 && *arg != '\0') {
+        if (parse_size_dec(arg, &id) != 0) {
+            return 1;
+        }
+    }
+    if (job_foreground((uint32_t)id) != 0) {
+        shell_emit_raw_puts("fg id=");
+        bound64_put_dec((uint64_t)id);
+        shell_emit_raw_puts(" missing\n");
+        return 1;
+    }
+    shell_emit_raw_puts("fg id=");
+    bound64_put_dec((uint64_t)id);
+    shell_emit_raw_puts(" bg=0\n");
+    return 0;
+}
+
+static int run_bg_command(const char *arg) {
+    size_t id = 1U;
+    int launched = 0;
+    if (arg != 0 && *arg != '\0') {
+        if (parse_size_dec(arg, &id) != 0) {
+            launched = job_launch(arg, 1U);
+            if (launched < 1) {
+                return 1;
+            }
+            shell_emit_raw_puts("bg launched=");
+            bound64_put_dec((uint64_t)launched);
+            shell_emit_raw_putc('\n');
+            return 0;
+        }
+    }
+    if (job_background((uint32_t)id) != 0) {
+        launched = job_launch("sleep", 1U);
+        if (launched < 1) {
+            return 1;
+        }
+        shell_emit_raw_puts("bg launched=");
+        bound64_put_dec((uint64_t)launched);
+        shell_emit_raw_putc('\n');
+        return 0;
+    }
+    shell_emit_raw_puts("bg id=");
+    bound64_put_dec((uint64_t)id);
+    shell_emit_raw_puts(" bg=1\n");
     return 0;
 }
 
@@ -1357,6 +1437,28 @@ static const char *next_token(const char *p, char *out_tok, size_t out_cap) {
         p++;
     }
     return p;
+}
+
+static int strip_job_background(char *stage) {
+    size_t n;
+    if (!stage) {
+        return 0;
+    }
+    n = str_len(stage);
+    while (n > 0 && stage[n - 1U] == ' ') {
+        n = n - 1U;
+        stage[n] = '\0';
+    }
+    if (n > 0 && stage[n - 1U] == '&' && (n < 2U || stage[n - 2U] != '&')) {
+        n = n - 1U;
+        stage[n] = '\0';
+        while (n > 0 && stage[n - 1U] == ' ') {
+            n = n - 1U;
+            stage[n] = '\0';
+        }
+        return 1;
+    }
+    return 0;
 }
 
 static const char *next_chain_stage(const char *cursor, char *out_stage, size_t cap, enum chain_op *out_op) {
@@ -3714,6 +3816,26 @@ static int dispatch_single_command(const char *cmd) {
         return run_sleep_command(cmd + 6);
     }
 
+    if (str_equals(cmd, "jobs")) {
+        return run_jobs_command();
+    }
+
+    if (str_equals(cmd, "fg")) {
+        return run_fg_command("");
+    }
+
+    if (str_starts_with(cmd, "fg ")) {
+        return run_fg_command(cmd + 3);
+    }
+
+    if (str_equals(cmd, "bg")) {
+        return run_bg_command("");
+    }
+
+    if (str_starts_with(cmd, "bg ")) {
+        return run_bg_command(cmd + 3);
+    }
+
     if (str_equals(cmd, "ring")) {
         return run_ring_command();
     }
@@ -4224,6 +4346,7 @@ int shell_execute_line(const char *line) {
     char globbed[SHELL_LINE_MAX];
     expand_globs_in_line(expanded, globbed, sizeof(globbed));
     record_history(globbed);
+    (void)job_notify_exits();
 
     char stage[SHELL_STAGE_MAX];
     enum chain_op op = CHAIN_END;
@@ -4241,7 +4364,18 @@ int shell_execute_line(const char *line) {
         }
 
         if (!skip_next_if_and) {
-            last_status = execute_pipeline_stage(stage);
+            if (strip_job_background(stage)) {
+                int job_id = job_launch(stage, 1U);
+                const struct job_record *entry = job_id > 0 ? job_find((uint32_t)job_id) : 0;
+                last_status = job_id < 1 ? 1 : 0;
+                shell_emit_raw_puts("[");
+                bound64_put_dec(job_id < 0 ? 0ULL : (uint64_t)job_id);
+                shell_emit_raw_puts("] pid=");
+                bound64_put_dec(entry ? (uint64_t)entry->pid : 0ULL);
+                shell_emit_raw_putc('\n');
+            } else {
+                last_status = execute_pipeline_stage(stage);
+            }
         } else {
             skip_next_if_and = 0;
         }

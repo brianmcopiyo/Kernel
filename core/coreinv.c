@@ -23,7 +23,9 @@ static int coreinv_state_valid(uint32_t state) {
             state == SCHED_STATE_RUNNING ||
             state == SCHED_STATE_SLEEPING ||
             state == SCHED_STATE_BLOCKED ||
-            state == SCHED_STATE_DONE) ? 1 : 0;
+            state == SCHED_STATE_DONE ||
+            state == SCHED_STATE_CREATED ||
+            state == SCHED_STATE_ZOMBIE) ? 1 : 0;
 }
 
 void coreinv_init(void) {

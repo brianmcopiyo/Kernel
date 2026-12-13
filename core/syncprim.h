@@ -12,6 +12,9 @@ struct sync_mutex {
     uint8_t used;
     uint8_t held;
     uint32_t owner;
+    uint32_t depth;
+    uint32_t lock_order;
+    uint32_t waiter;
     uint64_t acquires;
     uint64_t contention;
     uint32_t waiters;
@@ -44,6 +47,7 @@ int sync_mutex_create(uint32_t *out_id);
 int sync_mutex_acquire(uint32_t id, uint32_t owner);
 int sync_mutex_try(uint32_t id, uint32_t owner);
 int sync_mutex_release(uint32_t id, uint32_t owner);
+int sync_mutex_release_owner(uint32_t owner);
 int sync_sem_create(uint32_t initial, uint32_t *out_id);
 int sync_sem_post(uint32_t id);
 int sync_sem_wait(uint32_t id);

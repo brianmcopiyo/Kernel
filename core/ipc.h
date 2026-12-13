@@ -39,6 +39,7 @@ int ipc_channel_open(uint32_t id, uint32_t depth);
 int ipc_send(uint32_t channel, uint32_t sender, uint32_t receiver, uint32_t tag, uint64_t payload);
 int ipc_recv(uint32_t channel, uint32_t receiver, struct ipc_message *out);
 const struct ipc_channel *ipc_channel_get(uint32_t index);
+int ipc_drop_sender(uint32_t sender);
 int ipc_self_test(void);
 
 #endif

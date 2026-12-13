@@ -142,6 +142,25 @@ int ipc_recv(uint32_t channel, uint32_t receiver, struct ipc_message *out) {
     return IPC_STATUS_EMPTY;
 }
 
+int ipc_drop_sender(uint32_t sender) {
+    uint32_t i;
+    uint32_t dropped = 0;
+    for (i = 0; i < IPC_QUEUE_CAP; i++) {
+        if (ipc_queue[i].used && ipc_queue[i].sender == sender) {
+            struct ipc_channel *ch = ipc_find(ipc_queue[i].channel);
+            ipc_queue[i].used = 0;
+            if (ipc_qused > 0U) {
+                ipc_qused = ipc_qused - 1U;
+            }
+            if (ch && ch->queued > 0U) {
+                ch->queued = ch->queued - 1U;
+            }
+            dropped = dropped + 1U;
+        }
+    }
+    return dropped > 0U ? 0 : -1;
+}
+
 const struct ipc_channel *ipc_channel_get(uint32_t index) {
     if (index >= IPC_CHANNEL_CAP) {
         return 0;

@@ -24,6 +24,8 @@
 #include "shell.h"
 #include "smp.h"
 #include "sched.h"
+#include "process.h"
+#include "job.h"
 #include "syscall.h"
 #include "memory.h"
 #include "gpu.h"
@@ -178,6 +180,8 @@ void kmain(void) {
     uart16550_puts(COM1_BASE_PORT, "SMP initialized.\n");
 
     sched_init();
+    process_init();
+    job_init();
     uart16550_puts(COM1_BASE_PORT, "Scheduler initialized.\n");
 
     syscall_init();
