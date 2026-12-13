@@ -718,8 +718,8 @@ int shell_execute_line(const char *line) {
         (void)fb32_set_mode(320u, 200u, FB32_FMT_XRGB8888);
         (void)fb32_set_clip(0u, 0u, 320u, 200u);
         (void)type32_set_glyph(8u, 8u);
-        (void)type32_set_spacing(1u, 4u, 10u);
-        (void)type32_set_margins(8u, 8u, 320u, 200u);
+        (void)type32_set_spacing(TYPE32_GAP_DEFAULT, TYPE32_WORD_DEFAULT, TYPE32_LEAD_DEFAULT);
+        (void)type32_set_margins(TYPE32_MARGIN_DEFAULT, TYPE32_MARGIN_DEFAULT, 320u, 200u);
         (void)type32_set_colors(0x00FFFFFFu, 0u);
         (void)type32_plot_char(0u, 0u, 0);
         console_puts("type32 gw=");

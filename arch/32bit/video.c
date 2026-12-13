@@ -75,16 +75,22 @@ void fb32_init(void) {
     fb32_last_status = FB32_STATUS_OK;
     type32_m.glyph_w = FB32_GLYPH_COLS;
     type32_m.glyph_h = FB32_GLYPH_ROWS;
-    type32_m.char_gap = 0U;
-    type32_m.word_gap = 4U;
-    type32_m.line_leading = FB32_GLYPH_ROWS;
-    type32_m.margin_x = 0U;
-    type32_m.margin_y = 0U;
+    type32_m.char_gap = TYPE32_GAP_DEFAULT;
+    type32_m.word_gap = TYPE32_WORD_DEFAULT;
+    type32_m.line_leading = TYPE32_LEAD_DEFAULT;
+    type32_m.margin_x = TYPE32_MARGIN_DEFAULT;
+    type32_m.margin_y = TYPE32_MARGIN_DEFAULT;
     type32_m.wrap_x = fb32_surf.width;
     type32_m.wrap_y = fb32_surf.height;
     type32_m.fg = 0x00FFFFFFU;
     type32_m.bg = 0x00000000U;
     type32_recompute();
+    fb32_surf.clip_x0 = type32_m.margin_x;
+    fb32_surf.clip_y0 = type32_m.margin_y;
+    fb32_surf.clip_x1 = (fb32_surf.width > type32_m.margin_x)
+        ? (fb32_surf.width - type32_m.margin_x) : fb32_surf.width;
+    fb32_surf.clip_y1 = (fb32_surf.height > type32_m.margin_y)
+        ? (fb32_surf.height - type32_m.margin_y) : fb32_surf.height;
     gpu32_init();
 }
 
@@ -410,7 +416,7 @@ int type32_set_spacing(uint32_t char_gap, uint32_t word_gap, uint32_t line_leadi
     if (!fb32_priv_ok()) {
         return -1;
     }
-    if (line_leading < type32_m.glyph_h) {
+    if (line_leading < type32_m.glyph_h || word_gap <= char_gap) {
         fb32_last_status = FB32_STATUS_RANGE;
         return -1;
     }
@@ -491,7 +497,8 @@ int fb32_self_test(void) {
     if (fb32_blit(20U, 20U, 30U, 30U, 8U, 8U) != 0 || fb32_blits() == 0U) {
         return -1;
     }
-    if (type32_set_spacing(1U, 4U, 10U) != 0 || type32_char_adv() != 9U) {
+    if (type32_set_spacing(TYPE32_GAP_DEFAULT, TYPE32_WORD_DEFAULT, TYPE32_LEAD_DEFAULT) != 0 ||
+        type32_char_adv() != (FB32_GLYPH_COLS + TYPE32_GAP_DEFAULT)) {
         return -1;
     }
     if (type32_set_margins(10U, 10U, 100U, 100U) != 0) {
