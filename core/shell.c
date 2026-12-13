@@ -23,6 +23,7 @@
 #include "ipc.h"
 #include "syncprim.h"
 #include "coreinv.h"
+#include "condiag.h"
 #include "../drivers/devreg.h"
 #include "../arch/x86_64/gdt.h"
 #include "../arch/x86_64/tss.h"
@@ -182,6 +183,7 @@ static const char *const shell_command_names[] = {
     "drv",
     "coreinv",
     "inv",
+    "con",
     "store",
     "app",
     "clear",
@@ -3316,6 +3318,38 @@ static int run_inv_command(void) {
     return 0;
 }
 
+static int run_con_command(void) {
+    const struct condiag_state *st;
+    condiag_note_capture(shell_is_capturing() ? 1U : 0U);
+    condiag_note_edit(0U);
+    (void)console_session_note_line();
+    st = condiag_get();
+    shell_emit_raw_puts("con echo=");
+    bound64_put_dec((uint64_t)(st ? st->echo : 0U));
+    shell_emit_raw_puts(" cols=");
+    bound64_put_dec((uint64_t)(st ? st->cols : 0U));
+    shell_emit_raw_puts(" rows=");
+    bound64_put_dec((uint64_t)(st ? st->rows : 0U));
+    shell_emit_raw_puts(" ansi=");
+    bound64_put_dec((uint64_t)(st ? st->ansi : 0U));
+    shell_emit_raw_puts(" color=");
+    bound64_put_dec((uint64_t)(st ? st->color : 0U));
+    shell_emit_raw_puts(" capture=");
+    bound64_put_dec((uint64_t)(st ? st->capture : 0U));
+    shell_emit_raw_puts(" scroll=");
+    bound64_put_dec((uint64_t)(st ? st->scrollback : 0U));
+    shell_emit_raw_puts(" pitch=");
+    bound64_put_dec((uint64_t)(st ? st->gpu_pitch : 0U));
+    shell_emit_raw_puts(" bpp=");
+    bound64_put_dec((uint64_t)(st ? st->gpu_bpp : 0U));
+    shell_emit_raw_puts(" frames=");
+    bound64_put_dec(st ? st->gpu_frames : 0ULL);
+    shell_emit_raw_puts(" status=");
+    bound64_put_dec((uint64_t)(st ? st->status : 1U));
+    shell_emit_raw_putc('\n');
+    return 0;
+}
+
 static int run_store(const char *arg) {
     while (arg != 0 && *arg == ' ') {
         arg++;
@@ -3501,6 +3535,9 @@ static int dispatch_single_command(const char *cmd) {
     if (str_equals(cmd, "inv")) {
         return run_inv_command();
     }
+    if (str_equals(cmd, "con")) {
+        return run_con_command();
+    }
 
     if (store_is_session_active()) {
         char word[24];
@@ -3532,7 +3569,7 @@ static int dispatch_single_command(const char *cmd) {
     if (str_equals(cmd, "help")) {
         shell_emit_flag_puts("Commands: ");
         shell_set_color_role(COLOR_COMMAND);
-        shell_emit_puts("help, uptime, ticks, meminfo, pci, disks, readtest, ls, find, repeat, history, set, env, alias, unalias, source, stat, cat, write, append, truncate, rm, cp, mv, compress, decompress, mkdir, rmdir, cd, pwd, df, grep, head, tail, wc, sort, uniq, net, bus, time, status, dma, audit, ipc, sync, drv, coreinv, inv, store, app, clear, whoami, id, user, su, chmod, chown, cpu, smp, mem, gpu, arch, width, bound64, exc, pf, sched, tasks, sleep, ring, usermode, syscall, blk, rfs");
+        shell_emit_puts("help, uptime, ticks, meminfo, pci, disks, readtest, ls, find, repeat, history, set, env, alias, unalias, source, stat, cat, write, append, truncate, rm, cp, mv, compress, decompress, mkdir, rmdir, cd, pwd, df, grep, head, tail, wc, sort, uniq, net, bus, time, status, dma, audit, ipc, sync, drv, coreinv, inv, con, store, app, clear, whoami, id, user, su, chmod, chown, cpu, smp, mem, gpu, arch, width, bound64, exc, pf, sched, tasks, sleep, ring, usermode, syscall, blk, rfs");
         shell_set_color_role(COLOR_DATA);
         shell_emit_puts("\n");
         return 0;
