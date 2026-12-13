@@ -1,6 +1,11 @@
 #include "taskbar.h"
 #include "bridge.h"
 
+static int taskbar_occlude_enable;
+
+void paint_span_unoccluded(int32_t win_id, int32_t rx, int32_t ry, int32_t rw, int32_t rh, int32_t dx, int32_t dy,
+                           int32_t dw, int32_t dh, uint32_t color);
+
 static int32_t tb_min_i32(int32_t a, int32_t b) {
     return a < b ? a : b;
 }
@@ -9,14 +14,24 @@ static int32_t tb_max_i32(int32_t a, int32_t b) {
     return a > b ? a : b;
 }
 
+void libgui_taskbar_set_occlude(int enable) {
+    taskbar_occlude_enable = enable ? 1 : 0;
+}
+
 static void tb_fill_clipped(int32_t rx, int32_t ry, int32_t rw, int32_t rh, int32_t dx, int32_t dy, int32_t dw,
                             int32_t dh, uint32_t color) {
-    int32_t x0 = tb_max_i32(rx, dx);
-    int32_t y0 = tb_max_i32(ry, dy);
-    int32_t x1 = tb_min_i32(rx + rw, dx + dw);
-    int32_t y1 = tb_min_i32(ry + rh, dy + dh);
-    if (x1 > x0 && y1 > y0) {
-        (void)libgui_surface_fill((uint64_t)x0, (uint64_t)y0, (uint64_t)(x1 - x0), (uint64_t)(y1 - y0), color);
+    if (taskbar_occlude_enable) {
+        paint_span_unoccluded(-1, rx, ry, rw, rh, dx, dy, dw, dh, color);
+        return;
+    }
+    {
+        int32_t x0 = tb_max_i32(rx, dx);
+        int32_t y0 = tb_max_i32(ry, dy);
+        int32_t x1 = tb_min_i32(rx + rw, dx + dw);
+        int32_t y1 = tb_min_i32(ry + rh, dy + dh);
+        if (x1 > x0 && y1 > y0) {
+            (void)libgui_surface_fill((uint64_t)x0, (uint64_t)y0, (uint64_t)(x1 - x0), (uint64_t)(y1 - y0), color);
+        }
     }
 }
 
