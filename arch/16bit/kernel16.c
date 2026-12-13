@@ -650,8 +650,8 @@ int shell_execute_line(const char *line) {
     }
     if (eq16(line, "type16")) {
         (void)type16_set_glyph(8u, 8u);
-        (void)type16_set_spacing(1u, 12u, 10u);
-        (void)type16_set_margin(2u, 3u);
+        (void)type16_set_spacing(TYPE16_GAP_DEFAULT, TYPE16_WORD_DEFAULT, TYPE16_LINE_DEFAULT);
+        (void)type16_set_margin(TYPE16_MARGIN_X_DEFAULT, TYPE16_MARGIN_Y_DEFAULT);
         console_puts("type16 gw=");
         console_put_dec(type16_glyph_w());
         console_puts(" gh=");

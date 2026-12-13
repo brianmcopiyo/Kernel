@@ -1235,7 +1235,7 @@ def main():
             ("type16", "gap=1"),
             ("type16", "word=12"),
             ("type16", "line=10"),
-            ("type16", "margin=2,3"),
+            ("type16", "margin=2,2"),
             ("type16", "range-ok=1"),
             ("type16", "status="),
             ("term16", "term16 wrap=1"),

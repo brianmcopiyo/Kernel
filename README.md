@@ -908,8 +908,8 @@ The ISO layout copies the kernel to `/boot/kernel.elf`, installs Limine BIOS and
 | 8-bit typography | Byte glyph cell dimensions with default `char_gap8 >= 1`, wider `word_gap8`, `line_step8` above glyph height, non-zero origin margins, and cell/stride index with `type8` only on `8bit` |
 | 8-bit terminal | Byte text-cell buffer, wrap/scroll flags, tab/backspace/newline handling, pad insets, and compact INFO/WARN/ERROR prefixes with `term8` only on `8bit` |
 | 16-bit video/mode | Segmented CGA/VGA text window, page/cursor, and mode state with `vid16` / `mode16` only on `16bit` |
-| 16-bit typography | Segmented glyph width/height, character/word/line advances, and margins with `type16` only on `16bit` |
-| 16-bit terminal | Segmented text/cell buffer, cursor/backspace/tab control, wrap/scroll, and INFO/DEBUG/WARN/ERROR formatting with `term16` only on `16bit` |
+| 16-bit typography | Segmented glyph width/height with default character gap, wider word advance, line leading above glyph height, left/top margins, and 20-bit range-safe setters with `type16` only on `16bit` |
+| 16-bit terminal | Segmented text/cell buffer, cursor/backspace/tab control, pad insets, wrap/scroll, and INFO/DEBUG/WARN/ERROR formatting with `term16` only on `16bit` |
 | 32-bit framebuffer | Linear surface descriptor, clip/blit bounds, and display cursor/color with `fb32` / `gpu32` only on `32bit` |
 | 32-bit typography | Per-pixel address (`y * pitch + x * bpp`), glyph bitmask blit, and spacing/leading/wrap with `type32` only on `32bit` |
 | 32-bit terminal | Dirty-span text buffer, ANSI color attributes, wrap/scroll, and separate INFO/DEBUG/WARN/ERROR log ring with `term32` only on `32bit` |

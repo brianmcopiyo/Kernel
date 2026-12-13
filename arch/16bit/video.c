@@ -30,11 +30,11 @@ void vid16_init(void) {
     vid16_last_status = VID16_STATUS_OK;
     type16_m.glyph_w = 8U;
     type16_m.glyph_h = 8U;
-    type16_m.char_gap16 = 0U;
-    type16_m.word_adv16 = 8U;
-    type16_m.line_adv16 = 8U;
-    type16_m.margin_x16 = 0U;
-    type16_m.margin_y16 = 0U;
+    type16_m.char_gap16 = TYPE16_GAP_DEFAULT;
+    type16_m.word_adv16 = TYPE16_WORD_DEFAULT;
+    type16_m.line_adv16 = TYPE16_LINE_DEFAULT;
+    type16_m.margin_x16 = TYPE16_MARGIN_X_DEFAULT;
+    type16_m.margin_y16 = TYPE16_MARGIN_Y_DEFAULT;
     type16_recompute();
 }
 
@@ -251,11 +251,17 @@ int type16_set_glyph(uint16_t width, uint16_t height) {
 }
 
 int type16_set_spacing(uint16_t char_gap, uint16_t word_adv, uint16_t line_adv) {
+    uint16_t next_adv;
     if (priv16_is_user()) {
         vid16_last_status = VID16_STATUS_DENIED;
         return -1;
     }
-    if (line_adv < type16_m.glyph_h) {
+    next_adv = (uint16_t)(type16_m.glyph_w + char_gap);
+    if (line_adv < type16_m.glyph_h || word_adv <= next_adv) {
+        vid16_last_status = VID16_STATUS_RANGE;
+        return -1;
+    }
+    if (((uint32_t)next_adv << 4) > VID16_ADDR_LIMIT || ((uint32_t)line_adv << 4) > VID16_ADDR_LIMIT) {
         vid16_last_status = VID16_STATUS_RANGE;
         return -1;
     }
@@ -270,6 +276,10 @@ int type16_set_spacing(uint16_t char_gap, uint16_t word_adv, uint16_t line_adv) 
 int type16_set_margin(uint16_t margin_x, uint16_t margin_y) {
     if (priv16_is_user()) {
         vid16_last_status = VID16_STATUS_DENIED;
+        return -1;
+    }
+    if (((uint32_t)margin_x << 4) > VID16_ADDR_LIMIT || ((uint32_t)margin_y << 4) > VID16_ADDR_LIMIT) {
+        vid16_last_status = VID16_STATUS_RANGE;
         return -1;
     }
     type16_m.margin_x16 = margin_x;
@@ -328,13 +338,15 @@ int vid16_self_test(void) {
     if (mode16_set(VID16_MODE_TEXT40) != 0 || mode16_get() != VID16_MODE_TEXT40) {
         return -1;
     }
-    if (type16_set_glyph(8U, 8U) != 0 || type16_set_spacing(1U, 12U, 10U) != 0) {
+    if (type16_set_glyph(8U, 8U) != 0 ||
+        type16_set_spacing(TYPE16_GAP_DEFAULT, TYPE16_WORD_DEFAULT, TYPE16_LINE_DEFAULT) != 0) {
         return -1;
     }
-    if (type16_char_adv() != 9U || type16_line_adv() != 10U) {
+    if (type16_char_adv() != (uint16_t)(8U + TYPE16_GAP_DEFAULT) || type16_line_adv() != TYPE16_LINE_DEFAULT) {
         return -1;
     }
-    if (type16_set_margin(2U, 3U) != 0 || type16_margin_x() != 2U) {
+    if (type16_set_margin(TYPE16_MARGIN_X_DEFAULT, TYPE16_MARGIN_Y_DEFAULT) != 0 ||
+        type16_margin_x() != TYPE16_MARGIN_X_DEFAULT) {
         return -1;
     }
     if (vid16_set_mode(9U) == 0) {
