@@ -8,6 +8,7 @@
 #include "ipc.h"
 #include "coreinv.h"
 #include "video.h"
+#include "term.h"
 #include "../variant.h"
 #include "../../core/shell.h"
 #include "../../drivers/serial/uart16550.h"
@@ -159,7 +160,7 @@ static int parse8_u16(const char *s, uint16_t *out) {
 
 static int builtin8_dispatch(const char *line) {
     if (eq8(line, "help")) {
-        console_puts("arch width regs8 load8 add8 sat8 bank8 bound8 irq8 sched8 tick8 sleep8 priv8 syscall8 blk8 store8 net8 io8 pwr8 audit8 ipc8 sync8 con8 core8 inv8 vid8 glyph8 type8 store\n");
+        console_puts("arch width regs8 load8 add8 sat8 bank8 bound8 irq8 sched8 tick8 sleep8 priv8 syscall8 blk8 store8 net8 io8 pwr8 audit8 ipc8 sync8 con8 core8 inv8 vid8 glyph8 type8 term8 store\n");
         return 0;
     }
     (void)line;
@@ -678,6 +679,36 @@ int shell_execute_line(const char *line) {
         emit8_u8(vid8_cell_offset(1u, 2u));
         console_puts(" status=");
         emit8_u8(vid8_status());
+        console_putc('\n');
+        return 0;
+    }
+    if (eq8(line, "term8")) {
+        uint8_t i;
+        (void)term8_set_flags(TERM8_FLAG_WRAP | TERM8_FLAG_SCROLL);
+        (void)term8_clear();
+        (void)term8_set_level(TERM8_LEVEL_INFO);
+        for (i = 0u; i < TERM8_COLS; i++) {
+            (void)term8_put('A');
+        }
+        (void)term8_log(TERM8_LEVEL_WARN, 1u);
+        console_puts("term8 wrap=");
+        emit8_u8((uint8_t)((term8_flags() & TERM8_FLAG_WRAP) != 0u ? 1u : 0u));
+        console_puts(" scroll=");
+        emit8_u8((uint8_t)((term8_flags() & TERM8_FLAG_SCROLL) != 0u ? 1u : 0u));
+        console_puts(" level=");
+        emit8_u8(term8_level());
+        console_puts(" cursor=");
+        emit8_u8(term8_cursor_row());
+        console_puts(",");
+        emit8_u8(term8_cursor_col());
+        console_puts(" wraps=");
+        emit8_u8(term8_wraps());
+        console_puts(" scrolls=");
+        emit8_u8(term8_scrolls());
+        console_puts(" ch=");
+        emit8_u8(term8_cell(0u, 0u)->ch);
+        console_puts(" status=");
+        emit8_u8(term8_status());
         console_putc('\n');
         return 0;
     }
