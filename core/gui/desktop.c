@@ -16,6 +16,7 @@ int32_t resize_mx;
 int32_t resize_my;
 uint8_t last_buttons;
 uint64_t last_tick_paint;
+static int present_busy;
 
 int desktop_window_intersects(uint32_t id) {
     uint64_t x;
@@ -78,9 +79,10 @@ static void desktop_paint_pass(struct framebuffer_info fb, int full) {
 
 void gui_desktop_present(void) {
     struct framebuffer_info fb = framebuffer_get_info();
-    if (!desktop_on || !fb.ready) {
+    if (!desktop_on || !fb.ready || present_busy) {
         return;
     }
+    present_busy = 1;
     gui_cursor_restore_under();
     damage_clear();
     (void)damage_add_rect(0ULL, 0ULL, fb.width, fb.height);
@@ -90,18 +92,21 @@ void gui_desktop_present(void) {
     libgui_pointer_bounds(fb.width, fb.height);
     libgui_pointer_invalidate();
     libgui_pointer_draw();
+    present_busy = 0;
 }
 
 void gui_desktop_present_damage(void) {
     struct framebuffer_info fb = framebuffer_get_info();
-    if (!desktop_on || !fb.ready) {
+    if (!desktop_on || !fb.ready || present_busy) {
         return;
     }
+    present_busy = 1;
     gui_cursor_restore_under();
     if (compositor_dirty_count() == 0U && damage_overflow() == 0U) {
         libgui_pointer_bounds(fb.width, fb.height);
         libgui_pointer_invalidate();
         libgui_pointer_draw();
+        present_busy = 0;
         return;
     }
     damage_begin();
@@ -110,6 +115,7 @@ void gui_desktop_present_damage(void) {
     libgui_pointer_bounds(fb.width, fb.height);
     libgui_pointer_invalidate();
     libgui_pointer_draw();
+    present_busy = 0;
 }
 
 void desktop_glyph_before(void) {
@@ -117,7 +123,9 @@ void desktop_glyph_before(void) {
 }
 
 void desktop_glyph_after(void) {
-    gui_cursor_draw_overlay();
+    if (!present_busy) {
+        gui_cursor_draw_overlay();
+    }
 }
 
 int gui_desktop_start(void) {

@@ -1,6 +1,7 @@
 #include "pointer.h"
 #include "bridge.h"
 #include "../core/gui.h"
+#include "../core/gui/cursor.h"
 #include "../drivers/input/ps2_mouse.h"
 
 static int32_t ptr_x;
@@ -61,10 +62,25 @@ int libgui_pointer_apply_delta(int32_t dx, int32_t dy) {
     return 0;
 }
 
+static void flush_pointer_move(int moved) {
+    uint64_t ox;
+    uint64_t oy;
+    if (!moved) {
+        libgui_pointer_draw();
+        return;
+    }
+    ox = gui_cursor_x();
+    oy = gui_cursor_y();
+    gui_cursor_restore_under();
+    (void)damage_add_rect(ox, oy, GUI_CURSOR_W, GUI_CURSOR_H);
+    (void)damage_add_rect((uint64_t)ptr_x, (uint64_t)ptr_y, GUI_CURSOR_W, GUI_CURSOR_H);
+    have_last_draw = 0;
+    gui_desktop_present_damage();
+}
+
 void libgui_pointer_nudge(int32_t dx, int32_t dy) {
     (void)libgui_pointer_apply_delta(dx, dy);
-    have_last_draw = 0;
-    libgui_pointer_draw();
+    flush_pointer_move(1);
 }
 
 void libgui_pointer_buttons(uint8_t buttons) {
@@ -132,6 +148,6 @@ int libgui_pointer_pump(void) {
         moved = 1;
     }
     ptr_buttons = ps2_mouse_buttons();
-    libgui_pointer_draw();
+    flush_pointer_move(moved);
     return moved;
 }
