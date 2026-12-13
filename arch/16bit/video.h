@@ -27,6 +27,17 @@ struct vid16_desc {
     uint16_t cursor_col;
 };
 
+struct type16_metrics {
+    uint16_t glyph_w;
+    uint16_t glyph_h;
+    uint16_t char_adv16;
+    uint16_t char_gap16;
+    uint16_t word_adv16;
+    uint16_t line_adv16;
+    uint16_t margin_x16;
+    uint16_t margin_y16;
+};
+
 void vid16_init(void);
 uint16_t vid16_rows(void);
 uint16_t vid16_cols(void);
@@ -45,6 +56,19 @@ int vid16_write_char(uint16_t ch);
 const struct vid16_desc *vid16_get(void);
 int mode16_set(uint16_t mode);
 uint16_t mode16_get(void);
+uint16_t type16_glyph_w(void);
+uint16_t type16_glyph_h(void);
+uint16_t type16_char_adv(void);
+uint16_t type16_char_gap(void);
+uint16_t type16_word_adv(void);
+uint16_t type16_line_adv(void);
+uint16_t type16_margin_x(void);
+uint16_t type16_margin_y(void);
+int type16_set_glyph(uint16_t width, uint16_t height);
+int type16_set_spacing(uint16_t char_gap, uint16_t word_adv, uint16_t line_adv);
+int type16_set_margin(uint16_t margin_x, uint16_t margin_y);
+int type16_advance_cursor(uint16_t ch);
+const struct type16_metrics *type16_get(void);
 int vid16_self_test(void);
 
 #endif

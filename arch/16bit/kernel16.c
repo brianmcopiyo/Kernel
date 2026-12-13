@@ -155,7 +155,7 @@ static int parse16_u32(const char *s, uint32_t *out) {
 
 static int builtin16_dispatch(const char *line) {
     if (eq16(line, "help")) {
-        console_puts("arch width segs16 step16 bound16 vec16 trap16 sched16 tick16 sleep16 priv16 syscall16 blk16 sect16 net16 time16 dma16 audit16 ipc16 sync16 tty16 core16 inv16 vid16 mode16 store\n");
+        console_puts("arch width segs16 step16 bound16 vec16 trap16 sched16 tick16 sleep16 priv16 syscall16 blk16 sect16 net16 time16 dma16 audit16 ipc16 sync16 tty16 core16 inv16 vid16 mode16 type16 store\n");
         return 0;
     }
     (void)line;
@@ -642,6 +642,33 @@ int shell_execute_line(const char *line) {
         console_put_dec(mode16_get());
         console_puts(" cols=");
         console_put_dec(vid16_cols());
+        console_puts(" status=");
+        console_put_dec(vid16_status());
+        console_putc('\n');
+        return 0;
+    }
+    if (eq16(line, "type16")) {
+        (void)type16_set_glyph(8u, 8u);
+        (void)type16_set_spacing(1u, 12u, 10u);
+        (void)type16_set_margin(2u, 3u);
+        console_puts("type16 gw=");
+        console_put_dec(type16_glyph_w());
+        console_puts(" gh=");
+        console_put_dec(type16_glyph_h());
+        console_puts(" adv=");
+        console_put_dec(type16_char_adv());
+        console_puts(" gap=");
+        console_put_dec(type16_char_gap());
+        console_puts(" word=");
+        console_put_dec(type16_word_adv());
+        console_puts(" line=");
+        console_put_dec(type16_line_adv());
+        console_puts(" margin=");
+        console_put_dec(type16_margin_x());
+        console_puts(",");
+        console_put_dec(type16_margin_y());
+        console_puts(" range-ok=");
+        console_puts(vid16_range_ok(0xB800u, 0x0000u, 160u) ? "1" : "0");
         console_puts(" status=");
         console_put_dec(vid16_status());
         console_putc('\n');
