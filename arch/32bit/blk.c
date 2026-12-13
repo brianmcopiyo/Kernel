@@ -124,6 +124,10 @@ int blk32_submit(uint8_t op, uint32_t lba, uint32_t count) {
     if (!blk32_priv_ok()) {
         return -1;
     }
+    if (op != BLK32_OP_READ && op != BLK32_OP_WRITE && op != BLK32_OP_SYNC) {
+        blk32_last_status = BLK32_STATUS_BADLBA;
+        return -1;
+    }
     if (count == 0U || lba >= BLK32_SECTOR_COUNT ||
         !variant_span32_ok(lba, count) || lba + count > BLK32_SECTOR_COUNT) {
         blk32_last_status = BLK32_STATUS_BADLBA;
@@ -200,7 +204,7 @@ uint32_t fs32_entry_count(void) {
 
 int fs32_create(const char *name, uint8_t type) {
     uint32_t i;
-    if (!blk32_priv_ok() || !name || !name[0]) {
+    if (!blk32_priv_ok() || !name || !name[0] || type == 0U) {
         return -1;
     }
     for (i = 0; i < FS32_ENTRY_CAP; i++) {
@@ -231,8 +235,9 @@ int fs32_write(const char *name, const uint8_t *data, uint32_t len) {
     if (!blk32_priv_ok() || !name || !data) {
         return -1;
     }
-    if (len > FS32_DATA_BYTES) {
-        len = FS32_DATA_BYTES;
+    if (len == 0U || len > FS32_DATA_BYTES) {
+        blk32_last_status = BLK32_STATUS_BADLBA;
+        return -1;
     }
     for (i = 0; i < FS32_ENTRY_CAP; i++) {
         if (fs32_table[i].used && blk32_name_eq(fs32_table[i].name, name)) {
@@ -292,6 +297,7 @@ int fs32_stat(const char *name, struct fs32_entry *out) {
 
 int fs32_remove(const char *name) {
     uint32_t i;
+    uint32_t n;
     if (!blk32_priv_ok() || !name) {
         return -1;
     }
@@ -300,6 +306,9 @@ int fs32_remove(const char *name) {
             fs32_table[i].used = 0;
             fs32_table[i].size = 0;
             fs32_table[i].name[0] = '\0';
+            for (n = 0; n < FS32_DATA_BYTES; n++) {
+                fs32_table[i].data[n] = 0;
+            }
             if (fs32_used > 0U) {
                 fs32_used = fs32_used - 1U;
             }

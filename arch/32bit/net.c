@@ -99,13 +99,20 @@ uint32_t net32_uptime_ticks(void) {
     return net32_ticks;
 }
 
+int net32_length_ok(uint16_t length) {
+    return (length > 0U && length <= NET32_FRAME_BYTES) ? 1 : 0;
+}
+
 int net32_queue_rx(uint16_t length) {
     if (!net32_priv_ok()) {
         return -1;
     }
-    if (length == 0U || length > NET32_FRAME_BYTES) {
+    if (!net32_length_ok(length)) {
         net32_last_status = NET32_STATUS_BADIDX;
         return -1;
+    }
+    if (net32_rx_head >= NET32_RING_CAP) {
+        net32_rx_head = 0;
     }
     if (net32_rx_ring[net32_rx_head].owned) {
         net32_last_status = NET32_STATUS_FULL;
@@ -124,9 +131,12 @@ int net32_queue_tx(uint16_t length) {
     if (!net32_priv_ok()) {
         return -1;
     }
-    if (length == 0U || length > NET32_FRAME_BYTES) {
+    if (!net32_length_ok(length)) {
         net32_last_status = NET32_STATUS_BADIDX;
         return -1;
+    }
+    if (net32_tx_head >= NET32_RING_CAP) {
+        net32_tx_head = 0;
     }
     if (net32_tx_ring[net32_tx_head].owned) {
         net32_last_status = NET32_STATUS_FULL;
@@ -169,6 +179,10 @@ int net32_socket_open(uint8_t proto, uint16_t local_port, uint32_t remote_ip, ui
         return -1;
     }
     if (proto != NET32_SOCK_UDP && proto != NET32_SOCK_TCP) {
+        net32_last_status = NET32_STATUS_BADIDX;
+        return -1;
+    }
+    if (local_port == 0U) {
         net32_last_status = NET32_STATUS_BADIDX;
         return -1;
     }
@@ -252,6 +266,13 @@ int net32_self_test(void) {
         return -1;
     }
     if (net32_tick() != 0 || net32_uptime_ticks() == 0U) {
+        return -1;
+    }
+    if (net32_length_ok(0U) || !net32_length_ok(NET32_FRAME_BYTES) ||
+        net32_length_ok((uint16_t)(NET32_FRAME_BYTES + 1U))) {
+        return -1;
+    }
+    if (net32_socket_open(NET32_SOCK_UDP, 0U, 0U, 0U) >= 0) {
         return -1;
     }
     return 0;

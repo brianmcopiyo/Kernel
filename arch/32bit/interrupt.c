@@ -207,7 +207,17 @@ void exception32_dispatch(uint8_t vector, uint32_t eip, uint32_t esp, uint32_t e
 }
 
 int exception32_probe_read8(uint32_t address, uint8_t *out) {
-    uint32_t page = variant_page_align(address);
+    uint32_t page;
+    if (!variant_span32_ok(address, 1U)) {
+        probe32_failed = 1;
+        probe32_address = address;
+        exception32_dispatch(EXC32_PF, 0xC0002000U, interrupt32_get_esp0(), 0x00000202U, 0U, address);
+        if (out) {
+            *out = 0;
+        }
+        return -1;
+    }
+    page = variant_page_align(address);
     uint32_t pdi = variant_page_dir_index(page);
     uint32_t pti = variant_page_table_index(page);
     uint32_t mapped = 0;

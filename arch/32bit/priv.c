@@ -106,7 +106,9 @@ uint32_t priv32_syscall(uint32_t number, uint32_t arg0, uint32_t arg1) {
         status = priv32_current.ring;
         break;
     case PRIV32_SYSCALL_PAGECHECK:
-        if (!priv32_address_user_ok(arg0)) {
+        if (!variant_span32_ok(arg0, 1U)) {
+            status = PRIV32_STATUS_BADADDR;
+        } else if (!priv32_address_user_ok(arg0)) {
             status = PRIV32_STATUS_DENIED;
         } else if (!priv32_page_user_allowed(arg1) && priv32_is_user()) {
             status = PRIV32_STATUS_DENIED;

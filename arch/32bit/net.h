@@ -46,6 +46,7 @@ uint32_t net32_ring_depth(void);
 uint32_t net32_status(void);
 uint32_t net32_pci_devices(void);
 uint32_t net32_uptime_ticks(void);
+int net32_length_ok(uint16_t length);
 int net32_queue_rx(uint16_t length);
 int net32_queue_tx(uint16_t length);
 int net32_process(void);

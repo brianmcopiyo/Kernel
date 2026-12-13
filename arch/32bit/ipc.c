@@ -286,6 +286,12 @@ int drv32_register(const char *name, uint8_t kind, uint32_t major, uint32_t mino
         return -1;
     }
     for (i = 0; i < DRV32_SLOT_CAP; i++) {
+        if (drv32_table[i].used && ipc32_name_eq(drv32_table[i].name, name)) {
+            ipc32_last_status = IPC32_STATUS_FULL;
+            return -1;
+        }
+    }
+    for (i = 0; i < DRV32_SLOT_CAP; i++) {
         if (!drv32_table[i].used) {
             drv32_table[i].used = 1;
             ipc32_name_copy(drv32_table[i].name, name);
