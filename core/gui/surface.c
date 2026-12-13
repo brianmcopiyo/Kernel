@@ -256,6 +256,18 @@ int damage_get_rect(int32_t index, int32_t *dx, int32_t *dy, int32_t *dw, int32_
     return 1;
 }
 
+int damage_consume_rect(int32_t index) {
+    uint32_t i;
+    if (index < 0 || (uint32_t)index >= dirty_count) {
+        return 0;
+    }
+    for (i = (uint32_t)index + 1U; i < dirty_count; i++) {
+        dirty_list[i - 1U] = dirty_list[i];
+    }
+    dirty_count -= 1U;
+    return 1;
+}
+
 uint32_t compositor_clip_depth(void) {
     return clip_depth;
 }

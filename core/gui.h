@@ -120,6 +120,7 @@ int gui_desktop_start(void);
 int gui_desktop_active(void);
 void gui_desktop_present(void);
 void gui_desktop_present_damage(void);
+void gui_desktop_frame_step(uint64_t now_tick, uint64_t pit_hz);
 void gui_desktop_tick(void);
 void gui_desktop_input_mouse(int32_t x, int32_t y, uint8_t buttons);
 int gui_desktop_scancode(uint8_t scancode, uint8_t alt);

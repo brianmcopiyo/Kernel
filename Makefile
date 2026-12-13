@@ -139,6 +139,7 @@ BIT64_SUBSYSTEM_SRCS := \
 	libgui/taskbar.c \
 	libgui/form.c \
 	libgui/pointer.c \
+	libgui/frame_pace.c \
 	arch/64bit/boot.c \
 	arch/64bit/longmode.c \
 	arch/64bit/kernel64.c

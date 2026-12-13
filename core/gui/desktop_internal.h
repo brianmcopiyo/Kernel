@@ -80,5 +80,7 @@ void desktop_glyph_after(void);
 void desktop_console_damage(uint64_t x, uint64_t y, uint64_t w, uint64_t h);
 int desktop_window_intersects(uint32_t id);
 void gui_desktop_present_damage(void);
+void gui_desktop_present_budgeted(libgui_frame_pace_t *pace);
+void gui_desktop_frame_step(uint64_t now_tick, uint64_t pit_hz);
 
 #endif

@@ -1,4 +1,5 @@
 #include "desktop_internal.h"
+#include "widget_internal.h"
 #include "../termout.h"
 
 int desktop_on;
@@ -17,6 +18,7 @@ uint8_t last_buttons;
 uint64_t last_tick_paint;
 libgui_desktop_t desktop_layer;
 static int present_busy;
+static libgui_frame_pace_t g_frame_pace;
 
 int desktop_window_intersects(uint32_t id) {
     uint64_t x;
@@ -104,26 +106,25 @@ void gui_desktop_present(void) {
     present_busy = 0;
 }
 
-void gui_desktop_present_damage(void) {
-    int32_t count;
-    int32_t full;
-    int32_t ptr_dirty;
+static uint32_t count_active_ui_components(void) {
+    uint32_t count = 2U;
+    int32_t i;
+    for (i = 0; i < (int32_t)GUI_WINDOW_MAX; i++) {
+        struct gui_window *w = window_slot_active(i);
+        if (w && !w->minimized) {
+            count += 1U;
+        }
+    }
+    return count;
+}
+
+void gui_desktop_present_budgeted(libgui_frame_pace_t *pace) {
     int32_t fb_w;
     int32_t fb_h;
-    int32_t i;
+    uint32_t units;
     if (!desktop_is_active() || present_busy) {
         return;
     }
-    count = damage_rect_count();
-    full = damage_is_full();
-    ptr_dirty = libgui_pointer_needs_redraw();
-    if (count <= 0 && !full) {
-        if (ptr_dirty) {
-            libgui_pointer_draw();
-        }
-        return;
-    }
-    (void)ptr_dirty;
     fb_w = gpu_screen_width();
     fb_h = gpu_screen_height();
     if (fb_w <= 0 || fb_h <= 0) {
@@ -132,23 +133,68 @@ void gui_desktop_present_damage(void) {
     present_busy = 1;
     libgui_desktop_init(&desktop_layer, 0, 0, fb_w, fb_h);
     libgui_desktop_set_palette(&desktop_layer, col_desktop(), rgb(30, 41, 59), col_accent());
-    cursor_begin_paint(fb_w, fb_h);
-    if (full) {
+    cursor_restore_before_draw(fb_w, fb_h);
+    units = 0U;
+    if (damage_is_full()) {
         paint_damage_span(0, 0, fb_w, fb_h);
+        damage_clear();
+        units += 4U;
     } else {
-        for (i = 0; i < count; i++) {
+        int32_t count = damage_rect_count();
+        int32_t idx = 0;
+        while (idx < count) {
             int32_t dx = 0;
             int32_t dy = 0;
             int32_t dw = 0;
             int32_t dh = 0;
-            if (damage_get_rect(i, &dx, &dy, &dw, &dh)) {
+            if (idx > 0 && pace && !libgui_frame_pace_within_budget(pace, pit_get_ticks(), units)) {
+                break;
+            }
+            if (damage_get_rect(idx, &dx, &dy, &dw, &dh)) {
                 paint_damage_span(dx, dy, dw, dh);
+                (void)damage_consume_rect(idx);
+                count = damage_rect_count();
+                units += 1U;
+            } else {
+                idx += 1;
             }
         }
     }
-    damage_clear();
-    cursor_end_paint(libgui_pointer_x(), libgui_pointer_y(), fb_w, fb_h, current_cursor_accent());
+    cursor_save_and_draw(libgui_pointer_x(), libgui_pointer_y(), fb_w, fb_h, current_cursor_accent());
     present_busy = 0;
+}
+
+void gui_desktop_frame_step(uint64_t now_tick, uint64_t pit_hz) {
+    int32_t has_damage;
+    int32_t ptr_moved;
+    uint32_t left;
+    if (!desktop_is_active()) {
+        return;
+    }
+    if (g_frame_pace.frame_period_ticks == 0ULL) {
+        libgui_frame_pace_init(&g_frame_pace, pit_hz, 60ULL);
+    }
+    libgui_frame_pace_set_active_components(&g_frame_pace, count_active_ui_components());
+    has_damage = damage_is_full() || damage_rect_count() > 0;
+    ptr_moved = libgui_pointer_needs_redraw();
+    if (!has_damage && !ptr_moved) {
+        return;
+    }
+    if (!has_damage && ptr_moved) {
+        libgui_pointer_draw();
+        return;
+    }
+    if (!libgui_frame_pace_due(&g_frame_pace, now_tick)) {
+        return;
+    }
+    libgui_frame_pace_begin(&g_frame_pace, now_tick);
+    gui_desktop_present_budgeted(&g_frame_pace);
+    left = damage_is_full() ? 1U : (uint32_t)damage_rect_count();
+    libgui_frame_pace_end(&g_frame_pace, pit_get_ticks(), left);
+}
+
+void gui_desktop_present_damage(void) {
+    gui_desktop_frame_step(pit_get_ticks(), (uint64_t)pit_get_frequency());
 }
 
 void desktop_glyph_before(void) {
@@ -174,6 +220,7 @@ int gui_desktop_start(void) {
     last_buttons = 0U;
     last_tick_paint = pit_get_ticks();
     libgui_init();
+    libgui_frame_pace_init(&g_frame_pace, (uint64_t)pit_get_frequency(), 60ULL);
     libgui_desktop_init(&desktop_layer, 0, 0, (int32_t)fb.width, (int32_t)fb.height);
     libgui_pointer_bounds(fb.width, fb.height);
     libgui_pointer_warp((int32_t)(fb.width / 2ULL), (int32_t)(fb.height / 2ULL));
@@ -271,5 +318,5 @@ void gui_desktop_tick(void) {
         }
         (void)damage_add_rect(x + DESKTOP_PAD, y + GUI_TITLE_PX + 8ULL + lead * 2ULL, w > 24ULL ? w - 24ULL : w, lead);
     }
-    gui_desktop_present_damage();
+    gui_desktop_frame_step(now, (uint64_t)pit_get_frequency());
 }
