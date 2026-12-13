@@ -1,6 +1,6 @@
 # Kernel
 
-A freestanding x86_64 kernel booted by Limine. After startup it brings up serial output and a pixel-aware desktop on the Limine framebuffer through the modular `libgui` desktop, taskbar, form, pointer, and event-bridge libraries. The compositor queues coalesced dirty rectangles so wallpaper, chrome, Terminal glyphs, and the pointer save-under overlay repaint only damaged regions, with the interactive shell inside a framed Terminal window, then memory managers, PCI devices, AHCI storage, an optional e1000 network stack, and the RFS1 filesystem.
+A freestanding x86_64 kernel booted by Limine. After startup it brings up serial output and a pixel-aware desktop on the Limine framebuffer through five `libgui` parts: an independent desktop surface, taskbar, base window form, pointer, and syscall event/surface bridge. Dirty rectangles clip wallpaper behind opaque chrome, window forms share one hit-test geometry, Terminal lines survive move/resize, and the pointer consumes motion events with 8-by-8 save-under. Memory managers, PCI, AHCI, optional e1000, and RFS1 follow.
 
 This document is the index. Numbered sections live under `docs/` so each file stays under 500 lines.
 
