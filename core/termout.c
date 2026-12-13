@@ -2,38 +2,6 @@
 #include "textmetric.h"
 #include "../drivers/console/console.h"
 
-void term_compute_viewport_metrics(term_rect_t vp, int32_t raw_col, int32_t raw_row, term_viewport_metrics_t *out) {
-    int32_t avail_w;
-    int32_t avail_h;
-    int32_t vcols;
-    int32_t vrows;
-    if (!out) {
-        return;
-    }
-    avail_w = vp.w > 8 ? vp.w - 8 : 0;
-    avail_h = vp.h > 8 ? vp.h - 8 : 0;
-    vcols = avail_w / 8;
-    vrows = avail_h / 14;
-    if (vcols > TERMOUT_MAX_COLS) {
-        vcols = TERMOUT_MAX_COLS;
-    }
-    if (vrows > TERMOUT_MAX_ROWS) {
-        vrows = TERMOUT_MAX_ROWS;
-    }
-    out->visible_cols = vcols > 0 ? vcols : 0;
-    out->visible_rows = vrows > 0 ? vrows : 0;
-    if (out->visible_cols > 0) {
-        out->col = raw_col < 0 ? 0 : (raw_col >= out->visible_cols ? out->visible_cols - 1 : raw_col);
-    } else {
-        out->col = 0;
-    }
-    if (out->visible_rows > 0) {
-        out->row = raw_row < 0 ? 0 : (raw_row >= out->visible_rows ? out->visible_rows - 1 : raw_row);
-    } else {
-        out->row = 0;
-    }
-}
-
 void termout_write_cell_aligned(int32_t col, int32_t row, uint8_t ch, uint32_t fg, uint32_t bg, term_rect_t vp,
                                 term_rect_t clip) {
     term_viewport_metrics_t m;
