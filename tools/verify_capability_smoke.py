@@ -650,6 +650,13 @@ REQUIRED_64BIT = [
     "widget_meter",
     "gui_execute_command",
     "gui_self_test",
+    "gui_cursor_set",
+    "gui_set_theme",
+    "gui_hit_test",
+    "gui_window_raise",
+    "surface_blit",
+    "widget_scrollbar",
+    "compositor_present",
 ]
 
 REQUIRED_8BIT = [
@@ -1724,6 +1731,9 @@ def main():
         ("gui", "clip=0"),
         ("gui", "pitch="),
         ("gui", "off="),
+        ("gui", "theme=0"),
+        ("gui", "cursor=0"),
+        ("gui", "hit=1"),
         ("gui", "status="),
         ("term", "term wrap=1"),
         ("term", "scroll=1"),

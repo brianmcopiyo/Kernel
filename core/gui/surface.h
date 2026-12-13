@@ -22,5 +22,9 @@ int surface_intersect(struct gui_rect a, struct gui_rect b, struct gui_rect *out
 struct gui_rect surface_clip_current(void);
 void gui_set_status(uint32_t status);
 void gui_note_paint(void);
+int surface_back_read(uint64_t x, uint64_t y, uint32_t *out);
+int surface_back_write(uint64_t x, uint64_t y, uint32_t color);
+int surface_damage(uint64_t x, uint64_t y, uint64_t w, uint64_t h);
+const struct gui_rect *compositor_dirty_at(uint32_t index);
 
 #endif

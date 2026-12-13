@@ -121,6 +121,9 @@ BIT64_SUBSYSTEM_SRCS := \
 	core/gui.c \
 	core/gui/surface.c \
 	core/gui/widget.c \
+	core/gui/theme.c \
+	core/gui/cursor.c \
+	core/gui/window.c \
 	core/gui/cmd.c \
 	arch/64bit/boot.c \
 	arch/64bit/longmode.c \

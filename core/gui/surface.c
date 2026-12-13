@@ -1,4 +1,5 @@
 #include "surface.h"
+#include "cursor.h"
 #include "../gpu.h"
 #include "../smp.h"
 #include "../../drivers/gpu/framebuffer.h"
@@ -14,6 +15,7 @@ static uint32_t dirty_count;
 static uint32_t paint_count;
 static uint32_t frame_count;
 static uint32_t last_status;
+static uint32_t back_pixels[GPU_SW_WIDTH * GPU_SW_HEIGHT];
 
 static uint64_t max_u64(uint64_t a, uint64_t b) {
     return a > b ? a : b;
@@ -123,11 +125,80 @@ void gui_note_paint(void) {
 }
 
 void compositor_reset(void) {
+    uint32_t i;
     clip_depth = 0U;
     dirty_count = 0U;
     paint_count = 0U;
     frame_count = 0U;
     last_status = GUI_STATUS_OK;
+    for (i = 0U; i < (uint32_t)(GPU_SW_WIDTH * GPU_SW_HEIGHT); i++) {
+        back_pixels[i] = 0U;
+    }
+}
+
+int surface_back_read(uint64_t x, uint64_t y, uint32_t *out) {
+    uint32_t idx;
+    if (x >= (uint64_t)GPU_SW_WIDTH || y >= (uint64_t)GPU_SW_HEIGHT || !out) {
+        return -1;
+    }
+    idx = (uint32_t)y * (uint32_t)GPU_SW_WIDTH + (uint32_t)x;
+    *out = back_pixels[idx];
+    return 0;
+}
+
+int surface_back_write(uint64_t x, uint64_t y, uint32_t color) {
+    uint32_t idx;
+    if (x >= (uint64_t)GPU_SW_WIDTH || y >= (uint64_t)GPU_SW_HEIGHT) {
+        return -1;
+    }
+    idx = (uint32_t)y * (uint32_t)GPU_SW_WIDTH + (uint32_t)x;
+    back_pixels[idx] = color;
+    return 0;
+}
+
+int surface_damage(uint64_t x, uint64_t y, uint64_t w, uint64_t h) {
+    struct gui_rect req;
+    struct gui_rect hit;
+    uint32_t i;
+    req.x = x;
+    req.y = y;
+    req.w = w;
+    req.h = h;
+    if (!surface_intersect(req, surface_clip_current(), &hit)) {
+        return -1;
+    }
+    for (i = 0U; i < dirty_count; i++) {
+        struct gui_rect t;
+        if (surface_intersect(dirty_list[i], hit, &t)) {
+            uint64_t dx1;
+            uint64_t dy1;
+            uint64_t sx1;
+            uint64_t sy1;
+            if (!span_end(dirty_list[i].x, dirty_list[i].w, &dx1) ||
+                !span_end(dirty_list[i].y, dirty_list[i].h, &dy1) ||
+                !span_end(hit.x, hit.w, &sx1) || !span_end(hit.y, hit.h, &sy1)) {
+                return 0;
+            }
+            dirty_list[i].x = min_u64(dirty_list[i].x, hit.x);
+            dirty_list[i].y = min_u64(dirty_list[i].y, hit.y);
+            dirty_list[i].w = max_u64(dx1, sx1) - dirty_list[i].x;
+            dirty_list[i].h = max_u64(dy1, sy1) - dirty_list[i].y;
+            return 0;
+        }
+    }
+    if (dirty_count >= GUI_DIRTY_MAX) {
+        return compositor_invalidate(x, y, w, h);
+    }
+    dirty_list[dirty_count] = hit;
+    dirty_count = dirty_count + 1U;
+    return 0;
+}
+
+const struct gui_rect *compositor_dirty_at(uint32_t index) {
+    if (index >= dirty_count) {
+        return 0;
+    }
+    return &dirty_list[index];
 }
 
 uint32_t gui_status(void) {
@@ -266,6 +337,10 @@ uint64_t surface_pixel_offset(uint64_t x, uint64_t y) {
 int surface_fill(uint64_t x, uint64_t y, uint64_t w, uint64_t h, uint32_t color) {
     struct gui_rect req;
     struct gui_rect hit;
+    struct gui_rect back;
+    struct gui_rect composed;
+    uint64_t px;
+    uint64_t py;
     req.x = x;
     req.y = y;
     req.w = w;
@@ -275,10 +350,46 @@ int surface_fill(uint64_t x, uint64_t y, uint64_t w, uint64_t h, uint32_t color)
         last_status = GUI_STATUS_CLIP;
         return -1;
     }
-    spinlock_acquire(&gpu_lock);
-    framebuffer_fill_rect(hit.x, hit.y, hit.w, hit.h, color);
-    spinlock_release(&gpu_lock);
+    back.x = 0ULL;
+    back.y = 0ULL;
+    back.w = (uint64_t)GPU_SW_WIDTH;
+    back.h = (uint64_t)GPU_SW_HEIGHT;
+    if (surface_intersect(hit, back, &composed)) {
+        for (py = composed.y; py < composed.y + composed.h; py++) {
+            for (px = composed.x; px < composed.x + composed.w; px++) {
+                (void)surface_back_write(px, py, color);
+            }
+        }
+    }
     (void)compositor_invalidate(hit.x, hit.y, hit.w, hit.h);
+    gui_note_paint();
+    last_status = GUI_STATUS_OK;
+    return 0;
+}
+
+int surface_blit(uint64_t dx, uint64_t dy, uint64_t sx, uint64_t sy, uint64_t w, uint64_t h) {
+    uint64_t col;
+    uint64_t row;
+    if (w == 0ULL || h == 0ULL || dx > (~0ULL - w) || dy > (~0ULL - h) ||
+        sx > (~0ULL - w) || sy > (~0ULL - h)) {
+        last_status = GUI_STATUS_RANGE;
+        return -1;
+    }
+    for (row = 0ULL; row < h; row++) {
+        for (col = 0ULL; col < w; col++) {
+            uint32_t color = 0U;
+            uint64_t x = dx + col;
+            uint64_t y = dy + row;
+            if (!surface_in_bounds(x, y)) {
+                continue;
+            }
+            if (surface_back_read(sx + col, sy + row, &color) != 0) {
+                continue;
+            }
+            (void)surface_back_write(x, y, color);
+        }
+    }
+    (void)compositor_invalidate(dx, dy, w, h);
     gui_note_paint();
     last_status = GUI_STATUS_OK;
     return 0;
@@ -303,12 +414,43 @@ int surface_border(uint64_t x, uint64_t y, uint64_t w, uint64_t h, uint32_t colo
     return surface_fill(x1 - GUI_BORDER_PX, y, GUI_BORDER_PX, h, color);
 }
 
-int compositor_flush(void) {
+int compositor_present(void) {
     uint32_t i;
+    uint32_t was = gui_cursor_visible();
+    gui_cursor_restore_under();
+    spinlock_acquire(&gpu_lock);
     for (i = 0U; i < dirty_count; i++) {
+        uint64_t x;
+        uint64_t y;
+        uint64_t x1;
+        uint64_t y1;
         (void)surface_pixel_offset(dirty_list[i].x, dirty_list[i].y);
+        if (!span_end(dirty_list[i].x, dirty_list[i].w, &x1) ||
+            !span_end(dirty_list[i].y, dirty_list[i].h, &y1)) {
+            continue;
+        }
+        for (y = dirty_list[i].y; y < y1; y++) {
+            for (x = dirty_list[i].x; x < x1; x++) {
+                uint32_t color = 0U;
+                if (surface_back_read(x, y, &color) == 0) {
+                    framebuffer_put_pixel(x, y, color);
+                }
+            }
+        }
     }
+    spinlock_release(&gpu_lock);
     dirty_count = 0U;
+    if (was) {
+        gui_cursor_draw_overlay();
+    }
+    last_status = GUI_STATUS_OK;
+    return 0;
+}
+
+int compositor_flush(void) {
+    if (compositor_present() != 0) {
+        return -1;
+    }
     if (frame_count < 0xFFFFFFFFU) {
         frame_count = frame_count + 1U;
     }
