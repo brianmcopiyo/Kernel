@@ -913,6 +913,7 @@ The ISO layout copies the kernel to `/boot/kernel.elf`, installs Limine BIOS and
 | 16-bit video/mode | Segmented CGA/VGA text window, page/cursor, and mode state with `vid16` / `mode16` only on `16bit` |
 | 16-bit typography | Segmented glyph width/height with default `char_gap16 >= 2`, wider word advance, line leading above glyph height, left/top margins inset from the origin, and 20-bit range-safe setters with `type16` only on `16bit` |
 | 16-bit terminal | Segmented text/cell buffer with pad insets, TRACE/DEBUG/INFO/WARN/ERROR filter, prefix completion, 8-slot history, and fixed-column table padding with `term16` / `hint16` / `filter16` / `hist16` / `table16` only on `16bit` |
+| 16-bit display isolation | Segmented `vid16` / `mode16` / `tty16` / `type16` / `term16` with 20-bit fit checks only; no linear framebuffer compositor or 32/64-bit GUI symbols |
 | 32-bit framebuffer | Linear surface descriptor, clip/blit bounds, and display cursor/color with `fb32` / `gpu32` only on `32bit` |
 | 32-bit typography | Per-pixel address (`y * pitch + x * bpp`), glyph bitmask blit into full character-advance/line-leading cells, default `char_gap >= 2` with wider word gap and line leading, margin insets, and wrap with `type32` only on `32bit` |
 | 32-bit terminal | Dirty-span buffer with ANSI/SGR themes, TRACE/DEBUG/INFO/SUCCESS/WARN/ERROR/FATAL filter, bounded log search, and aligned table/progress helpers with `term32` / `search32` / `theme32` / `filter32` / `table32` only on `32bit` |
