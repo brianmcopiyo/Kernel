@@ -8,6 +8,8 @@
 #define TERM8_COLS 16U
 #define TERM8_CELLS (TERM8_ROWS * TERM8_COLS)
 #define TERM8_TAB 4U
+#define TERM8_PAD_X 1U
+#define TERM8_PAD_Y 1U
 
 #define TERM8_LEVEL_INFO 0U
 #define TERM8_LEVEL_WARN 1U

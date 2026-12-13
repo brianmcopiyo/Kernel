@@ -905,8 +905,8 @@ The ISO layout copies the kernel to `/boot/kernel.elf`, installs Limine BIOS and
 | 32-bit core invariants | Paging/gate/queue capacity and privilege consistency checks with `core32` / `inv32` only on `32bit` |
 | 64-bit core invariants | Cross-subsystem scheduler/syscall/block/net/DMA/audit/IPC/driver health with `coreinv` / `inv` on the canonical and default images |
 | 8-bit video/glyph | Glyph/attribute character cell buffer, palette index, and cursor with `vid8` / `glyph8` only on `8bit` |
-| 8-bit typography | Byte glyph cell dimensions, `char_gap8` / `word_gap8` / `line_step8`, origin, and cell/stride index with `type8` only on `8bit` |
-| 8-bit terminal | Byte text-cell buffer, wrap/scroll flags, tab/backspace/newline handling, and compact INFO/WARN/ERROR prefixes with `term8` only on `8bit` |
+| 8-bit typography | Byte glyph cell dimensions with default `char_gap8 >= 1`, wider `word_gap8`, `line_step8` above glyph height, non-zero origin margins, and cell/stride index with `type8` only on `8bit` |
+| 8-bit terminal | Byte text-cell buffer, wrap/scroll flags, tab/backspace/newline handling, pad insets, and compact INFO/WARN/ERROR prefixes with `term8` only on `8bit` |
 | 16-bit video/mode | Segmented CGA/VGA text window, page/cursor, and mode state with `vid16` / `mode16` only on `16bit` |
 | 16-bit typography | Segmented glyph width/height, character/word/line advances, and margins with `type16` only on `16bit` |
 | 16-bit terminal | Segmented text/cell buffer, cursor/backspace/tab control, wrap/scroll, and INFO/DEBUG/WARN/ERROR formatting with `term16` only on `16bit` |
@@ -969,7 +969,7 @@ Frames larger than the 1518-byte maximum are rejected by the sender. ARP request
 
 ### 11.10 Console rendering
 
-The console uses a bitmap font on the Limine framebuffer, with a 16-pixel margin. ANSI CSI sequences can set 256-color and truecolor foreground values. Serial output receives the same character stream.
+The console uses a bitmap font on the Limine framebuffer, with default outer margins, character gap, word gap, and line leading that keep multi-line output from colliding. ANSI CSI sequences can set 256-color and truecolor foreground values. Serial output receives the same character stream.
 
 Display adapters, surface validation, and display commands live in the modular GPU layout under `core/gpu/`, with `core/gpu.c` keeping the public GPU API. GPU discovery records each Limine framebuffer and each PCI display device of class `0x03`. Adapters keep an index, PCI bus, slot, and function or a virtual identifier, framebuffer address, width, height, pitch, bits per pixel, frame count, saved console cursor, and primary output state. A spinlock protects the adapter table. Secondary adapters without a Limine framebuffer receive a page-backed software surface so test patterns and console output can still be drawn. When discovery yields fewer than two adapters, the kernel adds a software surface so `gpu test` and `gpu select` can exercise a secondary index on single-framebuffer hosts. Surface binding rejects empty, undersized, oversized, or misaligned framebuffers, and software surfaces must match the adapter dimensions before they are bound. `gpu select <idx>` saves the current console cursor for the active adapter, validates the destination surface, changes the active adapter, routes framebuffer draws and console output to that adapter, refreshes console dimensions, and restores the saved cursor for that adapter. A first selection starts that adapter at the origin. `gpu test <idx>` draws a multi-band test pattern on the named adapter, increments its rendered frame count, then rebinds the active adapter and restores the active console cursor and dimensions afterward. Repeated selection and tests keep each adapter surface, saved cursor, and console dimensions intact.
 

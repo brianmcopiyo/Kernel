@@ -653,8 +653,8 @@ int shell_execute_line(const char *line) {
     }
     if (eq8(line, "type8")) {
         (void)glyph8_set_size(8u, 8u);
-        (void)type8_set_spacing(1u, 4u, 10u);
-        (void)type8_set_origin(2u, 3u);
+        (void)type8_set_spacing(TYPE8_GAP_DEFAULT, TYPE8_WORD_DEFAULT, TYPE8_LINE_DEFAULT);
+        (void)type8_set_origin(TYPE8_ORIGIN_X_DEFAULT, TYPE8_ORIGIN_Y_DEFAULT);
         console_puts("type8 gw=");
         emit8_u8(glyph8_width());
         console_puts(" gh=");
