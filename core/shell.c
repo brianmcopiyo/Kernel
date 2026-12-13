@@ -25,6 +25,8 @@
 #include "coreinv.h"
 #include "condiag.h"
 #include "textmetric.h"
+#include "termout.h"
+#include "klog.h"
 #include "../drivers/devreg.h"
 #include "../arch/x86_64/gdt.h"
 #include "../arch/x86_64/tss.h"
@@ -82,7 +84,10 @@ enum shell_color_role {
     COLOR_DEFAULT = 0,
     COLOR_COMMAND = 1,
     COLOR_FLAG = 2,
-    COLOR_DATA = 3
+    COLOR_DATA = 3,
+    COLOR_OK = 4,
+    COLOR_WARN = 5,
+    COLOR_ERROR = 6
 };
 
 struct list_options {
@@ -186,6 +191,8 @@ static const char *const shell_command_names[] = {
     "inv",
     "con",
     "type",
+    "term",
+    "klog",
     "store",
     "app",
     "clear",
@@ -203,7 +210,15 @@ static const char *const shell_command_names[] = {
     "width",
     "bound64",
     "exc",
-    "pf"
+    "pf",
+    "sched",
+    "tasks",
+    "sleep",
+    "ring",
+    "usermode",
+    "syscall",
+    "blk",
+    "rfs"
 };
 
 #define SHELL_COMMAND_COUNT (sizeof(shell_command_names) / sizeof(shell_command_names[0]))
@@ -217,6 +232,15 @@ static const char *color_role_seq(enum shell_color_role role) {
     }
     if (role == COLOR_DATA) {
         return "\x1b[38;2;126;231;135m";
+    }
+    if (role == COLOR_OK) {
+        return "\x1b[38;2;63;185;80m";
+    }
+    if (role == COLOR_WARN) {
+        return "\x1b[38;2;210;153;34m";
+    }
+    if (role == COLOR_ERROR) {
+        return "\x1b[38;2;248;81;73m";
     }
     return "\x1b[38;2;230;237;243m";
 }
@@ -1395,12 +1419,29 @@ static void split_redirection(const char *stage, char *out_cmd, size_t cmd_cap, 
 }
 
 static void print_prompt(void) {
-    shell_set_color_role(COLOR_COMMAND);
+    const char *user;
+    const char *cwd;
     if (store_is_session_active()) {
+        shell_set_color_role(COLOR_COMMAND);
         console_puts("store> ");
-    } else {
-        console_puts("> ");
+        shell_reset_color_role();
+        return;
     }
+    user = auth_current_user();
+    if (user == 0 || user[0] == '\0') {
+        user = "root";
+    }
+    cwd = vfs_is_mounted() ? vfs_getcwd() : "/";
+    if (cwd == 0 || cwd[0] == '\0') {
+        cwd = "/";
+    }
+    shell_set_color_role(COLOR_COMMAND);
+    console_puts(user);
+    console_puts("@kernel:");
+    shell_set_color_role(COLOR_DATA);
+    console_puts(cwd);
+    shell_set_color_role(COLOR_FLAG);
+    console_puts(auth_current_uid() == 0 ? "# " : "$ ");
     shell_reset_color_role();
 }
 
@@ -3393,6 +3434,97 @@ static int run_type_command(void) {
     return 0;
 }
 
+static int run_term_command(void) {
+    uint32_t i;
+    const struct termout_state *st;
+    (void)termout_set_flags(TERMOUT_FLAG_WRAP | TERMOUT_FLAG_SCROLL | TERMOUT_FLAG_ANSI);
+    (void)termout_set_color(7U, 0U);
+    (void)termout_clear();
+    for (i = 0U; i < TERMOUT_COLS; i++) {
+        (void)termout_put('T');
+    }
+    termout_refresh();
+    st = termout_get();
+    shell_emit_raw_puts("term wrap=");
+    bound64_put_dec((uint64_t)((st && (st->flags & TERMOUT_FLAG_WRAP)) ? 1U : 0U));
+    shell_emit_raw_puts(" scroll=");
+    bound64_put_dec((uint64_t)((st && (st->flags & TERMOUT_FLAG_SCROLL)) ? 1U : 0U));
+    shell_emit_raw_puts(" ansi=");
+    bound64_put_dec((uint64_t)(st ? st->ansi : 0U));
+    shell_emit_raw_puts(" dirty=");
+    bound64_put_dec((uint64_t)(st ? st->dirty_rows : 0U));
+    shell_emit_raw_puts(" wraps=");
+    bound64_put_dec((uint64_t)(st ? st->wraps : 0U));
+    shell_emit_raw_puts(" scrollback=");
+    bound64_put_dec((uint64_t)(st ? st->scrollback_lines : 0U));
+    shell_emit_raw_puts(" off=");
+    bound64_put_dec(termout_pixel_offset(2ULL, 1ULL));
+    shell_emit_raw_puts(" ch=");
+    bound64_put_dec((uint64_t)(termout_cell(0U, 0U) ? termout_cell(0U, 0U)->ch : 0U));
+    shell_emit_raw_puts(" status=");
+    bound64_put_dec((uint64_t)(st ? st->status : 1U));
+    shell_emit_raw_putc('\n');
+    return 0;
+}
+
+static int run_klog_command(void) {
+    const struct klog_state *st;
+    const struct klog_entry *entry;
+    (void)klog_write(KLOG_LEVEL_INFO, 1U, "shell");
+    (void)klog_write(KLOG_LEVEL_WARN, 2U, "term");
+    st = klog_get_state();
+    entry = klog_get(klog_count() > 0U ? (uint32_t)(klog_count() - 1U) : 0U);
+    shell_emit_raw_puts("klog count=");
+    bound64_put_dec((uint64_t)(st ? st->count : 0U));
+    shell_emit_raw_puts(" dropped=");
+    bound64_put_dec((uint64_t)(st ? st->dropped : 0U));
+    shell_emit_raw_puts(" seq=");
+    bound64_put_dec((uint64_t)(st ? st->sequence : 0U));
+    shell_emit_raw_puts(" level=");
+    bound64_put_dec((uint64_t)(st ? st->last_level : 0U));
+    shell_emit_raw_puts(" uptime=");
+    bound64_put_dec(entry ? entry->uptime_sec : 0ULL);
+    shell_emit_raw_puts(" ticks=");
+    bound64_put_dec(entry ? entry->pit_ticks : 0ULL);
+    shell_emit_raw_puts(" wall=");
+    bound64_put_dec(entry ? (uint64_t)entry->hour : 0ULL);
+    shell_emit_raw_puts(":");
+    bound64_put_dec(entry ? (uint64_t)entry->minute : 0ULL);
+    shell_emit_raw_puts(":");
+    bound64_put_dec(entry ? (uint64_t)entry->second : 0ULL);
+    shell_emit_raw_puts(" tag=");
+    shell_emit_raw_puts(entry && entry->tag[0] != '\0' ? entry->tag : "-");
+    shell_emit_raw_puts(" status=");
+    bound64_put_dec((uint64_t)(st ? st->status : 1U));
+    shell_emit_raw_putc('\n');
+    return 0;
+}
+
+static void shell_suggest_commands(const char *cmd) {
+    size_t shown = 0;
+    size_t i;
+    if (cmd == 0 || cmd[0] == '\0') {
+        return;
+    }
+    shell_set_color_role(COLOR_WARN);
+    shell_emit_puts("suggestions:");
+    shell_reset_color_role();
+    for (i = 0; i < SHELL_COMMAND_COUNT && shown < 5U; i++) {
+        if (str_starts_with(shell_command_names[i], cmd) ||
+            (cmd[0] != '\0' && shell_command_names[i][0] == cmd[0])) {
+            shell_emit_puts(" ");
+            shell_set_color_role(COLOR_COMMAND);
+            shell_emit_puts(shell_command_names[i]);
+            shell_reset_color_role();
+            shown++;
+        }
+    }
+    if (shown == 0U) {
+        shell_emit_puts(" none");
+    }
+    shell_emit_puts("\n");
+}
+
 static int run_store(const char *arg) {
     while (arg != 0 && *arg == ' ') {
         arg++;
@@ -3584,6 +3716,12 @@ static int dispatch_single_command(const char *cmd) {
     if (str_equals(cmd, "type")) {
         return run_type_command();
     }
+    if (str_equals(cmd, "term")) {
+        return run_term_command();
+    }
+    if (str_equals(cmd, "klog")) {
+        return run_klog_command();
+    }
 
     if (store_is_session_active()) {
         char word[24];
@@ -3615,7 +3753,7 @@ static int dispatch_single_command(const char *cmd) {
     if (str_equals(cmd, "help")) {
         shell_emit_flag_puts("Commands: ");
         shell_set_color_role(COLOR_COMMAND);
-        shell_emit_puts("help, uptime, ticks, meminfo, pci, disks, readtest, ls, find, repeat, history, set, env, alias, unalias, source, stat, cat, write, append, truncate, rm, cp, mv, compress, decompress, mkdir, rmdir, cd, pwd, df, grep, head, tail, wc, sort, uniq, net, bus, time, status, dma, audit, ipc, sync, drv, coreinv, inv, con, type, store, app, clear, whoami, id, user, su, chmod, chown, cpu, smp, mem, gpu, arch, width, bound64, exc, pf, sched, tasks, sleep, ring, usermode, syscall, blk, rfs");
+        shell_emit_puts("help, uptime, ticks, meminfo, pci, disks, readtest, ls, find, repeat, history, set, env, alias, unalias, source, stat, cat, write, append, truncate, rm, cp, mv, compress, decompress, mkdir, rmdir, cd, pwd, df, grep, head, tail, wc, sort, uniq, net, bus, time, status, dma, audit, ipc, sync, drv, coreinv, inv, con, type, term, klog, store, app, clear, whoami, id, user, su, chmod, chown, cpu, smp, mem, gpu, arch, width, bound64, exc, pf, sched, tasks, sleep, ring, usermode, syscall, blk, rfs");
         shell_set_color_role(COLOR_DATA);
         shell_emit_puts("\n");
         return 0;
@@ -3761,9 +3899,12 @@ static int dispatch_single_command(const char *cmd) {
         return 0;
     }
 
+    shell_set_color_role(COLOR_ERROR);
     shell_emit_puts("Unknown command: ");
     shell_emit_puts(cmd);
     shell_emit_puts("\n");
+    shell_reset_color_role();
+    shell_suggest_commands(cmd);
     return -1;
 }
 

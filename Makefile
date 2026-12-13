@@ -60,6 +60,8 @@ BIT64_SUBSYSTEM_SRCS := \
 	core/coreinv.c \
 	core/condiag.c \
 	core/textmetric.c \
+	core/termout.c \
+	core/klog.c \
 	drivers/devreg.c \
 	core/memory.c \
 	core/memory/pool.c \

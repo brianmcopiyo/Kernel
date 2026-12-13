@@ -33,6 +33,8 @@
 #include "syncprim.h"
 #include "coreinv.h"
 #include "condiag.h"
+#include "termout.h"
+#include "klog.h"
 #include "textmetric.h"
 #include "../drivers/devreg.h"
 #include "../arch/variant.h"
@@ -188,7 +190,8 @@ void kmain(void) {
     coreinv_init();
     condiag_init();
     textmetric_init();
-    uart16550_puts(COM1_BASE_PORT, "DMA, audit, IPC, sync, device registry, core invariants, console diagnostics, and text metrics initialized.\n");
+    termout_init();
+    uart16550_puts(COM1_BASE_PORT, "DMA, audit, IPC, sync, device registry, core invariants, console diagnostics, text metrics, and terminal output initialized.\n");
 
     mem_init();
     uart16550_puts(COM1_BASE_PORT, "Memory pools initialized.\n");
@@ -199,7 +202,9 @@ void kmain(void) {
     bus_diag_init();
     bus_diag_refresh();
     rtc_init();
-    uart16550_puts(COM1_BASE_PORT, "Bus and RTC diagnostics initialized.\n");
+    klog_init();
+    (void)klog_write(KLOG_LEVEL_INFO, 1U, "boot");
+    uart16550_puts(COM1_BASE_PORT, "Bus, RTC, and kernel log diagnostics initialized.\n");
 
     gpu_init();
     uart16550_puts(COM1_BASE_PORT, "GPU adapters initialized.\n");

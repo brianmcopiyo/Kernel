@@ -72,6 +72,8 @@ The kernel is a small educational operating-system core. It runs as a 64-bit ELF
 | `core/coreinv.c` | Cross-subsystem core invariant and failure-containment checks with `coreinv` / `inv` |
 | `core/condiag.c` | Console ergonomics and GPU/display surface diagnostics with `con` |
 | `core/textmetric.c` | Pixel-exact glyph cell, spacing, margin, wrap, and scanline/pitch metrics with `type` |
+| `core/termout.c` | Layered terminal output manager with dirty-span buffering, wrap/scroll, ANSI attributes, and scrollback with `term` |
+| `core/klog.c` | Structured kernel log stream with INFO/DEBUG/WARN/ERROR levels and RTC/PIT timestamps with `klog` |
 | `drivers/devreg.c` | 64-bit character/device registry and console session diagnostics with `drv` |
 | `mm/` | Physical memory, virtual memory, and heap |
 | `drivers/` | Serial, framebuffer, console, keyboard, PCI, AHCI, e1000, and device registry |
@@ -913,6 +915,8 @@ The ISO layout copies the kernel to `/boot/kernel.elf`, installs Limine BIOS and
 | 32-bit terminal | Dirty-span text buffer, ANSI color attributes, wrap/scroll, and separate INFO/DEBUG/WARN/ERROR log ring with `term32` only on `32bit` |
 | 64-bit console/GPU diag | Console ergonomics plus GPU pitch/stride/surface telemetry with `con` and existing `gpu` on the canonical and default images |
 | 64-bit typography | Pixel-exact glyph advance/gap, word/line leading, LTRB margins/wrap, and scanline pitch accounting with `type` on the canonical and default images |
+| 64-bit terminal/log | Layered terminal output manager with dirty spans/scrollback/ANSI and separate RTC-timestamped kernel log stream with `term` / `klog` on the canonical and default images |
+| 64-bit shell ergonomics | Structured `user@host:cwd#` prompt, role colors for commands/errors/warnings/OK, history/tab completion, unknown-command suggestions, and `>` / `>>` / `|` stream separation on the canonical and default images |
 | PIC | Remaps and masks legacy IRQs |
 | PIT | Runs at 100 Hz, supplies `ticks` and `uptime`, and advances the 64-bit scheduler tick and sleep wakeup path |
 | PS/2 keyboard | IRQ-driven scancode set 1 input delivered to the shell |

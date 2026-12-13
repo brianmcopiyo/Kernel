@@ -501,6 +501,14 @@ REQUIRED_64BIT = [
     "textmetric_set_spacing",
     "textmetric_pixel_offset",
     "textmetric_self_test",
+    "termout_init",
+    "termout_put",
+    "termout_set_flags",
+    "termout_pixel_offset",
+    "termout_self_test",
+    "klog_init",
+    "klog_write",
+    "klog_self_test",
 ]
 
 REQUIRED_8BIT = [
@@ -892,6 +900,16 @@ def send_line(sock, line):
     sock.sendall((line + "\n").encode("ascii"))
 
 
+def has_shell_prompt(text):
+    return (
+        "> " in text
+        or "store> " in text
+        or "# " in text
+        or "$ " in text
+        or "@kernel:" in text
+    )
+
+
 def run_command(sock, buf, line, expect, pause=0.35):
     before = len("".join(buf))
     send_line(sock, line)
@@ -899,7 +917,7 @@ def run_command(sock, buf, line, expect, pause=0.35):
     while time.time() < deadline:
         data = serial_read_all(sock, buf)
         out = data[before:]
-        if expect in out and ("> " in out or "store> " in out):
+        if expect in out and has_shell_prompt(out):
             time.sleep(pause)
             return serial_read_all(sock, buf)[before:]
         time.sleep(0.05)
@@ -971,7 +989,14 @@ def smoke_variant(name, kernel, required, forbidden, boot_marker, checks,
         boot = wait_serial(sock, buf, boot_marker, timeout=boot_timeout)
         if self_check not in boot:
             wait_serial(sock, buf, self_check, timeout=20.0)
-        wait_serial(sock, buf, "> ", timeout=20.0)
+        prompt_deadline = time.time() + 20.0
+        while time.time() < prompt_deadline:
+            data = serial_read_all(sock, buf)
+            if has_shell_prompt(data):
+                break
+            time.sleep(0.05)
+        else:
+            raise Failure("timed out waiting for shell prompt\n" + "".join(buf)[-800:])
         print(name + ": self-check ok")
         for line, expect in checks:
             out = run_command(sock, buf, line, expect)
@@ -1444,8 +1469,21 @@ def main():
         ("type", "pitch="),
         ("type", "off="),
         ("type", "status=0"),
-        ("", "> "),
+        ("term", "term wrap=1"),
+        ("term", "scroll=1"),
+        ("term", "ansi=1"),
+        ("term", "wraps=1"),
+        ("term", "ch=84"),
+        ("term", "status=0"),
+        ("klog", "klog count="),
+        ("klog", "level=2"),
+        ("klog", "uptime="),
+        ("klog", "ticks="),
+        ("klog", "tag="),
+        ("klog", "status="),
+        ("", "@kernel:"),
         ("nosuchcapabilitycmd", "Unknown command:"),
+        ("nosuchcapabilitycmd", "suggestions:"),
         ("arch", "self-ok: yes"),
     ]
     smoke_variant(
