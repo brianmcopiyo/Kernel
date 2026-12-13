@@ -40,6 +40,7 @@ struct termout_state {
 };
 
 void termout_init(void);
+void termout_set_row_hook(void (*fn)(uint32_t row));
 void termout_refresh(void);
 uint32_t termout_rows(void);
 uint32_t termout_cols(void);

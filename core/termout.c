@@ -6,11 +6,19 @@ static uint8_t termout_dirty[TERMOUT_ROWS];
 static char termout_scroll[TERMOUT_SCROLLBACK][TERMOUT_COLS];
 static uint32_t termout_scroll_count = 0;
 static struct termout_state termout_st;
+static void (*termout_row_hook)(uint32_t row);
+
+void termout_set_row_hook(void (*fn)(uint32_t row)) {
+    termout_row_hook = fn;
+}
 
 static void termout_mark_dirty(uint32_t row) {
     if (row < TERMOUT_ROWS && !termout_dirty[row]) {
         termout_dirty[row] = 1U;
         termout_st.dirty_rows = (uint32_t)(termout_st.dirty_rows + 1U);
+        if (termout_row_hook != 0) {
+            termout_row_hook(row);
+        }
     }
 }
 

@@ -27,6 +27,7 @@ static uint64_t view_h = 0;
 static void (*char_sink)(char c) = 0;
 static void (*glyph_before)(void) = 0;
 static void (*glyph_after)(void) = 0;
+static void (*damage_hook)(uint64_t x, uint64_t y, uint64_t w, uint64_t h) = 0;
 static enum console_ansi_state ansi_state = ANSI_NONE;
 static char ansi_buf[32];
 static size_t ansi_len = 0;
@@ -103,6 +104,9 @@ static void __attribute__((no_caller_saved_registers)) console_newline(void) {
             framebuffer_fill_rect(mx, fb.height - lead, clear_w, lead, bg_color);
         }
         cursor_row = max_rows - 1;
+        if (view_bound && damage_hook != 0) {
+            damage_hook(view_x, view_y, view_w, view_h);
+        }
     }
 }
 
@@ -202,6 +206,42 @@ void console_set_glyph_hooks(void (*before)(void), void (*after)(void)) {
     glyph_after = after;
 }
 
+void console_set_damage_hook(void (*fn)(uint64_t x, uint64_t y, uint64_t w, uint64_t h)) {
+    damage_hook = fn;
+}
+
+void console_get_viewport(uint64_t *x, uint64_t *y, uint64_t *w, uint64_t *h) {
+    if (x) {
+        *x = view_x;
+    }
+    if (y) {
+        *y = view_y;
+    }
+    if (w) {
+        *w = view_w;
+    }
+    if (h) {
+        *h = view_h;
+    }
+}
+
+static void console_mark_cell(uint64_t col, uint64_t row) {
+    uint64_t adv;
+    uint64_t lead;
+    if (damage_hook == 0) {
+        return;
+    }
+    adv = font_char_advance();
+    lead = font_line_leading();
+    if (adv == 0ULL) {
+        adv = 8ULL;
+    }
+    if (lead == 0ULL) {
+        lead = 8ULL;
+    }
+    damage_hook(font_cell_x(col), font_cell_y(row), adv, lead);
+}
+
 void console_set_palette(uint32_t fg_rgb, uint32_t bg_rgb) {
     fg_color = framebuffer_pack_rgb((uint8_t)((fg_rgb >> 16) & 0xFFU),
                                     (uint8_t)((fg_rgb >> 8) & 0xFFU),
@@ -238,6 +278,9 @@ void console_set_viewport(uint64_t x, uint64_t y, uint64_t w, uint64_t h) {
     if (y + h > fb.height) {
         h = fb.height - y;
     }
+    if (view_bound && view_x == x && view_y == y && view_w == w && view_h == h) {
+        return;
+    }
     view_bound = 1;
     view_x = x;
     view_y = y;
@@ -257,7 +300,13 @@ static void __attribute__((no_caller_saved_registers)) console_draw_char(char c)
     }
 
     if (c == '\n') {
+        if (glyph_before != 0) {
+            glyph_before();
+        }
         console_newline();
+        if (glyph_after != 0) {
+            glyph_after();
+        }
         return;
     }
 
@@ -273,6 +322,7 @@ static void __attribute__((no_caller_saved_registers)) console_draw_char(char c)
                 glyph_before();
             }
             font_draw_glyph(font_cell_x(cursor_col), font_cell_y(cursor_row), ' ', fg_color, bg_color);
+            console_mark_cell(cursor_col, cursor_row);
             if (glyph_after != 0) {
                 glyph_after();
             }
@@ -288,6 +338,7 @@ static void __attribute__((no_caller_saved_registers)) console_draw_char(char c)
         glyph_before();
     }
     font_draw_glyph(font_cell_x(cursor_col), font_cell_y(cursor_row), c, fg_color, bg_color);
+    console_mark_cell(cursor_col, cursor_row);
     if (glyph_after != 0) {
         glyph_after();
     }
