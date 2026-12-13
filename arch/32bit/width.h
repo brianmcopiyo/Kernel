@@ -38,6 +38,8 @@ arch_page_t variant_page_dir_index(arch_addr_t address);
 arch_page_t variant_page_table_index(arch_addr_t address);
 arch_page_t variant_page_offset32(arch_addr_t address);
 arch_addr_t variant_page_align(arch_addr_t address);
+int variant_span32_ok(uint32_t base, uint32_t length);
+int variant_mul32_ok(uint32_t left, uint32_t right, uint32_t *out);
 arch_descriptor_t variant_descriptor_pack(arch_addr_t base, uint32_t limit, uint32_t access, uint32_t flags);
 arch_descriptor_t variant_gate_pack(arch_addr_t offset, uint32_t selector, uint32_t access);
 int variant_extent_ok(uint64_t base, uint64_t length);

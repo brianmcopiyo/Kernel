@@ -48,7 +48,11 @@ static int fb32_in_clip(uint32_t x, uint32_t y, uint32_t w, uint32_t h) {
 }
 
 static void type32_recompute(void) {
-    type32_m.char_adv = type32_m.glyph_w + type32_m.char_gap;
+    if (type32_m.glyph_w > 0xFFFFFFFFU - type32_m.char_gap) {
+        type32_m.char_adv = 0xFFFFFFFFU;
+    } else {
+        type32_m.char_adv = type32_m.glyph_w + type32_m.char_gap;
+    }
     if (type32_m.wrap_x == 0U || type32_m.wrap_x > fb32_surf.width) {
         type32_m.wrap_x = fb32_surf.width;
     }
@@ -149,10 +153,23 @@ uint32_t fb32_faults(void) {
 
 uint32_t fb32_pixel_offset(uint32_t x, uint32_t y) {
     uint32_t bytes = fb32_surf.bpp / 8U;
-    if (bytes == 0U) {
+    uint32_t row;
+    uint32_t col;
+    uint32_t off;
+    if (bytes == 0U || x >= fb32_surf.width || y >= fb32_surf.height) {
+        fb32_surf.faults = fb32_surf.faults + 1U;
         return 0U;
     }
-    return y * fb32_surf.pitch + x * bytes;
+    if (!variant_mul32_ok(y, fb32_surf.pitch, &row) || !variant_mul32_ok(x, bytes, &col)) {
+        fb32_surf.faults = fb32_surf.faults + 1U;
+        return 0U;
+    }
+    off = row + col;
+    if (off < row) {
+        fb32_surf.faults = fb32_surf.faults + 1U;
+        return 0U;
+    }
+    return off;
 }
 
 int fb32_set_mode(uint32_t width, uint32_t height, uint32_t format) {
@@ -171,11 +188,19 @@ int fb32_set_mode(uint32_t width, uint32_t height, uint32_t format) {
         fb32_surf.faults = fb32_surf.faults + 1U;
         return -1;
     }
-    fb32_surf.width = width;
-    fb32_surf.height = height;
-    fb32_surf.format = format;
-    fb32_surf.bpp = bpp;
-    fb32_surf.pitch = width * (bpp / 8U);
+    {
+        uint32_t pitch = 0;
+        if (!variant_mul32_ok(width, bpp / 8U, &pitch) || pitch == 0U) {
+            fb32_last_status = FB32_STATUS_RANGE;
+            fb32_surf.faults = fb32_surf.faults + 1U;
+            return -1;
+        }
+        fb32_surf.width = width;
+        fb32_surf.height = height;
+        fb32_surf.format = format;
+        fb32_surf.bpp = bpp;
+        fb32_surf.pitch = pitch;
+    }
     fb32_surf.clip_x0 = 0U;
     fb32_surf.clip_y0 = 0U;
     fb32_surf.clip_x1 = width;

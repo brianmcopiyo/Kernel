@@ -24,7 +24,20 @@ static void term32_mark_dirty(uint32_t row) {
 }
 
 static void term32_mark(uint32_t row, uint32_t col, uint32_t ch, uint32_t attr) {
-    uint32_t idx = row * TERM32_COLS + col;
+    uint32_t idx;
+    if (row >= TERM32_ROWS || col >= TERM32_COLS) {
+        return;
+    }
+    if (!variant_mul32_ok(row, TERM32_COLS, &idx)) {
+        return;
+    }
+    if (!variant_span32_ok(idx, col + 1U)) {
+        return;
+    }
+    idx = idx + col;
+    if (idx >= TERM32_CELLS) {
+        return;
+    }
     term32_buf[idx].ch = ch;
     term32_buf[idx].attr = attr;
     term32_mark_dirty(row);

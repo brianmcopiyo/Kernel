@@ -321,6 +321,11 @@ int sched32_wait(uint8_t id, uint32_t *code) {
     if (sched32_tasks[id].state == SCHED32_STATE_IDLE) {
         return -1;
     }
+    if (sched32_tasks[id].waiter < SCHED32_TASK_COUNT &&
+        sched32_tasks[id].waiter != sched32_current_id &&
+        sched32_tasks[sched32_tasks[id].waiter].state == SCHED32_STATE_BLOCKED) {
+        return -1;
+    }
     sched32_tasks[id].waiter = sched32_current_id;
     return sched32_block();
 }

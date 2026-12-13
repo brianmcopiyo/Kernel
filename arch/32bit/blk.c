@@ -124,7 +124,8 @@ int blk32_submit(uint8_t op, uint32_t lba, uint32_t count) {
     if (!blk32_priv_ok()) {
         return -1;
     }
-    if (count == 0U || lba >= BLK32_SECTOR_COUNT || lba + count > BLK32_SECTOR_COUNT) {
+    if (count == 0U || lba >= BLK32_SECTOR_COUNT ||
+        !variant_span32_ok(lba, count) || lba + count > BLK32_SECTOR_COUNT) {
         blk32_last_status = BLK32_STATUS_BADLBA;
         return -1;
     }

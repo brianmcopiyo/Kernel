@@ -115,6 +115,10 @@ int ipc32_post(uint32_t producer, uint32_t consumer, uint32_t tag) {
         return -1;
     }
     index = (ipc32_head + ipc32_used) % IPC32_RING_CAP;
+    if (ipc32_ring[index].used) {
+        ipc32_last_status = IPC32_STATUS_FULL;
+        return -1;
+    }
     ipc32_ring[index].used = 1;
     ipc32_ring[index].sequence = ipc32_seq;
     ipc32_ring[index].producer = producer;

@@ -50,6 +50,26 @@ arch_addr_t variant_page_align(arch_addr_t address) {
     return address & ARCH_PAGE_MASK;
 }
 
+int variant_span32_ok(uint32_t base, uint32_t length) {
+    if (length == 0U) {
+        return 0;
+    }
+    if (base + length < base) {
+        return 0;
+    }
+    return 1;
+}
+
+int variant_mul32_ok(uint32_t left, uint32_t right, uint32_t *out) {
+    if (left != 0U && right > (0xFFFFFFFFU / left)) {
+        return 0;
+    }
+    if (out) {
+        *out = left * right;
+    }
+    return 1;
+}
+
 arch_descriptor_t variant_descriptor_pack(arch_addr_t base, uint32_t limit, uint32_t access, uint32_t flags) {
     arch_descriptor_t descriptor = 0;
     descriptor |= (arch_descriptor_t)(limit & 0xFFFFU);
@@ -106,6 +126,18 @@ int variant_self_test(void) {
     }
     if (variant_extent_ok(0xFFFFFFFFULL, 0x10ULL)) {
         return -1;
+    }
+    if (!variant_span32_ok(0x10U, 0x10U) || variant_span32_ok(0xFFFFFFF0U, 0x20U)) {
+        return -1;
+    }
+    {
+        uint32_t prod = 0;
+        if (!variant_mul32_ok(640U, 4U, &prod) || prod != 2560U) {
+            return -1;
+        }
+        if (variant_mul32_ok(0x80000000U, 4U, &prod)) {
+            return -1;
+        }
     }
     return 0;
 }
