@@ -41,6 +41,8 @@ extern struct installed_package installed_table[STORE_CATALOG_MAX];
 extern size_t installed_count;
 extern int session_active;
 extern char last_error[80];
+extern int unsigned_allowed;
+extern char http_body[STORE_HTTP_MAX];
 
 void set_error(const char *text);
 size_t text_len(const char *s);
@@ -81,5 +83,45 @@ int update_system(unsigned int *out_version, int *out_changed);
 int store_stage_reject_install(const char *name);
 int store_stage_reject_uninstall(const char *name);
 const char *store_stage_session_user(void);
+
+int parse_uint(const char *s, unsigned int *out);
+void package_path(const char *name, char *out, size_t cap);
+void sidecar_path(const char *name, const char *suffix, char *out, size_t cap);
+uint32_t fnv_feed(uint32_t hash, const uint8_t *data, size_t len);
+uint32_t package_signature(const char *name, const char *version, const char *payload, size_t len,
+                           const char *path, const char *allow);
+void format_hex8(uint32_t value, char *out);
+int hex_equal(const char *a, const char *b);
+int parse_server(uint8_t ip[4], uint16_t *port);
+int fetch_path(const char *path, char *out, size_t cap, size_t *out_len);
+int parse_catalog_line(const char *line, struct store_catalog_entry *entry);
+int field_value(const char *body, size_t len, const char *key, char *out, size_t cap);
+int payload_view(const char *body, size_t len, const char **out_payload, size_t *out_len);
+int path_starts(const char *text, const char *prefix);
+int reject_path(const char *path);
+int scan_payload_paths(const char *payload, size_t len);
+int check_file_list(const char *files);
+int parse_archive(struct package_image *image);
+int validate_image(struct package_image *image);
+int download_package(const char *name, struct package_image *image);
+void drop_sidecars(const char *name);
+int remove_path_allowed(const char *path);
+void remove_owned_files(const char *name);
+unsigned int store_app_local_version(void);
+int update_store_app(unsigned int *out_version, int *out_changed);
+int update_one(const char *name, unsigned int *out_version, int *out_changed);
+void load_allow(const char *name, char *out, size_t cap);
+int begin_app(const char *name);
+void end_app(void);
+int deny_if_blocked(const char *path, int op);
+void append_out(char *out, size_t cap, size_t *pos, const char *text);
+void append_out_uint(char *out, size_t cap, size_t *pos, unsigned int value);
+int read_manifest_exec(const char *name, char *out, size_t cap);
+const char *next_store_token(const char *p, char *out, size_t cap);
+const char *next_word(const char *p, char *out, size_t cap);
+void store_emit_label(const char *s);
+void store_emit_data(const char *s);
+void store_emit_dec(unsigned int value);
+void store_print_error(void);
 
 #endif

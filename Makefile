@@ -28,13 +28,29 @@ BIT64_SUBSYSTEM_SRCS := \
 	block/block.c \
 	block/queue.c \
 	core/store.c \
+	core/store/text.c \
+	core/store/sig.c \
+	core/store/fetch.c \
+	core/store/archive.c \
+	core/store/pkg.c \
+	core/store/policy.c \
+	core/store/launch.c \
+	core/store/cmd.c \
 	core/store/db.c \
 	core/store/stage.c \
 	core/auth.c \
+	core/auth/text.c \
+	core/auth/session.c \
+	core/auth/access.c \
 	core/auth/db.c \
 	core/auth/cmd.c \
 	drivers/net/e1000.c \
 	net/net.c \
+	net/checksum.c \
+	net/arp.c \
+	net/proto.c \
+	net/tcp.c \
+	net/http.c \
 	net/diag.c \
 	drivers/bus/bus.c \
 	drivers/bus/rtc.c \
@@ -42,14 +58,40 @@ BIT64_SUBSYSTEM_SRCS := \
 	drivers/pci/pci.c \
 	drivers/storage/ahci.c \
 	fs/vfs.c \
+	fs/path.c \
+	fs/guard.c \
+	fs/entry.c \
+	fs/io.c \
+	fs/tree.c \
+	fs/compress.c \
+	fs/file.c \
+	fs/dir.c \
+	fs/mount.c \
 	mm/pmm.c \
 	mm/vmm.c \
 	mm/heap.c \
 	core/kmain.c \
 	core/shell.c \
+	core/shell/emit.c \
+	core/shell/str.c \
+	core/shell/expand.c \
+	core/shell/alias.c \
+	core/shell/input.c \
+	core/shell/cmd_sys.c \
+	core/shell/cmd_pci.c \
+	core/shell/cmd_fs_list.c \
+	core/shell/cmd_env.c \
+	core/shell/cmd_fs.c \
+	core/shell/cmd_text.c \
+	core/shell/cmd_hw.c \
+	core/shell/dispatch.c \
+	core/shell/pipe.c \
 	core/smp.c \
 	core/smp/lock.c \
 	core/smp/dispatch.c \
+	core/smp/queue.c \
+	core/smp/bringup.c \
+	core/smp/task.c \
 	core/smp/cmd.c \
 	core/sched.c \
 	core/process.c \
@@ -87,9 +129,9 @@ OBJS := $(patsubst %.c,build/%.o,$(SRCS))
 TARGET := build/kernel.elf
 ISO := build/kernel.iso
 
-ARCH_8BIT_SRCS := $(NARROW_SAFE_SRCS) arch/8bit/boot.c arch/8bit/bus.c arch/8bit/irq.c arch/8bit/sched.c arch/8bit/priv.c arch/8bit/blk.c arch/8bit/net.c arch/8bit/audit.c arch/8bit/ipc.c arch/8bit/coreinv.c arch/8bit/video.c arch/8bit/term.c arch/8bit/kernel8.c
-ARCH_16BIT_SRCS := $(NARROW_SAFE_SRCS) arch/16bit/boot.c arch/16bit/segment.c arch/16bit/interrupt.c arch/16bit/sched.c arch/16bit/priv.c arch/16bit/blk.c arch/16bit/net.c arch/16bit/dma.c arch/16bit/ipc.c arch/16bit/coreinv.c arch/16bit/video.c arch/16bit/term.c arch/16bit/kernel16.c
-ARCH_32BIT_SRCS := $(NARROW_SAFE_SRCS) arch/32bit/boot.c arch/32bit/page.c arch/32bit/interrupt.c arch/32bit/sched.c arch/32bit/priv.c arch/32bit/blk.c arch/32bit/net.c arch/32bit/dma.c arch/32bit/ipc.c arch/32bit/coreinv.c arch/32bit/video.c arch/32bit/term.c arch/32bit/kernel32.c
+ARCH_8BIT_SRCS := $(NARROW_SAFE_SRCS) arch/8bit/boot.c arch/8bit/bus.c arch/8bit/irq.c arch/8bit/sched.c arch/8bit/priv.c arch/8bit/blk.c arch/8bit/net.c arch/8bit/audit.c arch/8bit/ipc.c arch/8bit/coreinv.c arch/8bit/video.c arch/8bit/term.c arch/8bit/kernel8.c arch/8bit/cmd8_sys.c arch/8bit/cmd8_hw.c
+ARCH_16BIT_SRCS := $(NARROW_SAFE_SRCS) arch/16bit/boot.c arch/16bit/segment.c arch/16bit/interrupt.c arch/16bit/sched.c arch/16bit/priv.c arch/16bit/blk.c arch/16bit/net.c arch/16bit/dma.c arch/16bit/ipc.c arch/16bit/coreinv.c arch/16bit/video.c arch/16bit/term.c arch/16bit/kernel16.c arch/16bit/cmd16_sys.c arch/16bit/cmd16_hw.c
+ARCH_32BIT_SRCS := $(NARROW_SAFE_SRCS) arch/32bit/boot.c arch/32bit/page.c arch/32bit/interrupt.c arch/32bit/sched.c arch/32bit/priv.c arch/32bit/blk.c arch/32bit/net.c arch/32bit/dma.c arch/32bit/ipc.c arch/32bit/coreinv.c arch/32bit/video.c arch/32bit/term.c arch/32bit/kernel32.c arch/32bit/cmd32_sys.c arch/32bit/cmd32_hw.c
 ARCH_64BIT_SRCS := $(WIDTH_NEUTRAL_SRCS) $(ARCH_X86_64_SRCS) $(BIT64_SUBSYSTEM_SRCS)
 
 VARIANT_8BIT_OBJS := $(patsubst %.c,build/8bit/%.o,$(ARCH_8BIT_SRCS))

@@ -51,9 +51,9 @@ The kernel is a small educational operating-system core. It runs as a 64-bit ELF
 | `core/gpu/` | 64-bit adapter surface validation, test-pattern rendering, and display commands linked only into the default and `64bit` images |
 | `core/auth/` | Width-neutral account and permission databases, checksums, and authentication commands |
 | `core/store/` | Width-neutral package and application registry persistence and staged kernel updates |
-| `core/shell.c` | Canonical 64-bit interactive shell that reports the linked variant identity |
+| `core/shell.c` and `core/shell/` | Canonical 64-bit interactive shell split by emit, parse, commands, and dispatch |
 | `core/kmain.c` | Canonical 64-bit Limine entry path linked only into the default and `64bit` images |
-| `fs/vfs.c` | Width-neutral RFS1 virtual filesystem |
+| `fs/vfs.c` and `fs/` | Width-neutral RFS1 virtual filesystem split by path, entries, file I/O, and directories |
 | `drivers/gpu/framebuffer.c` | Width-neutral framebuffer driver |
 | `drivers/console/console.c` | Width-neutral console driver |
 | `arch/variant.h` | Shared variant identity, profile, link width, and extent interface implemented by each width folder |
