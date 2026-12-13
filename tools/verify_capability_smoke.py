@@ -412,6 +412,10 @@ FORBIDDEN_32BIT = COMMON_FORBIDDEN + [
     "compositor_flush",
     "surface_pixel_offset",
     "widget_window_open",
+    "gui_cursor_set",
+    "gui_hit_test",
+    "surface_blit",
+    "widget_scrollbar",
 ]
 
 FORBIDDEN_64BIT = [
@@ -521,6 +525,8 @@ FORBIDDEN_64BIT = [
     "term32_search",
     "gui32_init",
     "ui32_window_open",
+    "gui32_cursor_set",
+    "ui32_hit_test",
 ]
 
 REQUIRED_64BIT = [
@@ -910,6 +916,13 @@ REQUIRED_32BIT = [
     "ui32_window_open",
     "ui32_meter",
     "gui32_self_test",
+    "gui32_cursor_set",
+    "gui32_set_theme",
+    "gui32_blit_rect",
+    "ui32_hit_test",
+    "ui32_raise",
+    "ui32_window_move",
+    "ui32_scrollbar",
     "kmain",
     "shell_execute_line",
 ]
@@ -1587,11 +1600,14 @@ def main():
             ("gui32", "paints="),
             ("gui32", "clip=0"),
             ("gui32", "off="),
+            ("gui32", "theme=0"),
+            ("gui32", "cursor=0"),
             ("gui32", "status="),
             ("ui32", "ui32 windows="),
             ("ui32", "focus=0"),
             ("ui32", "frames="),
             ("ui32", "dirty=0"),
+            ("ui32", "hit=1"),
             ("ui32", "status="),
             ("arch", "self-ok"),
         ],
