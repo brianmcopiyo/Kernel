@@ -165,14 +165,18 @@ static int pixel_occluded_now(int32_t win_id, int32_t px, int32_t py) {
     ui_rect_t pt;
     ui_rect_t occ[GUI_WINDOW_MAX];
     int32_t occ_n;
-    if (g_f2b_active) {
+    int32_t wid = win_id;
+    if (g_f2b_active && wid < 0 && g_f2b_front_limit > 0) {
         return pixel_covered_by_painted_fronts(g_f2b_order, g_f2b_front_limit, px, py);
+    }
+    if (wid < 0 && paint_win_ctx >= 0) {
+        wid = paint_win_ctx;
     }
     pt.x = px;
     pt.y = py;
     pt.w = 1;
     pt.h = 1;
-    occ_n = collect_higher_occluders(win_id, pt, occ, (int32_t)GUI_WINDOW_MAX);
+    occ_n = collect_higher_occluders(wid, pt, occ, (int32_t)GUI_WINDOW_MAX);
     return occ_list_contains(occ, occ_n, px, py);
 }
 
@@ -241,15 +245,11 @@ void paint_span_filtered(int32_t win_id, int32_t rx, int32_t ry, int32_t rw, int
     int32_t x1;
     int32_t y1;
     int32_t py;
+    int32_t wid;
     ui_rect_t sub;
     ui_rect_t occ[GUI_WINDOW_MAX];
     int32_t occ_n;
     if (rw <= 0 || rh <= 0 || clip.w <= 0 || clip.h <= 0) {
-        return;
-    }
-    if (g_f2b_active) {
-        fill_span_front_priority(g_f2b_order, g_f2b_front_limit, rx, ry, rw, rh, clip, color);
-        (void)win_id;
         return;
     }
     x0 = ui_max_i32(rx, clip.x);
@@ -259,11 +259,19 @@ void paint_span_filtered(int32_t win_id, int32_t rx, int32_t ry, int32_t rw, int
     if (x1 <= x0 || y1 <= y0) {
         return;
     }
+    wid = win_id;
+    if (wid < 0 && paint_win_ctx >= 0) {
+        wid = paint_win_ctx;
+    }
+    if (g_f2b_active && wid < 0 && g_f2b_front_limit > 0) {
+        fill_span_front_priority(g_f2b_order, g_f2b_front_limit, x0, y0, x1 - x0, y1 - y0, clip, color);
+        return;
+    }
     sub.x = x0;
     sub.y = y0;
     sub.w = x1 - x0;
     sub.h = y1 - y0;
-    occ_n = collect_higher_occluders(win_id, sub, occ, (int32_t)GUI_WINDOW_MAX);
+    occ_n = collect_higher_occluders(wid, sub, occ, (int32_t)GUI_WINDOW_MAX);
     if (occ_n == 0) {
         (void)libgui_surface_fill((uint64_t)x0, (uint64_t)y0, (uint64_t)(x1 - x0), (uint64_t)(y1 - y0), color);
         return;
@@ -772,54 +780,56 @@ void paint_about(void) {
 }
 
 static int32_t active_focused_dock_slot(void) {
+    int32_t focused_id = -1;
     int32_t best_id = -1;
     uint32_t best_z = 0U;
+    int32_t pick;
     int32_t i;
     for (i = 0; i < (int32_t)GUI_WINDOW_MAX; i++) {
         struct gui_window *w = window_slot_active(i);
         if (!w || w->minimized) {
             continue;
         }
-        if (w->focused || best_id < 0 || w->z > best_z) {
+        if (w->focused) {
+            focused_id = i;
+        }
+        if (best_id < 0 || w->z > best_z || (w->z == best_z && i < best_id)) {
             best_id = i;
             best_z = w->z;
         }
     }
-    if (best_id >= 0 && (uint32_t)best_id == term_id) {
+    pick = focused_id >= 0 ? focused_id : best_id;
+    if (pick >= 0 && (uint32_t)pick == term_id) {
         return 0;
     }
-    if (best_id >= 0 && (uint32_t)best_id == sys_id) {
+    if (pick >= 0 && (uint32_t)pick == sys_id) {
         return 1;
     }
-    if (best_id >= 0 && about_id != 0xFFFFFFFFU && (uint32_t)best_id == about_id) {
+    if (pick >= 0 && about_id != 0xFFFFFFFFU && (uint32_t)pick == about_id) {
         return 2;
     }
     return -1;
 }
 
-static void dock_draw_pill_label(libgui_pill_t box, ui_rect_t clip, uint32_t fill_col, uint32_t text_col,
+static void dock_draw_pill_label(ui_rect_t box, ui_rect_t clip, uint32_t fill_col, uint32_t text_col,
                                  const char *label) {
     int32_t len = 0;
     int32_t text_w;
     int32_t tx;
     int32_t ty;
-    int32_t adv;
+    if (!span_hits(box.x, box.y, box.w, box.h, clip.x, clip.y, clip.w, clip.h)) {
+        return;
+    }
+    paint_span_filtered(-1, box.x, box.y, box.w, box.h, clip, fill_col);
     while (label && label[len] != '\0') {
         len += 1;
     }
-    adv = (int32_t)font_char_advance();
-    if (adv <= 0) {
-        adv = 8;
-    }
-    text_w = len * adv;
+    text_w = len * 8;
     tx = box.x + (box.w - text_w) / 2;
     if (tx < box.x + 4) {
         tx = box.x + 4;
     }
     ty = box.y + (box.h - 8) / 2;
-    if (!span_hits(box.x, box.y, box.w, box.h, clip.x, clip.y, clip.w, clip.h)) {
-        return;
-    }
     draw_str_clipped(tx, ty, label, text_col, fill_col, clip.x, clip.y, clip.w, clip.h);
 }
 
@@ -827,6 +837,10 @@ void paint_dock(uint64_t sw, uint64_t sh) {
     libgui_taskbar_t bar;
     int32_t slot;
     ui_rect_t clip;
+    ui_rect_t term_box;
+    ui_rect_t sysmon_box;
+    ui_rect_t about_box;
+    ui_rect_t theme_box;
     uint32_t fill_term;
     uint32_t fill_sys;
     uint32_t fill_abt;
@@ -839,22 +853,39 @@ void paint_dock(uint64_t sw, uint64_t sh) {
         clip.y = clip_y;
         clip.w = clip_w;
         clip.h = clip_h;
-        libgui_taskbar_paint_damaged(&bar, clip_x, clip_y, clip_w, clip_h, slot);
     } else {
         clip.x = bar.x;
         clip.y = bar.y;
         clip.w = bar.w;
         clip.h = bar.h;
-        libgui_taskbar_paint_damaged(&bar, bar.x, bar.y, bar.w, bar.h, slot);
     }
+    libgui_taskbar_set_occlude(1);
+    libgui_taskbar_paint_chrome(&bar, clip.x, clip.y, clip.w, clip.h);
+    libgui_taskbar_set_occlude(0);
+    term_box.x = bar.term_box.x;
+    term_box.y = bar.term_box.y;
+    term_box.w = bar.term_box.w;
+    term_box.h = bar.term_box.h;
+    sysmon_box.x = bar.sysmon_box.x;
+    sysmon_box.y = bar.sysmon_box.y;
+    sysmon_box.w = bar.sysmon_box.w;
+    sysmon_box.h = bar.sysmon_box.h;
+    about_box.x = bar.about_box.x;
+    about_box.y = bar.about_box.y;
+    about_box.w = bar.about_box.w;
+    about_box.h = bar.about_box.h;
+    theme_box.x = bar.theme_box.x;
+    theme_box.y = bar.theme_box.y;
+    theme_box.w = bar.theme_box.w;
+    theme_box.h = bar.theme_box.h;
     fill_term = slot == 0 ? col_accent() : rgb(30, 41, 59);
     fill_sys = slot == 1 ? col_accent() : rgb(30, 41, 59);
     fill_abt = slot == 2 ? col_accent() : rgb(30, 41, 59);
     fill_theme = rgb(30, 41, 59);
-    dock_draw_pill_label(bar.term_box, clip, fill_term, col_text(), "Terminal");
-    dock_draw_pill_label(bar.sysmon_box, clip, fill_sys, col_text(), "System Monitor");
-    dock_draw_pill_label(bar.about_box, clip, fill_abt, col_text(), "About");
-    dock_draw_pill_label(bar.theme_box, clip, fill_theme, col_text(), theme_name());
+    dock_draw_pill_label(term_box, clip, fill_term, col_text(), "Terminal");
+    dock_draw_pill_label(sysmon_box, clip, fill_sys, col_text(), "System Monitor");
+    dock_draw_pill_label(about_box, clip, fill_abt, col_text(), "About");
+    dock_draw_pill_label(theme_box, clip, fill_theme, col_text(), theme_name());
 }
 
 void sync_terminal_viewport_preserve_text(void) {
@@ -997,9 +1028,7 @@ static void paint_dock_front_priority(const z_entry_t *order, int32_t win_count,
         return;
     }
     (void)order;
-    libgui_taskbar_set_occlude(1);
     paint_dock(fb.width, fb.height);
-    libgui_taskbar_set_occlude(0);
 }
 
 static void paint_desktop_front_priority(const z_entry_t *order, int32_t win_count, fb_rect_t clip, int32_t force_full) {

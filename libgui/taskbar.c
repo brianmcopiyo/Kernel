@@ -104,11 +104,7 @@ void libgui_taskbar_set_palette(libgui_taskbar_t *bar, uint32_t bg, uint32_t bor
     bar->text_color = text;
 }
 
-void libgui_taskbar_paint_damaged(const libgui_taskbar_t *bar, int32_t dx, int32_t dy, int32_t dw, int32_t dh,
-                                  int32_t active_slot) {
-    uint32_t c_term;
-    uint32_t c_sys;
-    uint32_t c_abt;
+void libgui_taskbar_paint_chrome(const libgui_taskbar_t *bar, int32_t dx, int32_t dy, int32_t dw, int32_t dh) {
     if (!bar || bar->w <= 0 || bar->h <= 0 || dw <= 0 || dh <= 0) {
         return;
     }
@@ -117,6 +113,17 @@ void libgui_taskbar_paint_damaged(const libgui_taskbar_t *bar, int32_t dx, int32
     tb_fill_clipped(bar->x, bar->y + bar->h - 1, bar->w, 1, dx, dy, dw, dh, bar->border_color);
     tb_fill_clipped(bar->x, bar->y, 1, bar->h, dx, dy, dw, dh, bar->border_color);
     tb_fill_clipped(bar->x + bar->w - 1, bar->y, 1, bar->h, dx, dy, dw, dh, bar->border_color);
+}
+
+void libgui_taskbar_paint_damaged(const libgui_taskbar_t *bar, int32_t dx, int32_t dy, int32_t dw, int32_t dh,
+                                  int32_t active_slot) {
+    uint32_t c_term;
+    uint32_t c_sys;
+    uint32_t c_abt;
+    if (!bar || bar->w <= 0 || bar->h <= 0 || dw <= 0 || dh <= 0) {
+        return;
+    }
+    libgui_taskbar_paint_chrome(bar, dx, dy, dw, dh);
     c_term = active_slot == 0 ? bar->active_color : bar->inactive_color;
     c_sys = active_slot == 1 ? bar->active_color : bar->inactive_color;
     c_abt = active_slot == 2 ? bar->active_color : bar->inactive_color;
