@@ -135,13 +135,19 @@ int widget_window_open(uint64_t x, uint64_t y, uint64_t w, uint64_t h) {
             windows[i].rest_y = hit.y;
             windows[i].rest_w = hit.w;
             windows[i].rest_h = hit.h;
-            if (z_top < 0xFFFFFFFFU) {
+            if (z_top < 0x7FFFFFF0U) {
                 z_top = z_top + 1U;
+            } else {
+                z_top = (uint32_t)GUI_WINDOW_MAX * 10U;
             }
             windows[i].z = z_top;
             window_count = window_count + 1U;
             (void)surface_damage(hit.x, hit.y, hit.w, hit.h);
-            return widget_focus_set(i);
+            if (widget_focus_set(i) != 0) {
+                return -1;
+            }
+            window_focus_and_raise_clean((int32_t)i);
+            return 0;
         }
     }
     gui_set_status(GUI_STATUS_FULL);

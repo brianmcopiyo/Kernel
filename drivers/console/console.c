@@ -29,6 +29,7 @@ static void (*glyph_before)(void) = 0;
 static void (*glyph_after)(void) = 0;
 static void (*damage_hook)(uint64_t x, uint64_t y, uint64_t w, uint64_t h) = 0;
 static int glyph_pixel_occluded(int32_t px, int32_t py);
+static void console_clamp_cursor(void);
 
 #define CONSOLE_KEEP_ROWS 64U
 #define CONSOLE_KEEP_COLS 128U
@@ -111,6 +112,87 @@ static void console_recompute_grid(const struct framebuffer_info *fb) {
     max_rows = (fb->height - my - mb) / lead;
 }
 
+static void console_scroll_viewport_guarded(void) {
+    struct framebuffer_info fb = framebuffer_get_info();
+    uint64_t lead = font_line_leading();
+    int32_t inner_x;
+    int32_t inner_y;
+    int32_t inner_w;
+    int32_t inner_h;
+    int32_t step_h;
+    int32_t row_y;
+    int32_t clear_y;
+    int32_t py;
+    int32_t px;
+    if (!view_bound || !fb.ready || fb.bpp != 32) {
+        return;
+    }
+    if (lead == 0ULL) {
+        lead = 14ULL;
+    }
+    if (view_w <= 16ULL || view_h <= 28ULL || view_h <= lead) {
+        return;
+    }
+    if ((int32_t)view_x < 0 || (int32_t)view_y < 0) {
+        return;
+    }
+    if (view_x + view_w > fb.width || view_y + view_h > fb.height) {
+        return;
+    }
+    step_h = (int32_t)lead;
+    inner_x = (int32_t)view_x + 4;
+    inner_y = (int32_t)view_y + 4;
+    inner_w = (int32_t)view_w - 8;
+    inner_h = (int32_t)view_h - 8;
+    if (inner_w <= 0 || inner_h <= step_h || (inner_h / step_h) < 1) {
+        return;
+    }
+    if (inner_x < (int32_t)view_x || inner_y < (int32_t)view_y ||
+        inner_x + inner_w > (int32_t)(view_x + view_w) || inner_y + inner_h > (int32_t)(view_y + view_h)) {
+        return;
+    }
+    if (glyph_before != 0) {
+        glyph_before();
+    }
+    for (row_y = inner_y; row_y + step_h < inner_y + inner_h; row_y += step_h) {
+        for (py = 0; py < step_h; py++) {
+            for (px = 0; px < inner_w; px++) {
+                int32_t dx = inner_x + px;
+                int32_t dy = row_y + py;
+                uint32_t pix;
+                if (glyph_pixel_occluded(dx, dy)) {
+                    continue;
+                }
+                pix = framebuffer_get_pixel((uint64_t)dx, (uint64_t)(dy + step_h));
+                framebuffer_put_pixel((uint64_t)dx, (uint64_t)dy, pix);
+            }
+        }
+    }
+    clear_y = inner_y + ((inner_h / step_h) - 1) * step_h;
+    if (clear_y < inner_y) {
+        clear_y = inner_y + inner_h - step_h;
+    }
+    if (clear_y >= inner_y && clear_y + step_h <= inner_y + inner_h) {
+        for (py = 0; py < step_h; py++) {
+            for (px = 0; px < inner_w; px++) {
+                int32_t dx = inner_x + px;
+                int32_t dy = clear_y + py;
+                if (glyph_pixel_occluded(dx, dy)) {
+                    continue;
+                }
+                framebuffer_put_pixel((uint64_t)dx, (uint64_t)dy, bg_color);
+            }
+        }
+    }
+    console_keep_scroll();
+    if (glyph_after != 0) {
+        glyph_after();
+    }
+    if (damage_hook != 0) {
+        damage_hook(view_x, view_y, view_w, view_h);
+    }
+}
+
 static void __attribute__((no_caller_saved_registers)) console_newline(void) {
     cursor_col = 0;
     cursor_row++;
@@ -126,48 +208,25 @@ static void __attribute__((no_caller_saved_registers)) console_newline(void) {
         }
         row_bytes = fb.pitch * lead;
         if (view_bound && view_h > lead && fb.bpp == 32 && view_w > 16ULL && view_h > 28ULL) {
-            uint64_t py;
-            uint64_t px;
-            if (glyph_before != 0) {
-                glyph_before();
-            }
-            for (py = 0ULL; py + lead < view_h; py++) {
-                for (px = 0ULL; px < view_w; px++) {
-                    int32_t dx = (int32_t)(view_x + px);
-                    int32_t dy = (int32_t)(view_y + py);
-                    uint32_t pix;
-                    if (glyph_pixel_occluded(dx, dy)) {
-                        continue;
-                    }
-                    pix = framebuffer_get_pixel(view_x + px, view_y + py + lead);
-                    framebuffer_put_pixel(view_x + px, view_y + py, pix);
-                }
-            }
-            for (py = view_h > lead ? view_h - lead : 0ULL; py < view_h; py++) {
-                for (px = 0ULL; px < view_w; px++) {
-                    int32_t dx = (int32_t)(view_x + px);
-                    int32_t dy = (int32_t)(view_y + py);
-                    if (glyph_pixel_occluded(dx, dy)) {
-                        continue;
-                    }
-                    framebuffer_put_pixel(view_x + px, view_y + py, bg_color);
-                }
-            }
-            console_keep_scroll();
-            if (glyph_after != 0) {
-                glyph_after();
-            }
+            console_scroll_viewport_guarded();
         } else if (total_rows_px > lead) {
             uint64_t copy_bytes;
+            uint64_t mx;
+            uint64_t mr;
+            uint64_t clear_w;
+            uint64_t i;
             if (fb.pitch != 0ULL && (total_rows_px - lead) > (~0ULL / fb.pitch)) {
                 cursor_row = max_rows - 1;
                 return;
             }
             copy_bytes = (total_rows_px - lead) * fb.pitch;
-            uint64_t mx = font_margin_x();
-            uint64_t mr = font_margin_right();
-            uint64_t clear_w = fb.width;
-            for (uint64_t i = 0; i < copy_bytes; i++) {
+            mx = font_margin_x();
+            mr = font_margin_right();
+            clear_w = fb.width;
+            if (glyph_before != 0) {
+                glyph_before();
+            }
+            for (i = 0; i < copy_bytes; i++) {
                 base[i] = base[i + row_bytes];
             }
             if (fb.width > mx + mr) {
@@ -175,11 +234,12 @@ static void __attribute__((no_caller_saved_registers)) console_newline(void) {
             }
             framebuffer_fill_rect(mx, fb.height - lead, clear_w, lead, bg_color);
             console_keep_scroll();
+            if (glyph_after != 0) {
+                glyph_after();
+            }
         }
         cursor_row = max_rows - 1;
-        if (view_bound && damage_hook != 0) {
-            damage_hook(view_x, view_y, view_w, view_h);
-        }
+        console_clamp_cursor();
     }
 }
 

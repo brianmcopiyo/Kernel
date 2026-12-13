@@ -326,6 +326,9 @@ static int rects_tightly_mergeable(struct gui_rect a, struct gui_rect b) {
     uint64_t sum_area;
     int touch_x;
     int touch_y;
+    if (a.w == 0ULL || a.h == 0ULL || b.w == 0ULL || b.h == 0ULL) {
+        return 0;
+    }
     if (!span_end(a.x, a.w, &ax1) || !span_end(a.y, a.h, &ay1) || !span_end(b.x, b.w, &bx1) ||
         !span_end(b.y, b.h, &by1)) {
         return 0;
@@ -333,15 +336,6 @@ static int rects_tightly_mergeable(struct gui_rect a, struct gui_rect b) {
     touch_x = (ax1 >= b.x && bx1 >= a.x) ? 1 : 0;
     touch_y = (ay1 >= b.y && by1 >= a.y) ? 1 : 0;
     if (!touch_x && !touch_y) {
-        return 0;
-    }
-    if (!touch_x || !touch_y) {
-        if (ax1 == b.x || bx1 == a.x) {
-            return (ay1 > b.y && by1 > a.y) ? 1 : 0;
-        }
-        if (ay1 == b.y || by1 == a.y) {
-            return (ax1 > b.x && bx1 > a.x) ? 1 : 0;
-        }
         return 0;
     }
     ux0 = min_u64(a.x, b.x);
@@ -418,6 +412,9 @@ void surface_mark_dirty(int32_t x, int32_t y, int32_t w, int32_t h) {
     if (w <= 0 || h <= 0) {
         return;
     }
+    if (damage_full != 0U) {
+        return;
+    }
     surface_extent(&sw, &sh, 0, 0);
     if (sw == 0ULL || sh == 0ULL) {
         return;
@@ -439,6 +436,12 @@ void surface_mark_dirty(int32_t x, int32_t y, int32_t w, int32_t h) {
         y1 = (int32_t)sh;
     }
     if (x1 <= x0 || y1 <= y0) {
+        return;
+    }
+    if (dirty_count >= GUI_DIRTY_MAX) {
+        dirty_list[0] = surface_bounds();
+        dirty_count = 1U;
+        damage_full = 1U;
         return;
     }
     (void)damage_add_rect((uint64_t)x0, (uint64_t)y0, (uint64_t)(x1 - x0), (uint64_t)(y1 - y0));

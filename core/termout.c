@@ -64,25 +64,6 @@ static void termout_capture_line(uint32_t row) {
     termout_st.scrollback_lines = termout_scroll_count;
 }
 
-static void termout_scroll_up(void) {
-    uint32_t r;
-    uint32_t c;
-    termout_capture_line(0U);
-    for (r = 0; r + 1U < TERMOUT_ROWS; r++) {
-        for (c = 0; c < TERMOUT_COLS; c++) {
-            termout_buf[r * TERMOUT_COLS + c] = termout_buf[(r + 1U) * TERMOUT_COLS + c];
-        }
-        termout_dirty[r] = 1U;
-    }
-    for (c = 0; c < TERMOUT_COLS; c++) {
-        termout_mark(TERMOUT_ROWS - 1U, c, ' ', (termout_st.bg << 16) | (termout_st.fg & 0xFFFFU));
-    }
-    termout_st.dirty_rows = TERMOUT_ROWS;
-    if (termout_st.scrolls < 0xFFFFFFFFU) {
-        termout_st.scrolls = (uint32_t)(termout_st.scrolls + 1U);
-    }
-}
-
 static uint32_t termout_left(void) {
     return (TERMOUT_PAD_X < TERMOUT_COLS) ? TERMOUT_PAD_X : 0U;
 }
@@ -99,20 +80,52 @@ static uint32_t termout_top(void) {
     return (TERMOUT_PAD_Y < TERMOUT_ROWS) ? TERMOUT_PAD_Y : 0U;
 }
 
+static void termout_scroll_up(void) {
+    uint32_t r;
+    uint32_t c;
+    uint32_t top = termout_top();
+    uint32_t left = termout_left();
+    uint32_t right = termout_right();
+    uint32_t bottom = TERMOUT_ROWS;
+    if (TERMOUT_PAD_Y < TERMOUT_ROWS) {
+        bottom = (uint32_t)(TERMOUT_ROWS - TERMOUT_PAD_Y);
+    }
+    if (bottom <= top + 1U || right <= left) {
+        return;
+    }
+    termout_capture_line(top);
+    for (r = top; r + 1U < bottom; r++) {
+        for (c = left; c < right; c++) {
+            termout_buf[r * TERMOUT_COLS + c] = termout_buf[(r + 1U) * TERMOUT_COLS + c];
+        }
+        termout_mark_dirty(r);
+    }
+    for (c = left; c < right; c++) {
+        termout_mark(bottom - 1U, c, ' ', (termout_st.bg << 16) | (termout_st.fg & 0xFFFFU));
+    }
+    if (termout_st.scrolls < 0xFFFFFFFFU) {
+        termout_st.scrolls = (uint32_t)(termout_st.scrolls + 1U);
+    }
+}
+
 static void termout_home(void) {
     termout_st.cursor_row = termout_top();
     termout_st.cursor_col = termout_left();
 }
 
 static void termout_newline(void) {
+    uint32_t bottom = TERMOUT_ROWS;
+    if (TERMOUT_PAD_Y < TERMOUT_ROWS) {
+        bottom = (uint32_t)(TERMOUT_ROWS - TERMOUT_PAD_Y);
+    }
     termout_st.cursor_col = termout_left();
-    if (termout_st.cursor_row + 1U < TERMOUT_ROWS) {
+    if (termout_st.cursor_row + 1U < bottom) {
         termout_st.cursor_row = (uint32_t)(termout_st.cursor_row + 1U);
         return;
     }
     if (termout_st.flags & TERMOUT_FLAG_SCROLL) {
         termout_scroll_up();
-        termout_st.cursor_row = TERMOUT_ROWS - 1U;
+        termout_st.cursor_row = bottom > 0U ? bottom - 1U : termout_top();
     }
 }
 

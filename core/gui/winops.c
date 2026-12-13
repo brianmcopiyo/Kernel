@@ -48,6 +48,19 @@ static void normalize_z_order_if_needed(void) {
     z_top = (uint32_t)GUI_WINDOW_MAX * 10U;
 }
 
+static int32_t restore_clamp_bound(int32_t v, int32_t lo, int32_t hi) {
+    if (hi < lo) {
+        return lo;
+    }
+    if (v < lo) {
+        return lo;
+    }
+    if (v > hi) {
+        return hi;
+    }
+    return v;
+}
+
 void window_focus_and_raise_clean(int32_t target_id) {
     struct gui_window *target = window_slot_active(target_id);
     uint32_t top_z = 0U;
@@ -68,7 +81,8 @@ void window_focus_and_raise_clean(int32_t target_id) {
     if (top_z < 0xFFFFFFF0U) {
         target->z = top_z + 1U;
     } else {
-        target->z = top_z;
+        normalize_z_order_if_needed();
+        target->z = (uint32_t)GUI_WINDOW_MAX * 10U + 1U;
     }
     z_top = target->z;
     target->focused = 1U;
@@ -97,8 +111,8 @@ static void window_restore_clamped(struct gui_window *w, int32_t scr_w, int32_t 
     if (rh > max_h) {
         rh = max_h;
     }
-    rx = paint_clamp_i32((int32_t)w->rest_x, 0, scr_w - rw > 0 ? scr_w - rw : 0);
-    ry = paint_clamp_i32((int32_t)w->rest_y, bar_h, scr_h - dock_h - rh > bar_h ? scr_h - dock_h - rh : bar_h);
+    rx = restore_clamp_bound((int32_t)w->rest_x, 0, scr_w - rw > 0 ? scr_w - rw : 0);
+    ry = restore_clamp_bound((int32_t)w->rest_y, bar_h, scr_h - dock_h - rh > bar_h ? scr_h - dock_h - rh : bar_h);
     w->x = (uint64_t)rx;
     w->y = (uint64_t)ry;
     w->w = (uint64_t)rw;
