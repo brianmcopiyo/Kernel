@@ -143,17 +143,34 @@ int widget_lower(uint32_t id) {
 }
 
 int widget_cycle_focus(void) {
-    uint32_t n;
-    uint32_t i;
+    int32_t current_id = -1;
+    uint32_t top_z = 0U;
+    int32_t step;
+    int32_t i;
     if (window_count == 0U) {
         gui_set_status(GUI_STATUS_RANGE);
         return -1;
     }
-    for (n = 0U; n < GUI_WINDOW_MAX; n++) {
-        i = (focus_id + 1U + n) % GUI_WINDOW_MAX;
-        if (windows[i].used) {
-            return widget_raise(i);
+    for (i = 0; i < (int32_t)GUI_WINDOW_MAX; i++) {
+        struct gui_window *w = window_slot_active(i);
+        if (w && !w->minimized && (current_id < 0 || w->z > top_z)) {
+            current_id = i;
+            top_z = w->z;
         }
+    }
+    if (current_id < 0) {
+        current_id = (int32_t)focus_id;
+    }
+    for (step = 1; step <= (int32_t)GUI_WINDOW_MAX; step++) {
+        int32_t cand = (current_id < 0 ? 0 : current_id + step) % (int32_t)GUI_WINDOW_MAX;
+        struct gui_window *w = window_slot_active(cand);
+        if (!w) {
+            continue;
+        }
+        if (w->minimized) {
+            (void)widget_window_minimize((uint32_t)cand);
+        }
+        return widget_raise((uint32_t)cand);
     }
     gui_set_status(GUI_STATUS_RANGE);
     return -1;

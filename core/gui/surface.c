@@ -173,6 +173,12 @@ void damage_clear(void) {
     damage_full = 0U;
 }
 
+void surface_mark_full_dirty(void) {
+    dirty_list[0] = surface_bounds();
+    dirty_count = 1U;
+    damage_full = 1U;
+}
+
 void damage_begin(void) {
     damage_clip = 1U;
 }

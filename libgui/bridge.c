@@ -127,6 +127,53 @@ int libgui_surface_size(uint64_t *width, uint64_t *height) {
 int64_t libgui_bridge_syscall_event_checked(uint64_t op, uint64_t arg0, uint64_t arg1, uint64_t arg2) {
     struct libgui_event ev;
     struct framebuffer_info fb = framebuffer_get_info();
+    if (op == LIBGUI_EV_POLL) {
+        if (libgui_bridge_poll_event(&ev) == 0) {
+            return 0;
+        }
+        return 1;
+    }
+    if (op == LIBGUI_EV_PUSH_MOTION) {
+        int32_t dx = (int32_t)arg0;
+        int32_t dy = (int32_t)arg1;
+        (void)arg2;
+        if (dx < -512 || dx > 512 || dy < -512 || dy > 512) {
+            return -1;
+        }
+        ev.type = LIBGUI_EV_MOTION;
+        ev.x = libgui_pointer_x() + dx;
+        ev.y = libgui_pointer_y() + dy;
+        ev.dx = dx;
+        ev.dy = dy;
+        ev.button_mask = libgui_pointer_buttons_get();
+        ev.scancode = 0U;
+        ev.alt = 0U;
+        (void)libgui_pointer_apply_delta(dx, dy);
+        if (libgui_event_post(&ev) != 0) {
+            return (int64_t)SYSCALL_ERR_FAULT;
+        }
+        return (int64_t)SYSCALL_OK;
+    }
+    if (op == LIBGUI_EV_PUSH_BUTTON) {
+        uint8_t mask = (uint8_t)((uint32_t)arg0 & 0x7U);
+        uint8_t cur = libgui_pointer_buttons_get();
+        uint8_t next;
+        (void)arg2;
+        next = arg1 != 0ULL ? (uint8_t)(cur | mask) : (uint8_t)(cur & (uint8_t)(~mask));
+        ev.type = LIBGUI_EV_BUTTON;
+        ev.x = libgui_pointer_x();
+        ev.y = libgui_pointer_y();
+        ev.dx = 0;
+        ev.dy = 0;
+        ev.button_mask = next;
+        ev.scancode = 0U;
+        ev.alt = 0U;
+        libgui_pointer_set_buttons(ev.button_mask);
+        if (libgui_event_post(&ev) != 0) {
+            return (int64_t)SYSCALL_ERR_FAULT;
+        }
+        return (int64_t)SYSCALL_OK;
+    }
     if (op == LIBGUI_EV_MOTION) {
         int32_t dx = (int32_t)arg2;
         int32_t x = (int32_t)arg0;
@@ -237,6 +284,10 @@ int64_t libgui_bridge_syscall_surface_checked(uint64_t op, uint64_t x, uint64_t 
         if (libgui_surface_fill(x, y, w, h, (uint32_t)color) != 0) {
             return -1;
         }
+        surface_mark_dirty(rx, ry, rw, rh);
+        return 0;
+    }
+    if (op == LIBGUI_SURF_DAMAGE) {
         surface_mark_dirty(rx, ry, rw, rh);
         return 0;
     }

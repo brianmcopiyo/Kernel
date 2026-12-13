@@ -1,5 +1,7 @@
 #include "desktop_internal.h"
 #include "widget_internal.h"
+#include "theme.h"
+#include "cursor.h"
 #include "paint.h"
 
 static int clip_on;
@@ -338,39 +340,33 @@ uint32_t rgb(uint8_t r, uint8_t g, uint8_t b) {
 }
 
 uint32_t col_desktop(void) {
-    uint32_t t = gui_theme();
-    if (t == GUI_THEME_LIGHT) {
-        return rgb(226, 232, 240);
-    }
-    if (t == GUI_THEME_HIGH) {
-        return rgb(0, 0, 0);
+    const ui_palette_bundle_t *b = gui_theme_bundle();
+    if (b) {
+        return b->desktop_bg;
     }
     return rgb(15, 23, 42);
 }
 
 uint32_t col_panel(void) {
-    uint32_t t = gui_theme();
-    if (t == GUI_THEME_LIGHT) {
-        return rgb(241, 245, 249);
-    }
-    if (t == GUI_THEME_HIGH) {
-        return rgb(17, 24, 39);
+    const ui_palette_bundle_t *b = gui_theme_bundle();
+    if (b) {
+        return b->top_bar_bg;
     }
     return rgb(17, 24, 39);
 }
 
 uint32_t col_term(void) {
-    uint32_t t = gui_theme();
-    if (t == GUI_THEME_LIGHT) {
-        return rgb(248, 250, 252);
+    const ui_palette_bundle_t *b = gui_theme_bundle();
+    if (b) {
+        return b->term_bg;
     }
     return rgb(11, 18, 32);
 }
 
 uint32_t col_text(void) {
-    uint32_t t = gui_theme();
-    if (t == GUI_THEME_LIGHT) {
-        return rgb(15, 23, 42);
+    const ui_palette_bundle_t *b = gui_theme_bundle();
+    if (b) {
+        return b->text_fg;
     }
     return rgb(226, 232, 240);
 }
@@ -380,22 +376,32 @@ uint32_t col_muted(void) {
 }
 
 uint32_t col_line(void) {
-    uint32_t t = gui_theme();
-    if (t == GUI_THEME_HIGH) {
-        return rgb(250, 204, 21);
+    const ui_palette_bundle_t *b = gui_theme_bundle();
+    if (b) {
+        return b->grid_line;
     }
     return rgb(51, 65, 85);
 }
 
 uint32_t col_accent(void) {
-    const struct gui_palette *pal = gui_palette();
-    if (pal != 0) {
-        return pal->accent;
+    const ui_palette_bundle_t *b = gui_theme_bundle();
+    if (b) {
+        return b->pill_active;
+    }
+    {
+        const struct gui_palette *pal = gui_palette();
+        if (pal != 0) {
+            return pal->accent;
+        }
     }
     return rgb(56, 189, 248);
 }
 
 uint32_t current_cursor_accent(void) {
+    uint32_t accent = cursor_accent_color();
+    if (accent != 0U) {
+        return accent;
+    }
     return col_accent();
 }
 
@@ -878,10 +884,14 @@ void paint_dock(uint64_t sw, uint64_t sh) {
     theme_box.y = bar.theme_box.y;
     theme_box.w = bar.theme_box.w;
     theme_box.h = bar.theme_box.h;
-    fill_term = slot == 0 ? col_accent() : rgb(30, 41, 59);
-    fill_sys = slot == 1 ? col_accent() : rgb(30, 41, 59);
-    fill_abt = slot == 2 ? col_accent() : rgb(30, 41, 59);
-    fill_theme = rgb(30, 41, 59);
+    {
+        const ui_palette_bundle_t *b = gui_theme_bundle();
+        uint32_t inactive = b ? b->pill_inactive : rgb(30, 41, 59);
+        fill_term = slot == 0 ? col_accent() : inactive;
+        fill_sys = slot == 1 ? col_accent() : inactive;
+        fill_abt = slot == 2 ? col_accent() : inactive;
+        fill_theme = inactive;
+    }
     dock_draw_pill_label(term_box, clip, fill_term, col_text(), "Terminal");
     dock_draw_pill_label(sysmon_box, clip, fill_sys, col_text(), "System Monitor");
     dock_draw_pill_label(about_box, clip, fill_abt, col_text(), "About");
@@ -903,7 +913,14 @@ void sync_terminal_viewport_preserve_text(void) {
     term_cw = (uint64_t)cw;
     term_ch = (uint64_t)ch;
     term_bound = 1;
-    console_set_palette(0xE2E8F0U, 0x0B1220U);
+    {
+        const ui_palette_bundle_t *b = gui_theme_bundle();
+        if (b) {
+            console_set_palette(b->term_fg, b->term_bg);
+        } else {
+            console_set_palette(0xE2E8F0U, 0x0B1220U);
+        }
+    }
     console_set_viewport((uint64_t)cx, (uint64_t)cy, (uint64_t)cw, (uint64_t)ch);
 }
 
@@ -929,7 +946,14 @@ void bind_terminal(void) {
     term_ch = (uint64_t)ch;
     term_bound = 1;
     (void)bg;
-    console_set_palette(0xE2E8F0U, 0x0B1220U);
+    {
+        const ui_palette_bundle_t *b = gui_theme_bundle();
+        if (b) {
+            console_set_palette(b->term_fg, b->term_bg);
+        } else {
+            console_set_palette(0xE2E8F0U, 0x0B1220U);
+        }
+    }
     console_set_viewport((uint64_t)cx, (uint64_t)cy, (uint64_t)cw, (uint64_t)ch);
     if (clip_on) {
         console_replay_clipped((uint64_t)clip_x, (uint64_t)clip_y, (uint64_t)clip_w, (uint64_t)clip_h);
@@ -978,7 +1002,14 @@ static void paint_terminal_client_front_priority(struct gui_window *w, const z_e
     term_cw = (uint64_t)cw;
     term_ch = (uint64_t)ch;
     term_bound = 1;
-    console_set_palette(0xE2E8F0U, 0x0B1220U);
+    {
+        const ui_palette_bundle_t *b = gui_theme_bundle();
+        if (b) {
+            console_set_palette(b->term_fg, b->term_bg);
+        } else {
+            console_set_palette(0xE2E8F0U, 0x0B1220U);
+        }
+    }
     console_set_viewport((uint64_t)cx, (uint64_t)cy, (uint64_t)cw, (uint64_t)ch);
     prev_ctx = paint_win_ctx;
     paint_win_ctx = (int32_t)term_id;

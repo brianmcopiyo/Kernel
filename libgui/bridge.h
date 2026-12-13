@@ -7,10 +7,14 @@
 #define LIBGUI_EV_MOTION 1U
 #define LIBGUI_EV_BUTTON 2U
 #define LIBGUI_EV_KEY 3U
+#define LIBGUI_EV_PUSH_MOTION 4U
+#define LIBGUI_EV_PUSH_BUTTON 5U
+#define LIBGUI_EV_POLL 6U
 
 #define LIBGUI_SURF_PUT 0ULL
 #define LIBGUI_SURF_FILL 1ULL
 #define LIBGUI_SURF_GET 2ULL
+#define LIBGUI_SURF_DAMAGE 3ULL
 
 struct libgui_event {
     uint32_t type;

@@ -247,6 +247,7 @@ int gui_desktop_theme_set(uint32_t theme) {
         return -1;
     }
     if (desktop_on) {
+        libgui_desktop_set_palette(&desktop_layer, col_desktop(), col_line(), col_accent());
         gui_desktop_present();
     }
     return 0;

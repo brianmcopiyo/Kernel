@@ -188,10 +188,12 @@ static void handle_window_chrome_action(int32_t win_id, uint32_t hit_kind, int32
 
 static void dock_activate_window(uint32_t id) {
     struct gui_window *w = window_slot_active((int32_t)id);
-    if (w && w->minimized) {
+    if (!w) {
+        return;
+    }
+    if (w->minimized) {
         (void)gui_window_minimize(id);
     }
-    (void)widget_focus_set(id);
     (void)widget_raise(id);
     gui_desktop_present_damage();
 }

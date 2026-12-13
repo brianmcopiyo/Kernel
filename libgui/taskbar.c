@@ -2,6 +2,12 @@
 #include "bridge.h"
 
 static int taskbar_occlude_enable;
+static uint32_t g_tb_bg = 0x111827U;
+static uint32_t g_tb_border = 0x334155U;
+static uint32_t g_tb_active = 0xd97706U;
+static uint32_t g_tb_inactive = 0x1e293bU;
+static uint32_t g_tb_text = 0xf8fafcU;
+static int g_tb_theme_ready;
 
 void paint_span_unoccluded(int32_t win_id, int32_t rx, int32_t ry, int32_t rw, int32_t rh, int32_t dx, int32_t dy,
                            int32_t dw, int32_t dh, uint32_t color);
@@ -12,6 +18,36 @@ static int32_t tb_min_i32(int32_t a, int32_t b) {
 
 static int32_t tb_max_i32(int32_t a, int32_t b) {
     return a > b ? a : b;
+}
+
+void libgui_taskbar_store_theme_colors(uint32_t bg, uint32_t border, uint32_t active, uint32_t inactive,
+                                       uint32_t text) {
+    g_tb_bg = bg;
+    g_tb_border = border;
+    g_tb_active = active;
+    g_tb_inactive = inactive;
+    g_tb_text = text;
+    g_tb_theme_ready = 1;
+}
+
+static libgui_pill_t clamp_box_inside_bar(int32_t x, int32_t y, int32_t w, int32_t h, int32_t bar_x, int32_t bar_w,
+                                          int32_t pad) {
+    libgui_pill_t out;
+    int32_t min_x = bar_x + pad;
+    int32_t max_x = bar_x + bar_w - pad;
+    int32_t cx = x < min_x ? min_x : x;
+    int32_t cw = w > 16 ? w : 16;
+    if (cx + cw > max_x) {
+        cw = max_x - cx;
+    }
+    if (cw < 0) {
+        cw = 0;
+    }
+    out.x = cx;
+    out.y = y;
+    out.w = cw;
+    out.h = h;
+    return out;
 }
 
 void libgui_taskbar_set_occlude(int enable) {
@@ -63,33 +99,29 @@ void libgui_taskbar_layout(libgui_taskbar_t *bar, int32_t screen_w, int32_t scre
     if (bar->y < 0) {
         bar->y = 0;
     }
-    bar->bg_color = 0x111827U;
-    bar->border_color = 0x334155U;
-    bar->active_color = 0xd97706U;
-    bar->inactive_color = 0x1e293bU;
-    bar->text_color = 0xf8fafcU;
+    if (g_tb_theme_ready) {
+        bar->bg_color = g_tb_bg;
+        bar->border_color = g_tb_border;
+        bar->active_color = g_tb_active;
+        bar->inactive_color = g_tb_inactive;
+        bar->text_color = g_tb_text;
+    } else {
+        bar->bg_color = 0x111827U;
+        bar->border_color = 0x334155U;
+        bar->active_color = 0xd97706U;
+        bar->inactive_color = 0x1e293bU;
+        bar->text_color = 0xf8fafcU;
+    }
     py = bar->y + 6;
     ph = bar->h - 12 > 10 ? bar->h - 12 : 10;
     cx = bar->x + 12;
-    bar->term_box.x = cx;
-    bar->term_box.y = py;
-    bar->term_box.w = 96;
-    bar->term_box.h = ph;
-    cx += bar->term_box.w + 12;
-    bar->sysmon_box.x = cx;
-    bar->sysmon_box.y = py;
-    bar->sysmon_box.w = 136;
-    bar->sysmon_box.h = ph;
-    cx += bar->sysmon_box.w + 12;
-    bar->about_box.x = cx;
-    bar->about_box.y = py;
-    bar->about_box.w = 76;
-    bar->about_box.h = ph;
-    cx += bar->about_box.w + 14;
-    bar->theme_box.x = cx;
-    bar->theme_box.y = py;
-    bar->theme_box.w = 80;
-    bar->theme_box.h = ph;
+    bar->term_box = clamp_box_inside_bar(cx, py, 96, ph, bar->x, bar->w, 8);
+    cx = bar->term_box.x + bar->term_box.w + 12;
+    bar->sysmon_box = clamp_box_inside_bar(cx, py, 136, ph, bar->x, bar->w, 8);
+    cx = bar->sysmon_box.x + bar->sysmon_box.w + 12;
+    bar->about_box = clamp_box_inside_bar(cx, py, 76, ph, bar->x, bar->w, 8);
+    cx = bar->about_box.x + bar->about_box.w + 14;
+    bar->theme_box = clamp_box_inside_bar(cx, py, 80, ph, bar->x, bar->w, 8);
 }
 
 void libgui_taskbar_set_palette(libgui_taskbar_t *bar, uint32_t bg, uint32_t border, uint32_t active, uint32_t inactive,

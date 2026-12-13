@@ -15,6 +15,15 @@ typedef struct {
 } cursor_overlay_t;
 
 static cursor_overlay_t g_cur = {1, 0, 0, 0, {0}};
+static uint32_t g_cursor_accent = GUI_COLOR_ACCENT;
+
+void cursor_set_accent_color(uint32_t color) {
+    g_cursor_accent = color;
+}
+
+uint32_t cursor_accent_color(void) {
+    return g_cursor_accent;
+}
 
 static int32_t i32_clamp_val(int32_t v, int32_t lo, int32_t hi) {
     if (hi < lo) {
