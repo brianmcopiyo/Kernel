@@ -113,7 +113,10 @@ uint8_t sched8_preemptions(void) {
 }
 
 const struct sched8_task *sched8_task(uint8_t id) {
-    return &sched8_tasks[id & (SCHED8_SLOT_COUNT - 1U)];
+    if (id >= SCHED8_SLOT_COUNT) {
+        return 0;
+    }
+    return &sched8_tasks[id];
 }
 
 int sched8_spawn(uint8_t quantum) {

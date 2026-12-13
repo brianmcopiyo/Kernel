@@ -4,17 +4,22 @@
 #include <stdint.h>
 #include "width.h"
 
+#define IPC8_MAILBOX_CAP 1U
 #define IPC8_STATUS_OK 0U
 #define IPC8_STATUS_EMPTY 1U
 #define IPC8_STATUS_FULL 2U
 #define IPC8_STATUS_DENIED 3U
 #define IPC8_STATUS_HELD 4U
 
+#define SYNC8_FREE 0U
+#define SYNC8_HELD 1U
+
 #define CON8_ECHO_OFF 0U
 #define CON8_ECHO_ON 1U
 #define CON8_VERB_QUIET 0U
 #define CON8_VERB_NORMAL 1U
 #define CON8_VERB_LOUD 2U
+#define CON8_LINE_CAP 255U
 
 void ipc8_init(void);
 uint8_t ipc8_mailbox(void);

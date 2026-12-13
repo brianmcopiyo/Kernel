@@ -114,7 +114,7 @@ int sync8_try_lock(uint8_t owner) {
         ipc8_last_status = IPC8_STATUS_HELD;
         return -1;
     }
-    sync8_lock_held = 1;
+    sync8_lock_held = SYNC8_HELD;
     sync8_lock_owner = owner;
     ipc8_last_status = IPC8_STATUS_OK;
     return 0;
@@ -128,7 +128,7 @@ int sync8_unlock(uint8_t owner) {
         ipc8_last_status = IPC8_STATUS_DENIED;
         return -1;
     }
-    sync8_lock_held = 0;
+    sync8_lock_held = SYNC8_FREE;
     sync8_lock_owner = 0;
     ipc8_last_status = IPC8_STATUS_OK;
     return 0;
@@ -174,7 +174,7 @@ int con8_put(uint8_t ch) {
     }
     if (ch == '\n' || ch == '\r') {
         con8_line = 0;
-    } else if (con8_line < 255U) {
+    } else if (con8_line < CON8_LINE_CAP) {
         con8_line = (uint8_t)(con8_line + 1U);
     }
     ipc8_last_status = IPC8_STATUS_OK;

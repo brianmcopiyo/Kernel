@@ -6,6 +6,7 @@
 #include "net.h"
 #include "audit.h"
 #include "ipc.h"
+#include "coreinv.h"
 #include "../variant.h"
 #include "../../core/shell.h"
 #include "../../drivers/serial/uart16550.h"
@@ -87,6 +88,7 @@ static void init8_state(void) {
     net8_init();
     audit8_init();
     ipc8_init();
+    core8_init();
 }
 
 static int auth8_execute(const char *line) {
@@ -155,7 +157,7 @@ static int parse8_u16(const char *s, uint16_t *out) {
 
 static int builtin8_dispatch(const char *line) {
     if (eq8(line, "help")) {
-        console_puts("arch width regs8 load8 add8 sat8 bank8 bound8 irq8 sched8 tick8 sleep8 priv8 syscall8 blk8 store8 net8 io8 pwr8 audit8 ipc8 sync8 con8 store\n");
+        console_puts("arch width regs8 load8 add8 sat8 bank8 bound8 irq8 sched8 tick8 sleep8 priv8 syscall8 blk8 store8 net8 io8 pwr8 audit8 ipc8 sync8 con8 core8 inv8 store\n");
         return 0;
     }
     (void)line;
@@ -583,6 +585,32 @@ int shell_execute_line(const char *line) {
         emit8_u8(con8_line_len());
         console_puts(" status=");
         emit8_u8(ipc8_status());
+        console_putc('\n');
+        return 0;
+    }
+    if (eq8(line, "core8")) {
+        (void)core8_check();
+        console_puts("core8 ok=");
+        emit8_u8(core8_ok());
+        console_puts(" faults=");
+        emit8_u8(core8_faults());
+        console_puts(" mask=");
+        emit8_u8(core8_mask());
+        console_puts(" slots=");
+        emit8_u8(SCHED8_SLOT_COUNT);
+        console_puts(" status=");
+        emit8_u8(core8_status());
+        console_putc('\n');
+        return 0;
+    }
+    if (eq8(line, "inv8")) {
+        (void)inv8_run();
+        console_puts("inv8 ok=");
+        emit8_u8(core8_ok());
+        console_puts(" faults=");
+        emit8_u8(core8_faults());
+        console_puts(" status=");
+        emit8_u8(core8_status());
         console_putc('\n');
         return 0;
     }
