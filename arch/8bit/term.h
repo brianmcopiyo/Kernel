@@ -14,6 +14,8 @@
 #define TERM8_LEVEL_INFO 0U
 #define TERM8_LEVEL_WARN 1U
 #define TERM8_LEVEL_ERROR 2U
+#define TERM8_HINT_CAP 16U
+#define TERM8_HIST_CAP 4U
 
 #define TERM8_FLAG_WRAP 1U
 #define TERM8_FLAG_SCROLL 2U
@@ -43,6 +45,13 @@ int term8_set_cursor(uint8_t row, uint8_t col);
 int term8_clear(void);
 int term8_put(uint8_t ch);
 int term8_log(uint8_t level, uint8_t code);
+uint8_t term8_tag(uint8_t level);
+int term8_set_filter(uint8_t min_level);
+uint8_t term8_filter(void);
+int term8_hint(uint8_t prefix, uint8_t *hits);
+int term8_hist_push(uint8_t code);
+uint8_t term8_hist_count(void);
+uint8_t term8_hist_last(void);
 const struct term8_cell *term8_cell(uint8_t row, uint8_t col);
 int term8_self_test(void);
 

@@ -160,7 +160,7 @@ static int parse8_u16(const char *s, uint16_t *out) {
 
 static int builtin8_dispatch(const char *line) {
     if (eq8(line, "help")) {
-        console_puts("arch width regs8 load8 add8 sat8 bank8 bound8 irq8 sched8 tick8 sleep8 priv8 syscall8 blk8 store8 net8 io8 pwr8 audit8 ipc8 sync8 con8 core8 inv8 vid8 glyph8 type8 term8 store\n");
+        console_puts("arch width regs8 load8 add8 sat8 bank8 bound8 irq8 sched8 tick8 sleep8 priv8 syscall8 blk8 store8 net8 io8 pwr8 audit8 ipc8 sync8 con8 core8 inv8 vid8 glyph8 type8 term8 hint8 filter8 hist8 store\n");
         return 0;
     }
     (void)line;
@@ -713,6 +713,44 @@ int shell_execute_line(const char *line) {
         emit8_u8(term8_scrolls());
         console_puts(" ch=");
         emit8_u8(term8_cell(TERM8_PAD_Y, TERM8_PAD_X)->ch);
+        console_puts(" status=");
+        emit8_u8(term8_status());
+        console_putc('\n');
+        return 0;
+    }
+    if (eq8(line, "hint8") || starts8(line, "hint8 ")) {
+        uint8_t hits = 0;
+        uint8_t prefix = 't';
+        if (starts8(line, "hint8 ") && line[6] != '\0') {
+            prefix = (uint8_t)line[6];
+        }
+        (void)term8_hint(prefix, &hits);
+        (void)term8_hist_push(prefix);
+        console_puts("hint8 hits=");
+        emit8_u8(hits);
+        console_puts(" tag=");
+        console_putc((char)term8_tag(term8_level()));
+        console_puts(" filter=");
+        emit8_u8(term8_filter());
+        console_puts(" status=");
+        emit8_u8(term8_status());
+        console_putc('\n');
+        return 0;
+    }
+    if (eq8(line, "filter8")) {
+        (void)term8_set_filter(TERM8_LEVEL_INFO);
+        console_puts("filter8 min=");
+        emit8_u8(term8_filter());
+        console_puts(" tags=IWE status=");
+        emit8_u8(term8_status());
+        console_putc('\n');
+        return 0;
+    }
+    if (eq8(line, "hist8")) {
+        console_puts("hist8 count=");
+        emit8_u8(term8_hist_count());
+        console_puts(" last=");
+        emit8_u8(term8_hist_last());
         console_puts(" status=");
         emit8_u8(term8_status());
         console_putc('\n');

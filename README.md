@@ -906,7 +906,7 @@ The ISO layout copies the kernel to `/boot/kernel.elf`, installs Limine BIOS and
 | 64-bit core invariants | Cross-subsystem scheduler/syscall/block/net/DMA/audit/IPC/driver health with `coreinv` / `inv` on the canonical and default images |
 | 8-bit video/glyph | Glyph/attribute character cell buffer, palette index, and cursor with `vid8` / `glyph8` only on `8bit` |
 | 8-bit typography | Byte glyph cell dimensions with default `char_gap8 >= 2`, wider `word_gap8`, `line_step8` above glyph height, non-zero origin margins, and cell/stride index with `type8` only on `8bit` |
-| 8-bit terminal | Byte text-cell buffer with left/top/right pad insets, wrap/scroll flags, tab/backspace/newline handling, and compact INFO/WARN/ERROR prefixes with `term8` only on `8bit` |
+| 8-bit terminal | Byte text-cell buffer with pad insets, wrap/scroll, compact INFO/WARN/ERROR tags, prefix hint lookup, level filter, and a 4-slot command history with `term8` / `hint8` / `filter8` / `hist8` only on `8bit` |
 | 16-bit video/mode | Segmented CGA/VGA text window, page/cursor, and mode state with `vid16` / `mode16` only on `16bit` |
 | 16-bit typography | Segmented glyph width/height with default `char_gap16 >= 2`, wider word advance, line leading above glyph height, left/top margins inset from the origin, and 20-bit range-safe setters with `type16` only on `16bit` |
 | 16-bit terminal | Segmented text/cell buffer with left/top/right pad insets, cursor/backspace/tab control, wrap/scroll, and INFO/DEBUG/WARN/ERROR formatting with `term16` only on `16bit` |

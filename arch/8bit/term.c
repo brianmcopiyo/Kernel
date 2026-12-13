@@ -11,6 +11,12 @@ static uint8_t term8_lvl = TERM8_LEVEL_INFO;
 static uint8_t term8_wrap_count = 0;
 static uint8_t term8_scroll_count = 0;
 static uint8_t term8_last_status = TERM8_STATUS_OK;
+static uint8_t term8_min_level = TERM8_LEVEL_INFO;
+static uint8_t term8_hist[TERM8_HIST_CAP];
+static uint8_t term8_hist_len = 0;
+static const uint8_t term8_catalog[TERM8_HINT_CAP] = {
+    'r', 'l', 'a', 's', 'b', 'i', 'p', 'n', 'c', 'v', 'g', 't', 'h', 'w', 'e', 'o'
+};
 
 static int term8_priv_ok(void) {
     if (priv8_is_user() && !priv8_bank_allowed(5U)) {
@@ -87,6 +93,8 @@ void term8_init(void) {
     term8_wrap_count = 0;
     term8_scroll_count = 0;
     term8_last_status = TERM8_STATUS_OK;
+    term8_min_level = TERM8_LEVEL_INFO;
+    term8_hist_len = 0;
 }
 
 uint8_t term8_rows(void) {
@@ -241,6 +249,83 @@ int term8_put(uint8_t ch) {
     return 0;
 }
 
+uint8_t term8_tag(uint8_t level) {
+    if (level == TERM8_LEVEL_INFO) {
+        return 'I';
+    }
+    if (level == TERM8_LEVEL_WARN) {
+        return 'W';
+    }
+    if (level == TERM8_LEVEL_ERROR) {
+        return 'E';
+    }
+    return '?';
+}
+
+int term8_set_filter(uint8_t min_level) {
+    if (!term8_priv_ok()) {
+        return -1;
+    }
+    if (min_level > TERM8_LEVEL_ERROR) {
+        term8_last_status = TERM8_STATUS_RANGE;
+        return -1;
+    }
+    term8_min_level = min_level;
+    term8_last_status = TERM8_STATUS_OK;
+    return 0;
+}
+
+uint8_t term8_filter(void) {
+    return term8_min_level;
+}
+
+int term8_hint(uint8_t prefix, uint8_t *hits) {
+    uint8_t i;
+    uint8_t count = 0;
+    if (!term8_priv_ok()) {
+        return -1;
+    }
+    for (i = 0; i < TERM8_HINT_CAP; i++) {
+        if (term8_catalog[i] == prefix) {
+            count = (uint8_t)(count + 1U);
+        }
+    }
+    if (hits) {
+        *hits = count;
+    }
+    term8_last_status = TERM8_STATUS_OK;
+    return 0;
+}
+
+int term8_hist_push(uint8_t code) {
+    if (!term8_priv_ok()) {
+        return -1;
+    }
+    if (term8_hist_len < TERM8_HIST_CAP) {
+        term8_hist[term8_hist_len] = code;
+        term8_hist_len = (uint8_t)(term8_hist_len + 1U);
+    } else {
+        uint8_t i;
+        for (i = 0; i + 1U < TERM8_HIST_CAP; i++) {
+            term8_hist[i] = term8_hist[i + 1U];
+        }
+        term8_hist[TERM8_HIST_CAP - 1U] = code;
+    }
+    term8_last_status = TERM8_STATUS_OK;
+    return 0;
+}
+
+uint8_t term8_hist_count(void) {
+    return term8_hist_len;
+}
+
+uint8_t term8_hist_last(void) {
+    if (term8_hist_len == 0U) {
+        return 0;
+    }
+    return term8_hist[term8_hist_len - 1U];
+}
+
 int term8_log(uint8_t level, uint8_t code) {
     uint8_t prefix;
     if (!term8_priv_ok()) {
@@ -250,14 +335,12 @@ int term8_log(uint8_t level, uint8_t code) {
         term8_last_status = TERM8_STATUS_RANGE;
         return -1;
     }
-    term8_lvl = level;
-    if (level == TERM8_LEVEL_INFO) {
-        prefix = 'I';
-    } else if (level == TERM8_LEVEL_WARN) {
-        prefix = 'W';
-    } else {
-        prefix = 'E';
+    if (level < term8_min_level) {
+        term8_last_status = TERM8_STATUS_OK;
+        return 0;
     }
+    term8_lvl = level;
+    prefix = term8_tag(level);
     if (term8_put(prefix) != 0) {
         return -1;
     }
@@ -299,6 +382,21 @@ int term8_self_test(void) {
     }
     if (term8_log(TERM8_LEVEL_WARN, 1U) != 0 || term8_level() != TERM8_LEVEL_WARN) {
         return -1;
+    }
+    {
+        uint8_t hits = 0;
+        if (term8_hint('t', &hits) != 0 || hits == 0U) {
+            return -1;
+        }
+        if (term8_hist_push(hits) != 0 || term8_hist_count() == 0U) {
+            return -1;
+        }
+        if (term8_set_filter(TERM8_LEVEL_INFO) != 0 || term8_filter() != TERM8_LEVEL_INFO) {
+            return -1;
+        }
+        if (term8_tag(TERM8_LEVEL_INFO) != 'I' || term8_tag(TERM8_LEVEL_ERROR) != 'E') {
+            return -1;
+        }
     }
     cell = term8_cell(term8_top(), term8_left());
     if (!cell || cell->ch != 'A') {
