@@ -16,7 +16,7 @@ void net16_init(void) {
     net16_slot.sequence = 0;
     net16_slot.flags = 0;
     net16_slot.status = NET16_STATUS_EMPTY;
-    for (i = 0; i < 32U; i++) {
+    for (i = 0; i < NET16_SLOT_BYTES; i++) {
         net16_slot.data[i] = 0;
     }
     net16_rx_total = 0;
@@ -59,9 +59,13 @@ uint16_t net16_rtc_seconds(void) {
     return net16_rtc;
 }
 
+int net16_length_ok(uint16_t length) {
+    return (length > 0U && length <= NET16_SLOT_BYTES) ? 1 : 0;
+}
+
 int net16_buffer_ok(uint32_t linear, uint16_t length) {
     uint32_t end;
-    if (length == 0U || length > NET16_FRAME_CAP) {
+    if (!net16_length_ok(length) || length > NET16_FRAME_CAP) {
         return 0;
     }
     if (linear > NET16_BUFFER_LIMIT) {
@@ -87,8 +91,12 @@ int net16_queue_frame(uint16_t length, uint16_t flags) {
         net16_last_status = NET16_STATUS_RANGE;
         return -1;
     }
-    if (length == 0U || length > 32U) {
+    if (!net16_length_ok(length)) {
         net16_last_status = NET16_STATUS_BADLEN;
+        return -1;
+    }
+    if (net16_pending) {
+        net16_last_status = NET16_STATUS_RANGE;
         return -1;
     }
     net16_slot.length = length;
@@ -131,7 +139,11 @@ int net16_rtc_step(uint16_t seconds) {
         net16_last_status = NET16_STATUS_DENIED;
         return -1;
     }
-    net16_rtc = (uint16_t)(net16_rtc + seconds);
+    if (seconds > (uint16_t)(0xFFFFU - net16_rtc)) {
+        net16_rtc = 0xFFFFU;
+    } else {
+        net16_rtc = (uint16_t)(net16_rtc + seconds);
+    }
     net16_last_status = NET16_STATUS_OK;
     return 0;
 }
@@ -155,6 +167,15 @@ int net16_self_test(void) {
         return -1;
     }
     if (net16_tick() != 0 || net16_rtc_step(2U) != 0 || net16_rtc_seconds() != 2U) {
+        return -1;
+    }
+    if (net16_length_ok(0U) || !net16_length_ok(NET16_SLOT_BYTES) || net16_length_ok(NET16_SLOT_BYTES + 1U)) {
+        return -1;
+    }
+    if (net16_queue_frame(8U, 0U) != 0) {
+        return -1;
+    }
+    if (net16_queue_frame(8U, 0U) == 0) {
         return -1;
     }
     return 0;

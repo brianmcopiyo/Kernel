@@ -73,11 +73,17 @@ uint16_t blk16_flush_count(void) {
 }
 
 uint16_t blk16_lba_from_chs(uint16_t cylinder, uint16_t head, uint16_t sector) {
+    uint32_t lba;
     if (cylinder >= BLK16_CHS_CYLINDERS || head >= BLK16_CHS_HEADS ||
         sector == 0U || sector > BLK16_CHS_SECTORS) {
         return 0xFFFFU;
     }
-    return (uint16_t)(((cylinder * BLK16_CHS_HEADS + head) * BLK16_CHS_SECTORS) + (sector - 1U));
+    lba = ((uint32_t)cylinder * BLK16_CHS_HEADS + (uint32_t)head) * BLK16_CHS_SECTORS +
+          ((uint32_t)sector - 1U);
+    if (lba >= BLK16_SECTOR_COUNT || lba > 0xFFFFU) {
+        return 0xFFFFU;
+    }
+    return (uint16_t)lba;
 }
 
 int blk16_chs_from_lba(uint16_t lba, uint16_t *cylinder, uint16_t *head, uint16_t *sector) {
@@ -98,7 +104,11 @@ int blk16_offset_ok(uint16_t offset) {
 }
 
 int blk16_read(uint16_t lba, uint16_t offset, uint8_t *out) {
-    if (!out || !blk16_access_ok(lba, offset)) {
+    if (!out) {
+        blk16_last_status = BLK16_STATUS_BADOFF;
+        return -1;
+    }
+    if (!blk16_access_ok(lba, offset)) {
         return -1;
     }
     *out = blk16_data[lba][offset];
@@ -134,8 +144,14 @@ int blk16_read_sector(uint16_t lba, uint8_t *buf) {
 
 int blk16_write_sector(uint16_t lba, const uint8_t *buf) {
     uint16_t i;
+    uint32_t last;
     if (!buf || lba >= BLK16_SECTOR_COUNT) {
         blk16_last_status = BLK16_STATUS_BADLBA;
+        return -1;
+    }
+    last = (uint32_t)lba * BLK16_SECTOR_BYTES + (BLK16_SECTOR_BYTES - 1U);
+    if (!interrupt16_linear_ok((uint32_t)lba * BLK16_SECTOR_BYTES) || !interrupt16_linear_ok(last)) {
+        blk16_last_status = BLK16_STATUS_BADOFF;
         return -1;
     }
     if (priv16_is_user() && !priv16_segment_allowed(0x1000U, 0U)) {

@@ -102,7 +102,25 @@ const struct exception16_record *exception16_last_trap(void) {
 }
 
 void exception16_dispatch(uint8_t vector, uint16_t cs, uint16_t ip, uint16_t ss, uint16_t sp, int trap) {
-    uint32_t linear = variant_cs_ip(cs, ip);
+    uint32_t linear;
+    if (!variant_segment_fits(cs, ip) || !variant_segment_fits(ss, sp)) {
+        last_exception16.vector = vector;
+        last_exception16.trap = trap ? 1U : 0U;
+        last_exception16.cs = cs;
+        last_exception16.ip = variant_offset16(ip);
+        last_exception16.ss = ss;
+        last_exception16.sp = variant_offset16(sp);
+        last_exception16.linear = 0;
+        last_exception16.limit_ok = 0;
+        last_exception16.range_ok = 0;
+        last_exception16.recovered = 1U;
+        last_exception16.count += 1U;
+        if (trap) {
+            last_trap16 = last_exception16;
+        }
+        return;
+    }
+    linear = variant_cs_ip(cs, ip);
     last_exception16.vector = vector;
     last_exception16.trap = trap ? 1U : 0U;
     last_exception16.cs = cs;

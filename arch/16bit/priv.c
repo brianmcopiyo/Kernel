@@ -54,7 +54,7 @@ int priv16_service_vector_ok(void) {
 uint16_t priv16_syscall(uint16_t number, uint16_t arg0, uint16_t arg1) {
     uint16_t status = PRIV16_STATUS_OK;
     priv16_last_nr = number;
-    priv16_calls = (uint16_t)(priv16_calls + 1U);
+    priv16_calls = variant_offset16_add_sat(priv16_calls, 1U);
     switch (number) {
     case PRIV16_SYSCALL_NOP:
         status = PRIV16_STATUS_OK;

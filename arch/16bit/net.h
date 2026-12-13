@@ -5,6 +5,7 @@
 #include "width.h"
 
 #define NET16_FRAME_CAP 256U
+#define NET16_SLOT_BYTES 32U
 #define NET16_BUFFER_LIMIT 0xFFFFFU
 
 #define NET16_STATUS_OK 0U
@@ -18,7 +19,7 @@ struct net16_frame {
     uint16_t sequence;
     uint16_t flags;
     uint16_t status;
-    uint8_t data[32];
+    uint8_t data[NET16_SLOT_BYTES];
 };
 
 void net16_init(void);
@@ -31,6 +32,7 @@ uint16_t net16_tx_count(void);
 uint16_t net16_tick_count(void);
 uint16_t net16_rtc_seconds(void);
 int net16_buffer_ok(uint32_t linear, uint16_t length);
+int net16_length_ok(uint16_t length);
 int net16_queue_frame(uint16_t length, uint16_t flags);
 int net16_send_frame(void);
 int net16_tick(void);
