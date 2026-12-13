@@ -751,8 +751,14 @@ int shell_execute_line(const char *line) {
         (void)term32_set_flags(TERM32_FLAG_WRAP | TERM32_FLAG_SCROLL | TERM32_FLAG_ANSI);
         (void)term32_set_color(7u, 0u);
         (void)term32_clear();
-        for (i = 0u; i < TERM32_COLS; i++) {
-            (void)term32_put('C');
+        {
+            uint32_t width = (uint32_t)(TERM32_COLS - (TERM32_PAD_X * 2u));
+            if (width == 0u) {
+                width = TERM32_COLS;
+            }
+            for (i = 0u; i < width; i++) {
+                (void)term32_put('C');
+            }
         }
         (void)term32_log(TERM32_LEVEL_ERROR, 3u);
         (void)drv32_register("term", 1u, 5u, 0u);
@@ -771,7 +777,7 @@ int shell_execute_line(const char *line) {
         console_puts(" logs=");
         console_put_dec(term32_log_count());
         console_puts(" ch=");
-        console_put_dec(term32_cell(0u, 0u)->ch);
+        console_put_dec(term32_cell(TERM32_PAD_Y, TERM32_PAD_X)->ch);
         console_puts(" status=");
         console_put_dec(term32_status());
         console_putc('\n');

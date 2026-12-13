@@ -48,8 +48,29 @@ static void term32_scroll_up(void) {
     }
 }
 
+static uint32_t term32_left(void) {
+    return (TERM32_PAD_X < TERM32_COLS) ? TERM32_PAD_X : 0U;
+}
+
+static uint32_t term32_right(void) {
+    uint32_t left = term32_left();
+    if (TERM32_COLS > left + TERM32_PAD_X) {
+        return (uint32_t)(TERM32_COLS - TERM32_PAD_X);
+    }
+    return TERM32_COLS;
+}
+
+static uint32_t term32_top(void) {
+    return (TERM32_PAD_Y < TERM32_ROWS) ? TERM32_PAD_Y : 0U;
+}
+
+static void term32_home(void) {
+    term32_st.cursor_row = term32_top();
+    term32_st.cursor_col = term32_left();
+}
+
 static void term32_newline(void) {
-    term32_st.cursor_col = 0;
+    term32_st.cursor_col = term32_left();
     if (term32_st.cursor_row + 1U < TERM32_ROWS) {
         term32_st.cursor_row = (uint32_t)(term32_st.cursor_row + 1U);
         return;
@@ -77,8 +98,6 @@ void term32_init(void) {
     }
     term32_st.rows = TERM32_ROWS;
     term32_st.cols = TERM32_COLS;
-    term32_st.cursor_row = 0;
-    term32_st.cursor_col = 0;
     term32_st.flags = TERM32_FLAG_WRAP | TERM32_FLAG_ANSI;
     term32_st.level = TERM32_LEVEL_INFO;
     term32_st.fg = 7U;
@@ -89,6 +108,7 @@ void term32_init(void) {
     term32_st.log_count = 0;
     term32_st.log_seq = 0;
     term32_st.status = TERM32_STATUS_OK;
+    term32_home();
 }
 
 uint32_t term32_rows(void) {
@@ -212,8 +232,7 @@ int term32_clear(void) {
         term32_log_ring[i].code = 0;
         term32_log_ring[i].stamp = 0;
     }
-    term32_st.cursor_row = 0;
-    term32_st.cursor_col = 0;
+    term32_home();
     term32_st.wraps = 0;
     term32_st.scrolls = 0;
     term32_st.dirty_rows = TERM32_ROWS;
@@ -234,12 +253,12 @@ int term32_put(uint32_t ch) {
         return 0;
     }
     if (ch == '\r') {
-        term32_st.cursor_col = 0;
+        term32_st.cursor_col = term32_left();
         term32_st.status = TERM32_STATUS_OK;
         return 0;
     }
     if (ch == '\b') {
-        if (term32_st.cursor_col > 0U) {
+        if (term32_st.cursor_col > term32_left()) {
             term32_st.cursor_col = (uint32_t)(term32_st.cursor_col - 1U);
             term32_mark(term32_st.cursor_row, term32_st.cursor_col, ' ',
                         (term32_st.bg << 16) | (term32_st.fg & 0xFFFFU));
@@ -249,14 +268,15 @@ int term32_put(uint32_t ch) {
     }
     if (ch == '\t') {
         uint32_t next = ((term32_st.cursor_col / TERM32_TAB) + 1U) * TERM32_TAB;
-        if (next >= TERM32_COLS) {
+        uint32_t right = term32_right();
+        if (next >= right) {
             if (term32_st.flags & TERM32_FLAG_WRAP) {
                 if (term32_st.wraps < 0xFFFFFFFFU) {
                     term32_st.wraps = (uint32_t)(term32_st.wraps + 1U);
                 }
                 term32_newline();
-            } else {
-                term32_st.cursor_col = TERM32_COLS - 1U;
+            } else if (right > term32_left()) {
+                term32_st.cursor_col = right - 1U;
             }
         } else {
             while (term32_st.cursor_col < next) {
@@ -271,7 +291,7 @@ int term32_put(uint32_t ch) {
     attr = (term32_st.bg << 16) | ((term32_st.fg & 0xFFFFU) | ((term32_st.flags & TERM32_FLAG_ANSI) ? 0x100U : 0U));
     term32_mark(term32_st.cursor_row, term32_st.cursor_col, ch, attr);
     (void)gpu32_set_cursor(term32_st.cursor_row, term32_st.cursor_col);
-    if (term32_st.cursor_col + 1U < TERM32_COLS) {
+    if (term32_st.cursor_col + 1U < term32_right()) {
         term32_st.cursor_col = (uint32_t)(term32_st.cursor_col + 1U);
     } else if (term32_st.flags & TERM32_FLAG_WRAP) {
         if (term32_st.wraps < 0xFFFFFFFFU) {
@@ -357,9 +377,12 @@ int term32_self_test(void) {
     if (term32_set_color(7U, 0U) != 0 || term32_clear() != 0) {
         return -1;
     }
-    for (i = 0; i < TERM32_COLS; i++) {
-        if (term32_put('C') != 0) {
-            return -1;
+    {
+        uint32_t width = (uint32_t)(term32_right() - term32_left());
+        for (i = 0; i < width; i++) {
+            if (term32_put('C') != 0) {
+                return -1;
+            }
         }
     }
     if (term32_wraps() != 1U || term32_dirty_rows() == 0U) {
@@ -370,6 +393,9 @@ int term32_self_test(void) {
     }
     entry = term32_log_get(0U);
     if (!entry || entry->level != TERM32_LEVEL_ERROR || entry->code != 3U) {
+        return -1;
+    }
+    if (term32_cell(term32_top(), term32_left())->ch != 'C') {
         return -1;
     }
     if (term32_set_cursor(TERM32_ROWS, 0U) == 0) {

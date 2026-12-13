@@ -265,6 +265,8 @@ int fb32_put_pixel(uint32_t x, uint32_t y, uint32_t color) {
 int fb32_draw_glyph(uint32_t x, uint32_t y, const uint8_t *rows, uint32_t fg, uint32_t bg) {
     uint32_t row;
     uint32_t col;
+    uint32_t cell_w;
+    uint32_t cell_h;
     if (!fb32_priv_ok()) {
         return -1;
     }
@@ -272,14 +274,28 @@ int fb32_draw_glyph(uint32_t x, uint32_t y, const uint8_t *rows, uint32_t fg, ui
         fb32_last_status = FB32_STATUS_RANGE;
         return -1;
     }
-    if (!fb32_in_clip(x, y, type32_m.glyph_w, type32_m.glyph_h)) {
+    cell_w = type32_m.char_adv;
+    cell_h = type32_m.line_leading;
+    if (cell_w < type32_m.glyph_w) {
+        cell_w = type32_m.glyph_w;
+    }
+    if (cell_h < type32_m.glyph_h) {
+        cell_h = type32_m.glyph_h;
+    }
+    if (!fb32_in_clip(x, y, cell_w, cell_h)) {
         fb32_last_status = FB32_STATUS_CLIP;
         fb32_surf.faults = fb32_surf.faults + 1U;
         return -1;
     }
-    for (row = 0U; row < type32_m.glyph_h && row < FB32_GLYPH_ROWS; row++) {
-        for (col = 0U; col < type32_m.glyph_w && col < FB32_GLYPH_COLS; col++) {
-            uint32_t color = ((rows[row] & (uint8_t)(0x80U >> col)) != 0U) ? fg : bg;
+    for (row = 0U; row < cell_h; row++) {
+        for (col = 0U; col < cell_w; col++) {
+            uint32_t color = bg;
+            if (row < type32_m.glyph_h && row < FB32_GLYPH_ROWS &&
+                col < type32_m.glyph_w && col < FB32_GLYPH_COLS &&
+                (rows[row] & (uint8_t)(0x80U >> col)) != 0U) {
+                color = fg;
+            }
+            (void)fb32_pixel_offset(x + col, y + row);
             if (fb32_put_pixel(x + col, y + row, color) != 0) {
                 return -1;
             }
@@ -462,10 +478,20 @@ int type32_plot_char(uint32_t col, uint32_t row, const uint8_t *rows) {
     }
     x = type32_m.margin_x + col * type32_m.char_adv;
     y = type32_m.margin_y + row * type32_m.line_leading;
-    if (x + type32_m.glyph_w > type32_m.wrap_x || y + type32_m.glyph_h > type32_m.wrap_y) {
-        fb32_last_status = FB32_STATUS_CLIP;
-        fb32_surf.faults = fb32_surf.faults + 1U;
-        return -1;
+    {
+        uint32_t cell_w = type32_m.char_adv;
+        uint32_t cell_h = type32_m.line_leading;
+        if (cell_w < type32_m.glyph_w) {
+            cell_w = type32_m.glyph_w;
+        }
+        if (cell_h < type32_m.glyph_h) {
+            cell_h = type32_m.glyph_h;
+        }
+        if (x + cell_w > type32_m.wrap_x || y + cell_h > type32_m.wrap_y) {
+            fb32_last_status = FB32_STATUS_CLIP;
+            fb32_surf.faults = fb32_surf.faults + 1U;
+            return -1;
+        }
     }
     return fb32_draw_glyph(x, y, rows ? rows : fb32_glyph_A, type32_m.fg, type32_m.bg);
 }
