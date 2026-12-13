@@ -164,7 +164,7 @@ static int parse32_u32(const char *s, uint32_t *out) {
 
 static int builtin32_dispatch(const char *line) {
     if (eq32(line, "help")) {
-        console_puts("arch width page32 map32 bound32 exc32 pf32 sched32 tick32 sleep32 ring32 syscall32 blk32 fs32 net32 bus32 dma32 audit32 ipc32 sync32 drv32 core32 inv32 fb32 gpu32 store\n");
+        console_puts("arch width page32 map32 bound32 exc32 pf32 sched32 tick32 sleep32 ring32 syscall32 blk32 fs32 net32 bus32 dma32 audit32 ipc32 sync32 drv32 core32 inv32 fb32 gpu32 type32 store\n");
         return 0;
     }
     (void)line;
@@ -707,6 +707,38 @@ int shell_execute_line(const char *line) {
         console_put_dec(gpu32_cursor_col());
         console_puts(" color=");
         console_put_dec(gpu32_color());
+        console_puts(" status=");
+        console_put_dec(fb32_status());
+        console_putc('\n');
+        return 0;
+    }
+    if (eq32(line, "type32")) {
+        priv32_enter_kernel();
+        (void)fb32_set_mode(320u, 200u, FB32_FMT_XRGB8888);
+        (void)fb32_set_clip(0u, 0u, 320u, 200u);
+        (void)type32_set_glyph(8u, 8u);
+        (void)type32_set_spacing(1u, 4u, 10u);
+        (void)type32_set_margins(8u, 8u, 320u, 200u);
+        (void)type32_set_colors(0x00FFFFFFu, 0u);
+        (void)type32_plot_char(0u, 0u, 0);
+        console_puts("type32 gw=");
+        console_put_dec(type32_glyph_w());
+        console_puts(" gh=");
+        console_put_dec(type32_glyph_h());
+        console_puts(" adv=");
+        console_put_dec(type32_char_adv());
+        console_puts(" gap=");
+        console_put_dec(type32_char_gap());
+        console_puts(" word=");
+        console_put_dec(type32_word_gap());
+        console_puts(" lead=");
+        console_put_dec(type32_line_leading());
+        console_puts(" pitch=");
+        console_put_dec(fb32_pitch());
+        console_puts(" off=");
+        console_put_dec(fb32_pixel_offset(2u, 1u));
+        console_puts(" glyphs=");
+        console_put_dec(fb32_glyphs());
         console_puts(" status=");
         console_put_dec(fb32_status());
         console_putc('\n');
