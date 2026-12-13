@@ -396,6 +396,10 @@ FORBIDDEN_32BIT = COMMON_FORBIDDEN + [
     "variant_higher_half_ok",
     "variant_hhdm_bound_ok",
     "variant_kernel_base_ok",
+    "gui_init",
+    "compositor_flush",
+    "surface_pixel_offset",
+    "widget_window_open",
 ]
 
 FORBIDDEN_64BIT = [
@@ -503,6 +507,8 @@ FORBIDDEN_64BIT = [
     "term32_init",
     "term32_self_test",
     "term32_search",
+    "gui32_init",
+    "ui32_window_open",
 ]
 
 REQUIRED_64BIT = [
@@ -874,6 +880,15 @@ REQUIRED_32BIT = [
     "term32_set_theme",
     "term32_set_filter",
     "term32_self_test",
+    "gui32_init",
+    "gui32_fill",
+    "gui32_border",
+    "gui32_clip_push",
+    "gui32_pixel_ok",
+    "gui32_flush",
+    "ui32_window_open",
+    "ui32_meter",
+    "gui32_self_test",
     "kmain",
     "shell_execute_line",
 ]
@@ -1546,6 +1561,17 @@ def main():
             ("filter32", "tags=IDWETSF"),
             ("table32", "table32 pad=16"),
             ("table32", "progress=40"),
+            ("gui32", "gui32 dirty=0"),
+            ("gui32", "frames="),
+            ("gui32", "paints="),
+            ("gui32", "clip=0"),
+            ("gui32", "off="),
+            ("gui32", "status="),
+            ("ui32", "ui32 windows="),
+            ("ui32", "focus=0"),
+            ("ui32", "frames="),
+            ("ui32", "dirty=0"),
+            ("ui32", "status="),
             ("arch", "self-ok"),
         ],
         self_check="self-ok",

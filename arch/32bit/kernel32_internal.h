@@ -12,6 +12,7 @@
 #include "coreinv.h"
 #include "video.h"
 #include "term.h"
+#include "gui.h"
 #include "../variant.h"
 #include "../../core/shell.h"
 #include "../../drivers/serial/uart16550.h"

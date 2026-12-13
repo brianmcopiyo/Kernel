@@ -81,6 +81,7 @@ void init32_state(void) {
     ipc32_init();
     core32_init();
     fb32_init();
+    gui32_init();
 }
 
 int auth32_execute(const char *line) {
@@ -149,7 +150,7 @@ int parse32_u32(const char *s, uint32_t *out) {
 
 int builtin32_dispatch(const char *line) {
     if (eq32(line, "help")) {
-        console_puts("arch width page32 map32 bound32 exc32 pf32 sched32 tick32 sleep32 bg32 jobs32 wait32 ring32 syscall32 blk32 fs32 net32 bus32 dma32 audit32 ipc32 sync32 drv32 core32 inv32 fb32 gpu32 type32 term32 search32 theme32 filter32 table32 store\n");
+        console_puts("arch width page32 map32 bound32 exc32 pf32 sched32 tick32 sleep32 bg32 jobs32 wait32 ring32 syscall32 blk32 fs32 net32 bus32 dma32 audit32 ipc32 sync32 drv32 core32 inv32 fb32 gpu32 type32 term32 search32 theme32 filter32 table32 gui32 ui32 store\n");
         return 0;
     }
     (void)line;

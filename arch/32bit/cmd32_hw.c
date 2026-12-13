@@ -314,6 +314,51 @@ int cmd32_hw(const char *line) {
         console_putc('\n');
         return 0;
     }
+    if (eq32(line, "gui32")) {
+        priv32_enter_kernel();
+        (void)fb32_set_mode(320u, 200u, FB32_FMT_XRGB8888);
+        gui32_init();
+        (void)gui32_clip_push(8u, 8u, 200u, 160u);
+        (void)gui32_fill(12u, 12u, 40u, 24u, GUI32_COLOR_ACCENT);
+        (void)gui32_border(12u, 12u, 40u, 24u, GUI32_COLOR_FRAME);
+        (void)gui32_flush();
+        (void)gui32_clip_pop();
+        console_puts("gui32 dirty=");
+        console_put_dec(gui32_dirty_count());
+        console_puts(" frames=");
+        console_put_dec(gui32_frames());
+        console_puts(" paints=");
+        console_put_dec(gui32_paints());
+        console_puts(" clip=");
+        console_put_dec(gui32_clip_depth());
+        console_puts(" off=");
+        console_put_dec(gui32_pixel_offset(12u, 12u));
+        console_puts(" status=");
+        console_put_dec(gui32_status());
+        console_putc('\n');
+        return 0;
+    }
+    if (eq32(line, "ui32")) {
+        priv32_enter_kernel();
+        (void)fb32_set_mode(320u, 200u, FB32_FMT_XRGB8888);
+        gui32_init();
+        (void)ui32_window_open(16u, 16u, 120u, 80u);
+        (void)ui32_panel_draw(0u);
+        (void)ui32_meter(0u, 40u);
+        (void)gui32_flush();
+        console_puts("ui32 windows=");
+        console_put_dec(ui32_window_count());
+        console_puts(" focus=");
+        console_put_dec(ui32_focus());
+        console_puts(" frames=");
+        console_put_dec(gui32_frames());
+        console_puts(" dirty=");
+        console_put_dec(gui32_dirty_count());
+        console_puts(" status=");
+        console_put_dec(gui32_status());
+        console_putc('\n');
+        return 0;
+    }
     if (eq32(line, "bound32")) {
         arch_addr_t sample = 0xC0401080u;
         console_puts("align=");
