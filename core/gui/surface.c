@@ -227,6 +227,35 @@ uint32_t compositor_dirty_count(void) {
     return dirty_count;
 }
 
+int32_t damage_rect_count(void) {
+    return (int32_t)dirty_count;
+}
+
+int32_t damage_is_full(void) {
+    return damage_full != 0U ? 1 : 0;
+}
+
+int damage_get_rect(int32_t index, int32_t *dx, int32_t *dy, int32_t *dw, int32_t *dh) {
+    const struct gui_rect *r;
+    if (index < 0 || (uint32_t)index >= dirty_count) {
+        return 0;
+    }
+    r = &dirty_list[(uint32_t)index];
+    if (dx) {
+        *dx = (int32_t)r->x;
+    }
+    if (dy) {
+        *dy = (int32_t)r->y;
+    }
+    if (dw) {
+        *dw = (int32_t)r->w;
+    }
+    if (dh) {
+        *dh = (int32_t)r->h;
+    }
+    return 1;
+}
+
 uint32_t compositor_clip_depth(void) {
     return clip_depth;
 }

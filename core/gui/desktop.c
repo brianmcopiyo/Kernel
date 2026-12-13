@@ -1,5 +1,4 @@
 #include "desktop_internal.h"
-#include "../../libgui/libgui.h"
 #include "../termout.h"
 
 int desktop_on;
@@ -16,6 +15,7 @@ int32_t resize_mx;
 int32_t resize_my;
 uint8_t last_buttons;
 uint64_t last_tick_paint;
+libgui_desktop_t desktop_layer;
 static int present_busy;
 
 int desktop_window_intersects(uint32_t id) {
@@ -26,7 +26,7 @@ int desktop_window_intersects(uint32_t id) {
     if (widget_window_rect(id, &x, &y, &w, &h) != 0) {
         return 0;
     }
-    if (damage_overflow() != 0U || !damage_clip_active()) {
+    if (damage_is_full() || damage_rect_count() <= 0) {
         return 1;
     }
     return damage_intersects(x, y, w, h);
@@ -50,30 +50,38 @@ static void desktop_termout_row(uint32_t row) {
     (void)damage_add_rect(x, y + ((uint64_t)row * lead), w, lead);
 }
 
+static int32_t gpu_screen_width(void) {
+    struct framebuffer_info fb = framebuffer_get_info();
+    return fb.ready ? (int32_t)fb.width : 0;
+}
+
+static int32_t gpu_screen_height(void) {
+    struct framebuffer_info fb = framebuffer_get_info();
+    return fb.ready ? (int32_t)fb.height : 0;
+}
+
+static int desktop_is_active(void) {
+    return desktop_on;
+}
+
 static void desktop_paint_pass(struct framebuffer_info fb, int full) {
-    uint64_t sw = fb.width;
-    uint64_t sh = fb.height;
-    struct libgui_taskbar bar;
-    if (full || damage_overflow() != 0U) {
-        paint_wallpaper(sw, sh);
-    } else {
-        paint_wallpaper_damage(sw, sh);
+    int32_t sw = (int32_t)fb.width;
+    int32_t sh = (int32_t)fb.height;
+    int32_t i;
+    int32_t count;
+    if (full || damage_is_full()) {
+        paint_damage_span(0, 0, sw, sh);
+        return;
     }
-    if (full || damage_overflow() != 0U || damage_intersects(0ULL, 0ULL, sw, DESKTOP_BAR_H)) {
-        paint_top_bar(sw);
-    }
-    if (full || desktop_window_intersects(sys_id)) {
-        paint_sysmon(sw, sh);
-    }
-    if (about_id != 0xFFFFFFFFU && (full || desktop_window_intersects(about_id))) {
-        paint_about();
-    }
-    if (full || desktop_window_intersects(term_id)) {
-        bind_terminal();
-    }
-    libgui_taskbar_layout(&bar, sw, sh, DESKTOP_DOCK_H);
-    if (full || damage_overflow() != 0U || damage_intersects(bar.x, bar.y, bar.w, bar.h)) {
-        paint_dock(sw, sh);
+    count = damage_rect_count();
+    for (i = 0; i < count; i++) {
+        int32_t dx = 0;
+        int32_t dy = 0;
+        int32_t dw = 0;
+        int32_t dh = 0;
+        if (damage_get_rect(i, &dx, &dy, &dw, &dh)) {
+            paint_damage_span(dx, dy, dw, dh);
+        }
     }
 }
 
@@ -83,38 +91,59 @@ void gui_desktop_present(void) {
         return;
     }
     present_busy = 1;
-    gui_cursor_restore_under();
+    libgui_desktop_init(&desktop_layer, 0, 0, (int32_t)fb.width, (int32_t)fb.height);
+    libgui_desktop_set_palette(&desktop_layer, col_desktop(), rgb(30, 41, 59), col_accent());
     damage_clear();
     (void)damage_add_rect(0ULL, 0ULL, fb.width, fb.height);
+    cursor_begin_paint((int32_t)fb.width, (int32_t)fb.height);
     damage_begin();
     desktop_paint_pass(fb, 1);
     damage_end();
     libgui_pointer_bounds(fb.width, fb.height);
-    libgui_pointer_invalidate();
-    libgui_pointer_draw();
+    cursor_end_paint(libgui_pointer_x(), libgui_pointer_y(), (int32_t)fb.width, (int32_t)fb.height, current_cursor_accent());
     present_busy = 0;
 }
 
 void gui_desktop_present_damage(void) {
-    struct framebuffer_info fb = framebuffer_get_info();
-    if (!desktop_on || !fb.ready || present_busy) {
+    int32_t count;
+    int32_t full;
+    int32_t ptr_dirty;
+    int32_t fb_w;
+    int32_t fb_h;
+    int32_t i;
+    if (!desktop_is_active() || present_busy) {
+        return;
+    }
+    count = damage_rect_count();
+    full = damage_is_full();
+    ptr_dirty = libgui_pointer_needs_redraw();
+    if (count <= 0 && !full && !ptr_dirty) {
+        return;
+    }
+    fb_w = gpu_screen_width();
+    fb_h = gpu_screen_height();
+    if (fb_w <= 0 || fb_h <= 0) {
         return;
     }
     present_busy = 1;
-    gui_cursor_restore_under();
-    if (compositor_dirty_count() == 0U && damage_overflow() == 0U) {
-        libgui_pointer_bounds(fb.width, fb.height);
-        libgui_pointer_invalidate();
-        libgui_pointer_draw();
-        present_busy = 0;
-        return;
+    libgui_desktop_init(&desktop_layer, 0, 0, fb_w, fb_h);
+    libgui_desktop_set_palette(&desktop_layer, col_desktop(), rgb(30, 41, 59), col_accent());
+    cursor_begin_paint(fb_w, fb_h);
+    if (full) {
+        paint_damage_span(0, 0, fb_w, fb_h);
+    } else {
+        for (i = 0; i < count; i++) {
+            int32_t dx = 0;
+            int32_t dy = 0;
+            int32_t dw = 0;
+            int32_t dh = 0;
+            if (damage_get_rect(i, &dx, &dy, &dw, &dh)) {
+                paint_damage_span(dx, dy, dw, dh);
+            }
+        }
     }
-    damage_begin();
-    desktop_paint_pass(fb, 0);
-    damage_end();
-    libgui_pointer_bounds(fb.width, fb.height);
-    libgui_pointer_invalidate();
-    libgui_pointer_draw();
+    damage_clear();
+    cursor_end_paint(libgui_pointer_x(), libgui_pointer_y(), fb_w, fb_h, current_cursor_accent());
     present_busy = 0;
 }
 
@@ -141,6 +170,7 @@ int gui_desktop_start(void) {
     last_buttons = 0U;
     last_tick_paint = pit_get_ticks();
     libgui_init();
+    libgui_desktop_init(&desktop_layer, 0, 0, (int32_t)fb.width, (int32_t)fb.height);
     libgui_pointer_bounds(fb.width, fb.height);
     libgui_pointer_warp((int32_t)(fb.width / 2ULL), (int32_t)(fb.height / 2ULL));
     (void)font_set_spacing(2ULL, 8ULL, 14ULL);

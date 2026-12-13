@@ -3,11 +3,10 @@
 
 void gui_desktop_input_mouse(int32_t x, int32_t y, uint8_t buttons) {
     struct framebuffer_info fb = framebuffer_get_info();
-    struct libgui_taskbar bar;
+    libgui_taskbar_t bar;
     uint32_t hit;
     uint32_t id = 0U;
-    uint32_t dock_hit;
-    uint32_t desk_hit;
+    int dock_hit;
     uint8_t pressed;
     uint8_t released;
     uint64_t px;
@@ -32,18 +31,20 @@ void gui_desktop_input_mouse(int32_t x, int32_t y, uint8_t buttons) {
     pressed = (uint8_t)((buttons & 1U) & ~(last_buttons & 1U));
     released = (uint8_t)((last_buttons & 1U) & ~(buttons & 1U));
     if (pressed) {
-        libgui_taskbar_layout(&bar, fb.width, fb.height, DESKTOP_DOCK_H);
-        dock_hit = libgui_taskbar_hit(&bar, px, py);
-        if (dock_hit != LIBGUI_TASKBAR_NONE) {
-            if (dock_hit == LIBGUI_TASKBAR_TERM) {
+        libgui_taskbar_layout(&bar, (int32_t)fb.width, (int32_t)fb.height, (int32_t)DESKTOP_DOCK_H, 40, 8);
+        dock_hit = libgui_taskbar_hit(&bar, x, y);
+        if (dock_hit != LIBGUI_TASKBAR_HIT_NONE) {
+            if (dock_hit == LIBGUI_TASKBAR_HIT_TERM) {
                 (void)widget_focus_set(term_id);
                 (void)widget_raise(term_id);
                 gui_desktop_present_damage();
-            } else if (dock_hit == LIBGUI_TASKBAR_SYS) {
+            } else if (dock_hit == LIBGUI_TASKBAR_HIT_SYSMON) {
                 (void)widget_focus_set(sys_id);
                 (void)widget_raise(sys_id);
                 gui_desktop_present_damage();
-            } else if (dock_hit == LIBGUI_TASKBAR_THEME) {
+            } else if (dock_hit == LIBGUI_TASKBAR_HIT_ABOUT) {
+                (void)gui_desktop_open("about");
+            } else if (dock_hit == LIBGUI_TASKBAR_HIT_THEME) {
                 uint32_t next = (gui_theme() + 1U) % 3U;
                 (void)gui_desktop_theme_set(next);
             }
@@ -76,9 +77,9 @@ void gui_desktop_input_mouse(int32_t x, int32_t y, uint8_t buttons) {
                 }
                 gui_desktop_present_damage();
             } else {
-                desk_hit = libgui_desktop_hit(px, py, fb.width, fb.height, DESKTOP_BAR_H, DESKTOP_DOCK_H);
-                if (desk_hit == LIBGUI_HIT_CLIENT || desk_hit == LIBGUI_HIT_WALL) {
+                if (libgui_desktop_hit(&desktop_layer, x, y)) {
                     (void)damage_add_rect(px, py, 1ULL, 1ULL);
+                    gui_desktop_present_damage();
                 }
             }
         }

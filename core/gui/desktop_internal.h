@@ -19,6 +19,7 @@
 #include "../../drivers/console/console.h"
 #include "../../drivers/bus/rtc.h"
 #include "../../mm/pmm.h"
+#include "../../libgui/libgui.h"
 
 #define DESKTOP_BAR_H 28ULL
 #define DESKTOP_DOCK_H 36ULL
@@ -41,6 +42,7 @@ extern int32_t resize_mx;
 extern int32_t resize_my;
 extern uint8_t last_buttons;
 extern uint64_t last_tick_paint;
+extern libgui_desktop_t desktop_layer;
 
 uint32_t rgb(uint8_t r, uint8_t g, uint8_t b);
 uint32_t col_desktop(void);
@@ -56,6 +58,8 @@ void draw_hex64(uint64_t x, uint64_t y, uint64_t value, uint32_t fg, uint32_t bg
 const char *theme_name(void);
 void paint_wallpaper(uint64_t sw, uint64_t sh);
 void paint_wallpaper_damage(uint64_t sw, uint64_t sh);
+void paint_damage_span(int32_t dx, int32_t dy, int32_t dw, int32_t dh);
+uint32_t current_cursor_accent(void);
 void paint_top_bar(uint64_t sw);
 void paint_window_chrome(uint32_t id, const char *title, uint32_t client);
 void paint_sysmon(uint64_t sw, uint64_t sh);

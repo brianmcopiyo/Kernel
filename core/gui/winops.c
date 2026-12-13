@@ -79,19 +79,19 @@ uint32_t widget_hit_test(uint64_t x, uint64_t y, uint32_t *out_id) {
         *out_id = best;
     }
     {
-        struct libgui_form form;
-        uint32_t hit;
+        libgui_form_t form;
+        int hit;
         if (widget_fill_form(best, &form) != 0) {
             return GUI_HIT_NONE;
         }
-        hit = libgui_form_chrome_hit(&form, x, y);
+        hit = libgui_form_hit(&form, (int32_t)x, (int32_t)y);
         if (hit == LIBGUI_FORM_HIT_CLOSE) {
             return GUI_HIT_CLOSE;
         }
-        if (hit == LIBGUI_FORM_HIT_MAXIMIZE) {
+        if (hit == LIBGUI_FORM_HIT_MAX) {
             return GUI_HIT_MAXIMIZE;
         }
-        if (hit == LIBGUI_FORM_HIT_MINIMIZE) {
+        if (hit == LIBGUI_FORM_HIT_MIN) {
             return GUI_HIT_MINIMIZE;
         }
         if (hit == LIBGUI_FORM_HIT_RESIZE) {

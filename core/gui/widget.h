@@ -19,6 +19,6 @@ int widget_window_resize(uint32_t id, uint64_t w, uint64_t h);
 int widget_window_minimize(uint32_t id);
 int widget_window_toggle_max(uint32_t id);
 int widget_window_close(uint32_t id);
-int widget_fill_form(uint32_t id, struct libgui_form *form);
+int widget_fill_form(uint32_t id, libgui_form_t *form);
 
 #endif
