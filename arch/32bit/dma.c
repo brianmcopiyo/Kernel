@@ -91,6 +91,19 @@ uint32_t pwr32_watchdog(void) {
     return pwr32_wdog;
 }
 
+int dma32_range_ok(uint32_t address, uint32_t length) {
+    if (length == 0U) {
+        return 0;
+    }
+    if (!variant_span32_ok(address, length)) {
+        return 0;
+    }
+    if ((address & 0xFFF00000U) == 0xFFF00000U) {
+        return 0;
+    }
+    return 1;
+}
+
 int dma32_submit(uint32_t address, uint32_t length, uint8_t direction) {
     uint32_t index;
     if (!dma32_priv_ok()) {
@@ -100,7 +113,7 @@ int dma32_submit(uint32_t address, uint32_t length, uint8_t direction) {
         dma32_last_status = DMA32_STATUS_BADADDR;
         return -1;
     }
-    if ((address & 0xFFF00000U) == 0xFFF00000U) {
+    if (!dma32_range_ok(address, length)) {
         dma32_last_status = DMA32_STATUS_BADADDR;
         return -1;
     }
@@ -184,6 +197,9 @@ const struct audit32_event *audit32_get(uint32_t index) {
 
 int dma32_self_test(void) {
     dma32_init();
+    if (!dma32_range_ok(0xC0001000U, 64U) || dma32_range_ok(0xFFFFFFF0U, 32U)) {
+        return -1;
+    }
     if (dma32_submit(0xC0001000U, 64U, DMA32_DIR_TO_DEV) != 0) {
         return -1;
     }

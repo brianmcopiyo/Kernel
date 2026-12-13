@@ -370,7 +370,7 @@ int gpu32_set_cursor(uint32_t row, uint32_t col) {
     }
     gpu32_st.cursor_row = row;
     gpu32_st.cursor_col = col;
-    if (row > 24U) {
+    if (row > 24U && gpu32_st.scroll < 0xFFFFFFFFU) {
         gpu32_st.scroll = gpu32_st.scroll + 1U;
     }
     fb32_last_status = FB32_STATUS_OK;

@@ -366,14 +366,16 @@ int term32_search(uint32_t code, uint32_t *hits) {
     if (!term32_priv_ok()) {
         return -1;
     }
+    if (!hits) {
+        term32_st.status = TERM32_STATUS_RANGE;
+        return -1;
+    }
     for (i = 0; i < TERM32_LOG_CAP; i++) {
         if (term32_log_ring[i].used && term32_log_ring[i].code == code) {
             count = count + 1U;
         }
     }
-    if (hits) {
-        *hits = count;
-    }
+    *hits = count;
     term32_st.status = TERM32_STATUS_OK;
     return 0;
 }

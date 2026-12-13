@@ -53,6 +53,7 @@ uint32_t dma32_completed(void);
 uint32_t dma32_status(void);
 uint32_t pwr32_state(void);
 uint32_t pwr32_watchdog(void);
+int dma32_range_ok(uint32_t address, uint32_t length);
 int dma32_submit(uint32_t address, uint32_t length, uint8_t direction);
 int dma32_process(void);
 int pwr32_set_state(uint32_t state);
