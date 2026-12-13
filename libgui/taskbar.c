@@ -17,6 +17,10 @@ void libgui_taskbar_paint(const struct libgui_taskbar *bar, uint32_t fill, uint3
     if (!bar) {
         return;
     }
+    if (damage_clip_active() && damage_overflow() == 0U &&
+        !damage_intersects(bar->x, bar->y, bar->w, bar->h)) {
+        return;
+    }
     term = bar->focus_term ? accent : line;
     sys = bar->focus_sys ? accent : line;
     (void)libgui_surface_fill(bar->x, bar->y, bar->w, bar->h, fill);

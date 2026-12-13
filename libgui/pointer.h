@@ -13,5 +13,6 @@ int32_t libgui_pointer_y(void);
 uint8_t libgui_pointer_buttons_get(void);
 int libgui_pointer_pump(void);
 void libgui_pointer_draw(void);
+void libgui_pointer_invalidate(void);
 
 #endif

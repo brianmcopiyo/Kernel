@@ -60,5 +60,8 @@ void bind_terminal(void);
 void layout_windows(uint64_t sw, uint64_t sh);
 void desktop_glyph_before(void);
 void desktop_glyph_after(void);
+void desktop_console_damage(uint64_t x, uint64_t y, uint64_t w, uint64_t h);
+int desktop_window_intersects(uint32_t id);
+void gui_desktop_present_damage(void);
 
 #endif

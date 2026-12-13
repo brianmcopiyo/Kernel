@@ -6,10 +6,14 @@ void libgui_desktop_paint(uint64_t width, uint64_t height, uint32_t backdrop, ui
     uint64_t y;
     (void)libgui_surface_fill(0ULL, 0ULL, width, height, backdrop);
     for (x = 0ULL; x < width; x += 32ULL) {
-        (void)libgui_surface_fill(x, 0ULL, 1ULL, height, grid);
+        if (!damage_clip_active() || damage_overflow() != 0U || damage_intersects(x, 0ULL, 1ULL, height)) {
+            (void)libgui_surface_fill(x, 0ULL, 1ULL, height, grid);
+        }
     }
     for (y = 0ULL; y < height; y += 32ULL) {
-        (void)libgui_surface_fill(0ULL, y, width, 1ULL, grid);
+        if (!damage_clip_active() || damage_overflow() != 0U || damage_intersects(0ULL, y, width, 1ULL)) {
+            (void)libgui_surface_fill(0ULL, y, width, 1ULL, grid);
+        }
     }
     (void)libgui_surface_fill(0ULL, 0ULL, width, 1ULL, frame);
     if (height > 0ULL) {

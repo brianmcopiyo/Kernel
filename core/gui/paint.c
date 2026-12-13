@@ -1,6 +1,12 @@
 #include "desktop_internal.h"
 #include "../../libgui/libgui.h"
 
+static uint64_t term_cx;
+static uint64_t term_cy;
+static uint64_t term_cw;
+static uint64_t term_ch;
+static int term_bound;
+
 uint32_t rgb(uint8_t r, uint8_t g, uint8_t b) {
     return framebuffer_pack_rgb(r, g, b);
 }
@@ -65,14 +71,20 @@ uint32_t col_accent(void) {
 
 void draw_str(uint64_t x, uint64_t y, const char *text, uint32_t fg, uint32_t bg) {
     uint64_t adv = font_char_advance();
+    uint64_t lead = font_line_leading();
     if (adv == 0ULL) {
         adv = 10ULL;
+    }
+    if (lead == 0ULL) {
+        lead = 14ULL;
     }
     if (!text) {
         return;
     }
     while (*text != '\0') {
-        font_draw_glyph(x, y, *text, fg, bg);
+        if (!damage_clip_active() || damage_overflow() != 0U || damage_intersects(x, y, adv, lead)) {
+            font_draw_glyph(x, y, *text, fg, bg);
+        }
         x += adv;
         text++;
     }
@@ -142,8 +154,8 @@ void paint_top_bar(uint64_t sw) {
     uint32_t fg = col_text();
     uint32_t muted = col_muted();
     uint64_t right = sw > 220ULL ? sw - 220ULL : 8ULL;
-    framebuffer_fill_rect(0ULL, 0ULL, sw, DESKTOP_BAR_H, bar);
-    framebuffer_fill_rect(0ULL, DESKTOP_BAR_H - 1ULL, sw, 1ULL, col_line());
+    (void)libgui_surface_fill(0ULL, 0ULL, sw, DESKTOP_BAR_H, bar);
+    (void)libgui_surface_fill(0ULL, DESKTOP_BAR_H - 1ULL, sw, 1ULL, col_line());
     draw_str(10ULL, 8ULL, "Kernel x86_64", fg, bar);
     draw_str(160ULL, 8ULL, theme_name(), col_accent(), bar);
     draw_str(230ULL, 8ULL, "Free pages", muted, bar);
@@ -236,10 +248,10 @@ void paint_sysmon(uint64_t sw, uint64_t sh) {
     } else {
         pct = (uint32_t)((stats.free_pages * 100ULL) / stats.total_pages);
     }
-    framebuffer_fill_rect(cx, cy, w > 32ULL ? w - 32ULL : 8ULL, 8ULL, col_line());
+    (void)libgui_surface_fill(cx, cy, w > 32ULL ? w - 32ULL : 8ULL, 8ULL, col_line());
     if (pct > 0U && w > 32ULL) {
         uint64_t fill = ((w - 32ULL) * (uint64_t)pct) / 100ULL;
-        framebuffer_fill_rect(cx, cy, fill == 0ULL ? 1ULL : fill, 8ULL, col_accent());
+        (void)libgui_surface_fill(cx, cy, fill == 0ULL ? 1ULL : fill, 8ULL, col_accent());
     }
 }
 
@@ -293,7 +305,14 @@ void bind_terminal(void) {
     }
     cw = w - DESKTOP_PAD * 2ULL - 2ULL;
     ch = h - GUI_TITLE_PX - DESKTOP_PAD * 2ULL - 2ULL;
-    framebuffer_fill_rect(cx, cy, cw, ch, bg);
+    if (term_cx != cx || term_cy != cy || term_cw != cw || term_ch != ch || term_bound == 0) {
+        (void)libgui_surface_fill(cx, cy, cw, ch, bg);
+        term_cx = cx;
+        term_cy = cy;
+        term_cw = cw;
+        term_ch = ch;
+        term_bound = 1;
+    }
     console_set_palette(0xE2E8F0U, 0x0B1220U);
     console_set_viewport(cx, cy, cw, ch);
 }

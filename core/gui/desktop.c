@@ -1,5 +1,6 @@
 #include "desktop_internal.h"
 #include "../../libgui/libgui.h"
+#include "../termout.h"
 
 int desktop_on;
 uint32_t term_id;
@@ -12,21 +13,94 @@ int32_t drag_my;
 uint8_t last_buttons;
 uint64_t last_tick_paint;
 
+int desktop_window_intersects(uint32_t id) {
+    uint64_t x;
+    uint64_t y;
+    uint64_t w;
+    uint64_t h;
+    if (widget_window_rect(id, &x, &y, &w, &h) != 0) {
+        return 0;
+    }
+    if (damage_overflow() != 0U || !damage_clip_active()) {
+        return 1;
+    }
+    return damage_intersects(x, y, w, h);
+}
+
+void desktop_console_damage(uint64_t x, uint64_t y, uint64_t w, uint64_t h) {
+    (void)damage_add_rect(x, y, w, h);
+}
+
+static void desktop_termout_row(uint32_t row) {
+    uint64_t x;
+    uint64_t y;
+    uint64_t w;
+    uint64_t h;
+    uint64_t lead;
+    console_get_viewport(&x, &y, &w, &h);
+    lead = font_line_leading();
+    if (lead == 0ULL) {
+        lead = 14ULL;
+    }
+    (void)damage_add_rect(x, y + ((uint64_t)row * lead), w, lead);
+}
+
+static void desktop_paint_pass(struct framebuffer_info fb, int full) {
+    uint64_t sw = fb.width;
+    uint64_t sh = fb.height;
+    struct libgui_taskbar bar;
+    paint_wallpaper(sw, sh);
+    if (full || damage_overflow() != 0U || damage_intersects(0ULL, 0ULL, sw, DESKTOP_BAR_H)) {
+        paint_top_bar(sw);
+    }
+    if (full || desktop_window_intersects(sys_id)) {
+        paint_sysmon(sw, sh);
+    }
+    if (about_id != 0xFFFFFFFFU && (full || desktop_window_intersects(about_id))) {
+        paint_about();
+    }
+    if (full || desktop_window_intersects(term_id)) {
+        bind_terminal();
+    }
+    libgui_taskbar_layout(&bar, sw, sh, DESKTOP_DOCK_H);
+    if (full || damage_overflow() != 0U || damage_intersects(bar.x, bar.y, bar.w, bar.h)) {
+        paint_dock(sw, sh);
+    }
+}
+
 void gui_desktop_present(void) {
     struct framebuffer_info fb = framebuffer_get_info();
     if (!desktop_on || !fb.ready) {
         return;
     }
     gui_cursor_restore_under();
-    paint_wallpaper(fb.width, fb.height);
-    paint_top_bar(fb.width);
-    paint_sysmon(fb.width, fb.height);
-    if (about_id != 0xFFFFFFFFU) {
-        paint_about();
-    }
-    bind_terminal();
-    paint_dock(fb.width, fb.height);
+    damage_clear();
+    (void)damage_add_rect(0ULL, 0ULL, fb.width, fb.height);
+    damage_begin();
+    desktop_paint_pass(fb, 1);
+    damage_end();
     libgui_pointer_bounds(fb.width, fb.height);
+    libgui_pointer_invalidate();
+    libgui_pointer_draw();
+}
+
+void gui_desktop_present_damage(void) {
+    struct framebuffer_info fb = framebuffer_get_info();
+    if (!desktop_on || !fb.ready) {
+        return;
+    }
+    gui_cursor_restore_under();
+    if (compositor_dirty_count() == 0U && damage_overflow() == 0U) {
+        libgui_pointer_bounds(fb.width, fb.height);
+        libgui_pointer_invalidate();
+        libgui_pointer_draw();
+        return;
+    }
+    damage_begin();
+    desktop_paint_pass(fb, 0);
+    damage_end();
+    libgui_pointer_bounds(fb.width, fb.height);
+    libgui_pointer_invalidate();
     libgui_pointer_draw();
 }
 
@@ -55,6 +129,8 @@ int gui_desktop_start(void) {
     (void)font_set_spacing(2ULL, 8ULL, 14ULL);
     layout_windows(fb.width, fb.height);
     console_set_glyph_hooks(desktop_glyph_before, desktop_glyph_after);
+    console_set_damage_hook(desktop_console_damage);
+    termout_set_row_hook(desktop_termout_row);
     gui_desktop_present();
     console_set_framebuffer_output(1);
     return 0;
@@ -85,13 +161,13 @@ int gui_desktop_open(const char *name) {
     if (name[0] == 't') {
         (void)widget_focus_set(term_id);
         (void)widget_raise(term_id);
-        gui_desktop_present();
+        gui_desktop_present_damage();
         return 0;
     }
     if (name[0] == 's') {
         (void)widget_focus_set(sys_id);
         (void)widget_raise(sys_id);
-        gui_desktop_present();
+        gui_desktop_present_damage();
         return 0;
     }
     if (name[0] == 'a') {
@@ -102,7 +178,7 @@ int gui_desktop_open(const char *name) {
         }
         (void)widget_focus_set(about_id);
         (void)widget_raise(about_id);
-        gui_desktop_present();
+        gui_desktop_present_damage();
         return 0;
     }
     return -1;
@@ -114,23 +190,30 @@ int gui_desktop_focus(uint32_t id) {
     }
     (void)widget_raise(id);
     if (desktop_on) {
-        gui_desktop_present();
+        gui_desktop_present_damage();
     }
     return 0;
 }
 
 void gui_desktop_tick(void) {
     uint64_t now;
+    struct framebuffer_info fb;
+    uint64_t x;
+    uint64_t y;
+    uint64_t w;
+    uint64_t h;
     if (!desktop_on) {
         return;
     }
     now = pit_get_ticks();
-    if (now - last_tick_paint >= 100ULL) {
-        struct framebuffer_info fb = framebuffer_get_info();
-        last_tick_paint = now;
-        gui_cursor_restore_under();
-        paint_top_bar(fb.width);
-        paint_sysmon(fb.width, fb.height);
-        gui_cursor_draw_overlay();
+    if (now - last_tick_paint < 100ULL) {
+        return;
     }
+    last_tick_paint = now;
+    fb = framebuffer_get_info();
+    (void)damage_add_rect(0ULL, 0ULL, fb.width, DESKTOP_BAR_H);
+    if (widget_window_rect(sys_id, &x, &y, &w, &h) == 0) {
+        (void)damage_add_rect(x, y, w, h);
+    }
+    gui_desktop_present_damage();
 }

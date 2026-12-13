@@ -13,6 +13,10 @@ void libgui_form_draw(const struct libgui_form *form, uint32_t client, uint32_t 
     if (!form || form->w == 0ULL || form->h == 0ULL) {
         return;
     }
+    if (damage_clip_active() && damage_overflow() == 0U &&
+        !damage_intersects(form->x, form->y, form->w, form->h)) {
+        return;
+    }
     h = form->minimized ? LIBGUI_FORM_TITLE + 2ULL : form->h;
     (void)libgui_surface_fill(form->x, form->y, form->w, h, client);
     (void)libgui_surface_fill(form->x, form->y, form->w, LIBGUI_FORM_TITLE, title);

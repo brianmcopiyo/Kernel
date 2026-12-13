@@ -76,6 +76,10 @@ uint8_t libgui_pointer_buttons_get(void) {
     return ptr_buttons;
 }
 
+void libgui_pointer_invalidate(void) {
+    have_last_draw = 0;
+}
+
 void libgui_pointer_draw(void) {
     uint64_t x = (uint64_t)ptr_x;
     uint64_t y = (uint64_t)ptr_y;

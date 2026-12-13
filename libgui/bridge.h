@@ -32,5 +32,13 @@ int libgui_surface_fill(uint64_t x, uint64_t y, uint64_t w, uint64_t h, uint32_t
 int libgui_surface_size(uint64_t *width, uint64_t *height);
 uint64_t libgui_bridge_syscall_event(uint64_t kind, uint64_t arg0, uint64_t arg1);
 uint64_t libgui_bridge_syscall_surface(uint64_t op, uint64_t x, uint64_t y, uint64_t w, uint64_t h, uint64_t color);
+int damage_add_rect(uint64_t x, uint64_t y, uint64_t w, uint64_t h);
+int damage_add_span(uint64_t x, uint64_t y, uint64_t w);
+void damage_clear(void);
+void damage_begin(void);
+void damage_end(void);
+int damage_clip_active(void);
+uint32_t damage_overflow(void);
+int damage_intersects(uint64_t x, uint64_t y, uint64_t w, uint64_t h);
 
 #endif

@@ -8,6 +8,8 @@ extern spinlock_t gpu_lock;
 
 static uint64_t cursor_px;
 static uint64_t cursor_py;
+static uint64_t saved_px;
+static uint64_t saved_py;
 static uint32_t cursor_on;
 static uint32_t cursor_saved;
 static uint32_t cursor_under[GUI_CURSOR_CELLS];
@@ -15,6 +17,8 @@ static uint32_t cursor_under[GUI_CURSOR_CELLS];
 void gui_cursor_reset(void) {
     cursor_px = 0ULL;
     cursor_py = 0ULL;
+    saved_px = 0ULL;
+    saved_py = 0ULL;
     cursor_on = 0U;
     cursor_saved = 0U;
 }
@@ -23,26 +27,21 @@ void gui_cursor_restore_under(void) {
     uint32_t i;
     uint64_t row;
     uint64_t col;
-    const struct gui_palette *pal;
     if (cursor_saved == 0U) {
         return;
     }
-    pal = gui_palette();
     i = 0U;
     spinlock_acquire(&gpu_lock);
     for (row = 0ULL; row < GUI_CURSOR_H; row++) {
         for (col = 0ULL; col < GUI_CURSOR_W; col++) {
-            uint64_t x = cursor_px + col;
-            uint64_t y = cursor_py + row;
-            uint32_t color = cursor_under[i];
-            (void)surface_back_write(x, y, color);
-            framebuffer_put_pixel(x, y, color);
+            uint64_t x = saved_px + col;
+            uint64_t y = saved_py + row;
+            framebuffer_put_pixel(x, y, cursor_under[i]);
             i++;
         }
     }
     spinlock_release(&gpu_lock);
     cursor_saved = 0U;
-    (void)pal;
 }
 
 void gui_cursor_draw_overlay(void) {
@@ -54,23 +53,24 @@ void gui_cursor_draw_overlay(void) {
     if (cursor_on == 0U) {
         return;
     }
+    if (cursor_saved != 0U) {
+        return;
+    }
     pal = gui_palette();
     accent = pal ? pal->accent : GUI_COLOR_ACCENT;
     i = 0U;
+    spinlock_acquire(&gpu_lock);
     for (row = 0ULL; row < GUI_CURSOR_H; row++) {
         for (col = 0ULL; col < GUI_CURSOR_W; col++) {
             uint64_t x = cursor_px + col;
             uint64_t y = cursor_py + row;
-            uint32_t color = framebuffer_get_pixel(x, y);
-            if (color == 0U && surface_back_read(x, y, &color) != 0) {
-                color = pal ? pal->client : GUI_COLOR_CLIENT;
-            }
-            cursor_under[i] = color;
+            cursor_under[i] = framebuffer_get_pixel(x, y);
             i++;
         }
     }
+    saved_px = cursor_px;
+    saved_py = cursor_py;
     cursor_saved = 1U;
-    spinlock_acquire(&gpu_lock);
     for (row = 0ULL; row < GUI_CURSOR_H; row++) {
         for (col = 0ULL; col < GUI_CURSOR_W; col++) {
             if (col == 0ULL || row == col) {
@@ -107,7 +107,6 @@ int gui_cursor_set(uint64_t x, uint64_t y) {
     cursor_py = y;
     cursor_on = 1U;
     gui_cursor_draw_overlay();
-    (void)surface_damage(x, y, GUI_CURSOR_W, GUI_CURSOR_H);
     gui_set_status(GUI_STATUS_OK);
     return 0;
 }
@@ -115,10 +114,13 @@ int gui_cursor_set(uint64_t x, uint64_t y) {
 int gui_cursor_move(uint64_t x, uint64_t y) {
     uint64_t ox = cursor_px;
     uint64_t oy = cursor_py;
+    if (cursor_on != 0U && ox == x && oy == y && cursor_saved != 0U) {
+        gui_set_status(GUI_STATUS_OK);
+        return 0;
+    }
     if (gui_cursor_set(x, y) != 0) {
         return -1;
     }
-    (void)surface_damage(ox, oy, GUI_CURSOR_W, GUI_CURSOR_H);
     return 0;
 }
 

@@ -15,6 +15,8 @@ static uint32_t dirty_count;
 static uint32_t paint_count;
 static uint32_t frame_count;
 static uint32_t last_status;
+static uint32_t damage_full;
+static uint32_t damage_clip;
 static uint32_t back_pixels[GPU_SW_WIDTH * GPU_SW_HEIGHT];
 
 static uint64_t max_u64(uint64_t a, uint64_t b) {
@@ -131,6 +133,8 @@ void compositor_reset(void) {
     paint_count = 0U;
     frame_count = 0U;
     last_status = GUI_STATUS_OK;
+    damage_full = 0U;
+    damage_clip = 0U;
     for (i = 0U; i < (uint32_t)(GPU_SW_WIDTH * GPU_SW_HEIGHT); i++) {
         back_pixels[i] = 0U;
     }
@@ -156,42 +160,52 @@ int surface_back_write(uint64_t x, uint64_t y, uint32_t color) {
     return 0;
 }
 
-int surface_damage(uint64_t x, uint64_t y, uint64_t w, uint64_t h) {
+int damage_clip_active(void) {
+    return damage_clip != 0U ? 1 : 0;
+}
+
+uint32_t damage_overflow(void) {
+    return damage_full;
+}
+
+void damage_clear(void) {
+    dirty_count = 0U;
+    damage_full = 0U;
+}
+
+void damage_begin(void) {
+    damage_clip = 1U;
+}
+
+void damage_end(void) {
+    damage_clip = 0U;
+    damage_clear();
+}
+
+int damage_intersects(uint64_t x, uint64_t y, uint64_t w, uint64_t h) {
     struct gui_rect req;
     struct gui_rect hit;
     uint32_t i;
+    if (damage_full != 0U) {
+        return 1;
+    }
+    if (dirty_count == 0U) {
+        return 0;
+    }
     req.x = x;
     req.y = y;
     req.w = w;
     req.h = h;
-    if (!surface_intersect(req, surface_clip_current(), &hit)) {
-        return -1;
-    }
     for (i = 0U; i < dirty_count; i++) {
-        struct gui_rect t;
-        if (surface_intersect(dirty_list[i], hit, &t)) {
-            uint64_t dx1;
-            uint64_t dy1;
-            uint64_t sx1;
-            uint64_t sy1;
-            if (!span_end(dirty_list[i].x, dirty_list[i].w, &dx1) ||
-                !span_end(dirty_list[i].y, dirty_list[i].h, &dy1) ||
-                !span_end(hit.x, hit.w, &sx1) || !span_end(hit.y, hit.h, &sy1)) {
-                return 0;
-            }
-            dirty_list[i].x = min_u64(dirty_list[i].x, hit.x);
-            dirty_list[i].y = min_u64(dirty_list[i].y, hit.y);
-            dirty_list[i].w = max_u64(dx1, sx1) - dirty_list[i].x;
-            dirty_list[i].h = max_u64(dy1, sy1) - dirty_list[i].y;
-            return 0;
+        if (surface_intersect(req, dirty_list[i], &hit)) {
+            return 1;
         }
     }
-    if (dirty_count >= GUI_DIRTY_MAX) {
-        return compositor_invalidate(x, y, w, h);
-    }
-    dirty_list[dirty_count] = hit;
-    dirty_count = dirty_count + 1U;
     return 0;
+}
+
+int surface_damage(uint64_t x, uint64_t y, uint64_t w, uint64_t h) {
+    return damage_add_rect(x, y, w, h);
 }
 
 const struct gui_rect *compositor_dirty_at(uint32_t index) {
@@ -258,6 +272,27 @@ static int rects_overlap(struct gui_rect a, struct gui_rect b) {
     return surface_intersect(a, b, &t);
 }
 
+static int rects_mergeable(struct gui_rect a, struct gui_rect b) {
+    uint64_t ax1;
+    uint64_t ay1;
+    uint64_t bx1;
+    uint64_t by1;
+    if (rects_overlap(a, b)) {
+        return 1;
+    }
+    if (!span_end(a.x, a.w, &ax1) || !span_end(a.y, a.h, &ay1) ||
+        !span_end(b.x, b.w, &bx1) || !span_end(b.y, b.h, &by1)) {
+        return 0;
+    }
+    if (ax1 == b.x || bx1 == a.x) {
+        return (ay1 > b.y && by1 > a.y) ? 1 : 0;
+    }
+    if (ay1 == b.y || by1 == a.y) {
+        return (ax1 > b.x && bx1 > a.x) ? 1 : 0;
+    }
+    return 0;
+}
+
 static void merge_into(struct gui_rect *dst, struct gui_rect src) {
     uint64_t dx1;
     uint64_t dy1;
@@ -273,10 +308,14 @@ static void merge_into(struct gui_rect *dst, struct gui_rect src) {
     dst->h = max_u64(dy1, sy1) - dst->y;
 }
 
-int compositor_invalidate(uint64_t x, uint64_t y, uint64_t w, uint64_t h) {
+int damage_add_rect(uint64_t x, uint64_t y, uint64_t w, uint64_t h) {
     struct gui_rect req;
     struct gui_rect hit;
     uint32_t i;
+    if (damage_full != 0U) {
+        last_status = GUI_STATUS_OK;
+        return 0;
+    }
     req.x = x;
     req.y = y;
     req.w = w;
@@ -287,14 +326,16 @@ int compositor_invalidate(uint64_t x, uint64_t y, uint64_t w, uint64_t h) {
         return -1;
     }
     for (i = 0U; i < dirty_count; i++) {
-        if (rects_overlap(dirty_list[i], hit)) {
+        if (rects_mergeable(dirty_list[i], hit)) {
             merge_into(&dirty_list[i], hit);
             last_status = GUI_STATUS_OK;
             return 0;
         }
     }
     if (dirty_count >= GUI_DIRTY_MAX) {
-        merge_into(&dirty_list[0], hit);
+        dirty_list[0] = surface_bounds();
+        dirty_count = 1U;
+        damage_full = 1U;
         last_status = GUI_STATUS_OK;
         return 0;
     }
@@ -302,6 +343,14 @@ int compositor_invalidate(uint64_t x, uint64_t y, uint64_t w, uint64_t h) {
     dirty_count = dirty_count + 1U;
     last_status = GUI_STATUS_OK;
     return 0;
+}
+
+int damage_add_span(uint64_t x, uint64_t y, uint64_t w) {
+    return damage_add_rect(x, y, w, 1ULL);
+}
+
+int compositor_invalidate(uint64_t x, uint64_t y, uint64_t w, uint64_t h) {
+    return damage_add_rect(x, y, w, h);
 }
 
 int surface_in_bounds(uint64_t x, uint64_t y) {
@@ -334,22 +383,11 @@ uint64_t surface_pixel_offset(uint64_t x, uint64_t y) {
     return off;
 }
 
-int surface_fill(uint64_t x, uint64_t y, uint64_t w, uint64_t h, uint32_t color) {
-    struct gui_rect req;
-    struct gui_rect hit;
+static void surface_fill_hit(struct gui_rect hit, uint32_t color) {
     struct gui_rect back;
     struct gui_rect composed;
     uint64_t px;
     uint64_t py;
-    req.x = x;
-    req.y = y;
-    req.w = w;
-    req.h = h;
-    if (!surface_intersect(req, surface_clip_current(), &hit) ||
-        !surface_intersect(hit, surface_bounds(), &hit)) {
-        last_status = GUI_STATUS_CLIP;
-        return -1;
-    }
     back.x = 0ULL;
     back.y = 0ULL;
     back.w = (uint64_t)GPU_SW_WIDTH;
@@ -361,6 +399,39 @@ int surface_fill(uint64_t x, uint64_t y, uint64_t w, uint64_t h, uint32_t color)
             }
         }
     }
+}
+
+int surface_fill(uint64_t x, uint64_t y, uint64_t w, uint64_t h, uint32_t color) {
+    struct gui_rect req;
+    struct gui_rect hit;
+    req.x = x;
+    req.y = y;
+    req.w = w;
+    req.h = h;
+    if (!surface_intersect(req, surface_clip_current(), &hit) ||
+        !surface_intersect(hit, surface_bounds(), &hit)) {
+        last_status = GUI_STATUS_CLIP;
+        return -1;
+    }
+    if (damage_clip != 0U && damage_full == 0U && dirty_count > 0U) {
+        uint32_t i;
+        uint32_t any = 0U;
+        struct gui_rect slice;
+        for (i = 0U; i < dirty_count; i++) {
+            if (surface_intersect(hit, dirty_list[i], &slice)) {
+                surface_fill_hit(slice, color);
+                any = 1U;
+            }
+        }
+        if (any == 0U) {
+            last_status = GUI_STATUS_CLIP;
+            return -1;
+        }
+        gui_note_paint();
+        last_status = GUI_STATUS_OK;
+        return 0;
+    }
+    surface_fill_hit(hit, color);
     (void)compositor_invalidate(hit.x, hit.y, hit.w, hit.h);
     gui_note_paint();
     last_status = GUI_STATUS_OK;
@@ -439,7 +510,7 @@ int compositor_present(void) {
         }
     }
     spinlock_release(&gpu_lock);
-    dirty_count = 0U;
+    damage_clear();
     if (was) {
         gui_cursor_draw_overlay();
     }

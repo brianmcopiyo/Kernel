@@ -36,11 +36,11 @@ void gui_desktop_input_mouse(int32_t x, int32_t y, uint8_t buttons) {
         if (dock_hit == LIBGUI_TASKBAR_TERM) {
             (void)widget_focus_set(term_id);
             (void)widget_raise(term_id);
-            gui_desktop_present();
+            gui_desktop_present_damage();
         } else if (dock_hit == LIBGUI_TASKBAR_SYS) {
             (void)widget_focus_set(sys_id);
             (void)widget_raise(sys_id);
-            gui_desktop_present();
+            gui_desktop_present_damage();
         } else if (dock_hit == LIBGUI_TASKBAR_THEME) {
             uint32_t next = (gui_theme() + 1U) % 3U;
             (void)gui_desktop_theme_set(next);
@@ -66,7 +66,7 @@ void gui_desktop_input_mouse(int32_t x, int32_t y, uint8_t buttons) {
                 drag_mx = x;
                 drag_my = y;
             }
-            gui_desktop_present();
+            gui_desktop_present_damage();
         }
     }
     if (dragging && (buttons & 1U) != 0U) {
@@ -88,7 +88,7 @@ void gui_desktop_input_mouse(int32_t x, int32_t y, uint8_t buttons) {
             (void)gui_window_move(drag_id, (uint64_t)nx, (uint64_t)ny);
             drag_mx = x;
             drag_my = y;
-            gui_desktop_present();
+            gui_desktop_present_damage();
         }
     }
     if (released) {
@@ -121,7 +121,7 @@ int gui_desktop_scancode(uint8_t scancode, uint8_t alt) {
     }
     if (scancode == 0x0FU && alt != 0U) {
         (void)gui_window_cycle();
-        gui_desktop_present();
+        gui_desktop_present_damage();
         return 1;
     }
     if (scancode == 0x4BU) {

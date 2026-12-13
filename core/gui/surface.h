@@ -25,6 +25,14 @@ void gui_note_paint(void);
 int surface_back_read(uint64_t x, uint64_t y, uint32_t *out);
 int surface_back_write(uint64_t x, uint64_t y, uint32_t color);
 int surface_damage(uint64_t x, uint64_t y, uint64_t w, uint64_t h);
+int damage_add_rect(uint64_t x, uint64_t y, uint64_t w, uint64_t h);
+int damage_add_span(uint64_t x, uint64_t y, uint64_t w);
+void damage_clear(void);
+void damage_begin(void);
+void damage_end(void);
+int damage_clip_active(void);
+uint32_t damage_overflow(void);
+int damage_intersects(uint64_t x, uint64_t y, uint64_t w, uint64_t h);
 const struct gui_rect *compositor_dirty_at(uint32_t index);
 
 #endif

@@ -1,6 +1,7 @@
 #include "bridge.h"
 #include "../drivers/gpu/framebuffer.h"
 #include "../core/syscall.h"
+#include "../core/gui/surface.h"
 
 #define LIBGUI_EVENT_CAP 64U
 
@@ -37,6 +38,9 @@ int libgui_event_poll(struct libgui_event *out) {
 }
 
 int libgui_surface_put(uint64_t x, uint64_t y, uint32_t color) {
+    if (damage_clip_active() && damage_overflow() == 0U && !damage_intersects(x, y, 1ULL, 1ULL)) {
+        return 0;
+    }
     framebuffer_put_pixel(x, y, color);
     return 0;
 }
@@ -46,6 +50,30 @@ uint32_t libgui_surface_get(uint64_t x, uint64_t y) {
 }
 
 int libgui_surface_fill(uint64_t x, uint64_t y, uint64_t w, uint64_t h, uint32_t color) {
+    struct gui_rect req;
+    uint32_t i;
+    uint32_t n;
+    req.x = x;
+    req.y = y;
+    req.w = w;
+    req.h = h;
+    if (damage_clip_active() && damage_overflow() == 0U) {
+        n = compositor_dirty_count();
+        if (n == 0U) {
+            return 0;
+        }
+        for (i = 0U; i < n; i++) {
+            struct gui_rect hit;
+            const struct gui_rect *dirty = compositor_dirty_at(i);
+            if (!dirty) {
+                continue;
+            }
+            if (surface_intersect(req, *dirty, &hit)) {
+                framebuffer_fill_rect(hit.x, hit.y, hit.w, hit.h, color);
+            }
+        }
+        return 0;
+    }
     framebuffer_fill_rect(x, y, w, h, color);
     return 0;
 }
