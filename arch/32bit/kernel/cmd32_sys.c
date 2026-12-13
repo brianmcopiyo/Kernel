@@ -1,4 +1,4 @@
-#include "kernel32_internal.h"
+#include "internal.h"
 
 
 int cmd32_sys(const char *line) {

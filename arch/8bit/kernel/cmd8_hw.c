@@ -1,4 +1,4 @@
-#include "kernel8_internal.h"
+#include "internal.h"
 
 
 int cmd8_hw(const char *line) {

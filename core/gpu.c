@@ -3,6 +3,7 @@
 #include "../boot/requests.h"
 #include "../drivers/pci/pci.h"
 #include "../drivers/console/console.h"
+#include "../drivers/gpu/framebuffer.h"
 
 spinlock_t gpu_lock;
 gpu_device_t gpu_table[GPU_MAX_DEVICES];
@@ -198,6 +199,10 @@ void gpu_init(void) {
     gpu_route_console(&gpu_table[0]);
     gpu_ready = 1;
     spinlock_release(&gpu_lock);
+}
+
+int gpu_fb_ready(void) {
+    return framebuffer_get_info().ready;
 }
 
 uint32_t gpu_count(void) {

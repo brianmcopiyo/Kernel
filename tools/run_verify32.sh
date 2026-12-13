@@ -10,5 +10,5 @@ make CC=gcc LD=ld clean all
 make 8bit 16bit 32bit 64bit
 make iso
 make smoke
-python3 tools/verify_regression.py
+python3 tools/verify/verify_regression.py
 echo ALL_VERIFY_OK

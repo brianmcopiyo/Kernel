@@ -1,4 +1,4 @@
-#include "kernel8_internal.h"
+#include "internal.h"
 
 uint8_t g_reg8_accum = 0u;
 uint8_t g_reg8_bank = 0u;

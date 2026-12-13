@@ -19,7 +19,14 @@ static uint32_t default_fg_color = 0xFFFFFFFFU;
 static uint32_t bg_color = 0xFF000000U;
 static int fb_active = 0;
 static int fb_output_enabled = 1;
+static int view_bound = 0;
+static uint64_t view_x = 0;
+static uint64_t view_y = 0;
+static uint64_t view_w = 0;
+static uint64_t view_h = 0;
 static void (*char_sink)(char c) = 0;
+static void (*glyph_before)(void) = 0;
+static void (*glyph_after)(void) = 0;
 static enum console_ansi_state ansi_state = ANSI_NONE;
 static char ansi_buf[32];
 static size_t ansi_len = 0;
@@ -62,7 +69,22 @@ static void __attribute__((no_caller_saved_registers)) console_newline(void) {
             return;
         }
         row_bytes = fb.pitch * lead;
-        if (total_rows_px > lead) {
+        if (view_bound && view_h > lead && fb.bpp == 32) {
+            uint64_t py;
+            uint64_t copy_w = view_w * 4ULL;
+            if (copy_w > fb.pitch) {
+                copy_w = fb.pitch;
+            }
+            for (py = 0ULL; py + lead < view_h; py++) {
+                uint8_t *dst = base + ((view_y + py) * fb.pitch) + (view_x * 4ULL);
+                uint8_t *src = base + ((view_y + py + lead) * fb.pitch) + (view_x * 4ULL);
+                uint64_t i;
+                for (i = 0ULL; i < copy_w; i++) {
+                    dst[i] = src[i];
+                }
+            }
+            framebuffer_fill_rect(view_x, view_y + view_h - lead, view_w, lead, bg_color);
+        } else if (total_rows_px > lead) {
             uint64_t copy_bytes;
             if (fb.pitch != 0ULL && (total_rows_px - lead) > (~0ULL / fb.pitch)) {
                 cursor_row = max_rows - 1;
@@ -175,6 +197,60 @@ void console_set_char_sink(void (*fn)(char c)) {
     char_sink = fn;
 }
 
+void console_set_glyph_hooks(void (*before)(void), void (*after)(void)) {
+    glyph_before = before;
+    glyph_after = after;
+}
+
+void console_set_palette(uint32_t fg_rgb, uint32_t bg_rgb) {
+    fg_color = framebuffer_pack_rgb((uint8_t)((fg_rgb >> 16) & 0xFFU),
+                                    (uint8_t)((fg_rgb >> 8) & 0xFFU),
+                                    (uint8_t)(fg_rgb & 0xFFU));
+    bg_color = framebuffer_pack_rgb((uint8_t)((bg_rgb >> 16) & 0xFFU),
+                                    (uint8_t)((bg_rgb >> 8) & 0xFFU),
+                                    (uint8_t)(bg_rgb & 0xFFU));
+    default_fg_color = fg_color;
+}
+
+void console_clear_viewport(void) {
+    view_bound = 0;
+    view_x = 0ULL;
+    view_y = 0ULL;
+    view_w = 0ULL;
+    view_h = 0ULL;
+}
+
+void console_set_viewport(uint64_t x, uint64_t y, uint64_t w, uint64_t h) {
+    struct framebuffer_info fb = framebuffer_get_info();
+    uint64_t right;
+    uint64_t bottom;
+    if (!fb.ready || w == 0ULL || h == 0ULL) {
+        console_clear_viewport();
+        return;
+    }
+    if (x >= fb.width || y >= fb.height) {
+        console_clear_viewport();
+        return;
+    }
+    if (x + w > fb.width) {
+        w = fb.width - x;
+    }
+    if (y + h > fb.height) {
+        h = fb.height - y;
+    }
+    view_bound = 1;
+    view_x = x;
+    view_y = y;
+    view_w = w;
+    view_h = h;
+    right = (x + w < fb.width) ? (fb.width - (x + w)) : 0ULL;
+    bottom = (y + h < fb.height) ? (fb.height - (y + h)) : 0ULL;
+    (void)font_set_margins(x, y, right, bottom);
+    cursor_col = 0ULL;
+    cursor_row = 0ULL;
+    console_recompute_grid(&fb);
+}
+
 static void __attribute__((no_caller_saved_registers)) console_draw_char(char c) {
     if (!fb_active || !fb_output_enabled) {
         return;
@@ -193,7 +269,13 @@ static void __attribute__((no_caller_saved_registers)) console_draw_char(char c)
     if (c == '\b') {
         if (cursor_col > 0) {
             cursor_col--;
+            if (glyph_before != 0) {
+                glyph_before();
+            }
             font_draw_glyph(font_cell_x(cursor_col), font_cell_y(cursor_row), ' ', fg_color, bg_color);
+            if (glyph_after != 0) {
+                glyph_after();
+            }
         }
         return;
     }
@@ -202,7 +284,13 @@ static void __attribute__((no_caller_saved_registers)) console_draw_char(char c)
         console_newline();
     }
 
+    if (glyph_before != 0) {
+        glyph_before();
+    }
     font_draw_glyph(font_cell_x(cursor_col), font_cell_y(cursor_row), c, fg_color, bg_color);
+    if (glyph_after != 0) {
+        glyph_after();
+    }
     cursor_col++;
 }
 

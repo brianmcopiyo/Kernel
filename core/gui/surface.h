@@ -6,7 +6,7 @@
 #define GUI_CLIP_DEPTH 8U
 #define GUI_DIRTY_MAX 16U
 #define GUI_BORDER_PX 1ULL
-#define GUI_TITLE_PX 14ULL
+#define GUI_TITLE_PX 26ULL
 #define GUI_STATUS_PX 14ULL
 
 struct gui_rect {

@@ -85,6 +85,17 @@ void __attribute__((no_caller_saved_registers)) framebuffer_put_pixel(uint64_t x
     *pixel = color;
 }
 
+uint32_t __attribute__((no_caller_saved_registers)) framebuffer_get_pixel(uint64_t x, uint64_t y) {
+    if (!active_fb.ready || x >= active_fb.width || y >= active_fb.height) {
+        return 0U;
+    }
+    {
+        uint8_t *row = (uint8_t *)active_fb.address + (y * active_fb.pitch);
+        uint32_t *pixel = (uint32_t *)(row + (x * sizeof(uint32_t)));
+        return *pixel;
+    }
+}
+
 void __attribute__((no_caller_saved_registers)) framebuffer_fill_rect(uint64_t x, uint64_t y, uint64_t width, uint64_t height, uint32_t color) {
     if (!active_fb.ready || x >= active_fb.width || y >= active_fb.height) {
         return;

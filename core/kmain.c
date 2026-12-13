@@ -12,6 +12,7 @@
 #include "../drivers/gpu/font.h"
 #include "../drivers/console/console.h"
 #include "../drivers/input/ps2_keyboard.h"
+#include "../drivers/input/ps2_mouse.h"
 #include "../drivers/pci/pci.h"
 #include "../drivers/storage/ahci.h"
 #include "../fs/vfs.h"
@@ -174,6 +175,7 @@ void kmain(void) {
     }
 
     console_init(0xE6EDF3U, 0x141820U);
+    console_set_framebuffer_output(0);
     uart16550_puts(COM1_BASE_PORT, "Console font initialized.\n");
     console_print_variant();
 
@@ -246,13 +248,37 @@ void kmain(void) {
     pit_init(PIT_TICK_HZ);
     rtc_set_base(pit_get_ticks(), pit_get_frequency());
     ps2_keyboard_set_callback(shell_handle_char);
+    ps2_keyboard_set_hot_callback(gui_desktop_scancode);
     ps2_keyboard_init();
+    ps2_mouse_init();
     cpu_enable_interrupts();
     console_puts("PIT and interrupts enabled.\n");
+
+    if (gpu_fb_ready()) {
+        (void)gui_desktop_start();
+    } else {
+        console_set_framebuffer_output(1);
+    }
 
     shell_init();
 
     for (;;) {
+        ps2_mouse_drain();
+        if (gui_desktop_active()) {
+            int32_t mx = ps2_mouse_x();
+            int32_t my = ps2_mouse_y();
+            uint8_t mb = ps2_mouse_buttons();
+            static int32_t last_mx = 0;
+            static int32_t last_my = 0;
+            static uint8_t last_mb = 0U;
+            if (mx != last_mx || my != last_my || mb != last_mb) {
+                gui_desktop_input_mouse(mx, my, mb);
+                last_mx = mx;
+                last_my = my;
+                last_mb = mb;
+            }
+            gui_desktop_tick();
+        }
         ps2_keyboard_drain();
         {
             char c;

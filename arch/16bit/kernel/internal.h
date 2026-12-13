@@ -1,22 +1,22 @@
 #ifndef ARCH_16BIT_KERNEL16_INTERNAL_H
 #define ARCH_16BIT_KERNEL16_INTERNAL_H
 
-#include "width.h"
-#include "interrupt.h"
-#include "sched.h"
-#include "priv.h"
-#include "blk.h"
-#include "net.h"
-#include "dma.h"
-#include "ipc.h"
-#include "coreinv.h"
-#include "video.h"
-#include "term.h"
-#include "../variant.h"
-#include "../../core/shell.h"
-#include "../../drivers/serial/uart16550.h"
-#include "../../drivers/console/console.h"
-#include "../../mm/runtime.h"
+#include "../width.h"
+#include "../interrupt.h"
+#include "../sched.h"
+#include "../priv.h"
+#include "../blk.h"
+#include "../net.h"
+#include "../dma.h"
+#include "../ipc.h"
+#include "../coreinv.h"
+#include "../video.h"
+#include "../term.h"
+#include "../../variant.h"
+#include "../../../core/shell.h"
+#include "../../../drivers/serial/uart16550.h"
+#include "../../../drivers/console/console.h"
+#include "../../../mm/runtime.h"
 #include <stddef.h>
 
 extern uint16_t g_reg16_ax;

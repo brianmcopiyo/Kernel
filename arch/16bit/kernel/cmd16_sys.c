@@ -1,4 +1,4 @@
-#include "kernel16_internal.h"
+#include "internal.h"
 
 
 int cmd16_sys(const char *line) {

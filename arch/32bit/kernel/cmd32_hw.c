@@ -1,4 +1,4 @@
-#include "kernel32_internal.h"
+#include "internal.h"
 
 
 int cmd32_hw(const char *line) {
@@ -345,6 +345,7 @@ int cmd32_hw(const char *line) {
         console_puts(" status=");
         console_put_dec(gui32_status());
         console_putc('\n');
+        (void)gui32_desktop_present();
         return 0;
     }
     if (eq32(line, "ui32")) {
@@ -375,6 +376,7 @@ int cmd32_hw(const char *line) {
         console_puts(" status=");
         console_put_dec(gui32_status());
         console_putc('\n');
+        (void)gui32_desktop_present();
         return 0;
     }
     if (eq32(line, "bound32")) {

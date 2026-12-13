@@ -1,0 +1,64 @@
+#ifndef CORE_GUI_DESKTOP_INTERNAL_H
+#define CORE_GUI_DESKTOP_INTERNAL_H
+
+#include "desktop.h"
+#include "surface.h"
+#include "widget.h"
+#include "theme.h"
+#include "cursor.h"
+#include "../gui.h"
+#include "../gpu.h"
+#include "../sched.h"
+#include "../job.h"
+#include "../smp.h"
+#include "../textmetric.h"
+#include "../../arch/x86_64/pit.h"
+#include "../../arch/variant.h"
+#include "../../drivers/gpu/framebuffer.h"
+#include "../../drivers/gpu/font.h"
+#include "../../drivers/console/console.h"
+#include "../../drivers/bus/rtc.h"
+#include "../../mm/pmm.h"
+
+#define DESKTOP_BAR_H 28ULL
+#define DESKTOP_DOCK_H 36ULL
+#define DESKTOP_PAD 12ULL
+#define DESKTOP_TERM_ID 0U
+#define DESKTOP_SYS_ID 1U
+#define DESKTOP_ABOUT_ID 2U
+
+extern int desktop_on;
+extern uint32_t term_id;
+extern uint32_t sys_id;
+extern uint32_t about_id;
+extern uint32_t drag_id;
+extern uint32_t dragging;
+extern int32_t drag_mx;
+extern int32_t drag_my;
+extern uint8_t last_buttons;
+extern uint64_t last_tick_paint;
+
+uint32_t rgb(uint8_t r, uint8_t g, uint8_t b);
+uint32_t col_desktop(void);
+uint32_t col_panel(void);
+uint32_t col_term(void);
+uint32_t col_text(void);
+uint32_t col_muted(void);
+uint32_t col_line(void);
+uint32_t col_accent(void);
+void draw_str(uint64_t x, uint64_t y, const char *text, uint32_t fg, uint32_t bg);
+void draw_u64(uint64_t x, uint64_t y, uint64_t value, uint32_t fg, uint32_t bg);
+void draw_hex64(uint64_t x, uint64_t y, uint64_t value, uint32_t fg, uint32_t bg);
+const char *theme_name(void);
+void paint_wallpaper(uint64_t sw, uint64_t sh);
+void paint_top_bar(uint64_t sw);
+void paint_window_chrome(uint32_t id, const char *title, uint32_t client);
+void paint_sysmon(uint64_t sw, uint64_t sh);
+void paint_about(void);
+void paint_dock(uint64_t sw, uint64_t sh);
+void bind_terminal(void);
+void layout_windows(uint64_t sw, uint64_t sh);
+void desktop_glyph_before(void);
+void desktop_glyph_after(void);
+
+#endif

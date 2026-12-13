@@ -61,8 +61,8 @@ void gui_cursor_draw_overlay(void) {
         for (col = 0ULL; col < GUI_CURSOR_W; col++) {
             uint64_t x = cursor_px + col;
             uint64_t y = cursor_py + row;
-            uint32_t color = pal ? pal->client : GUI_COLOR_CLIENT;
-            if (surface_back_read(x, y, &color) != 0) {
+            uint32_t color = framebuffer_get_pixel(x, y);
+            if (color == 0U && surface_back_read(x, y, &color) != 0) {
                 color = pal ? pal->client : GUI_COLOR_CLIENT;
             }
             cursor_under[i] = color;

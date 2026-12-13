@@ -269,6 +269,7 @@ void shell_suggest_commands(const char *cmd);
 int run_store(const char *arg);
 int run_app(const char *arg);
 int dispatch_single_command(const char *cmd);
+int dispatch_more_commands(const char *cmd);
 int execute_single_command(const char *cmd);
 int flush_redirected_output(enum redirect_mode mode, const char *target_file);
 int execute_pipeline_stage(const char *stage_expr);

@@ -5,6 +5,7 @@
 #include "pic.h"
 #include "pit.h"
 #include "../../drivers/input/ps2_keyboard.h"
+#include "../../drivers/input/ps2_mouse.h"
 
 static struct idt_entry idt_table[IDT_VECTOR_COUNT];
 static struct idt_descriptor idt_ptr;
@@ -30,6 +31,10 @@ static struct idt_descriptor idt_ptr;
             } \
             if ((vec) == PS2_KEYBOARD_VECTOR) { \
                 ps2_keyboard_handle_interrupt(); \
+                return; \
+            } \
+            if ((vec) == PS2_MOUSE_VECTOR) { \
+                ps2_mouse_handle_interrupt(); \
                 return; \
             } \
             pic_send_eoi(irq); \

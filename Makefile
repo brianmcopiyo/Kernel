@@ -55,6 +55,7 @@ BIT64_SUBSYSTEM_SRCS := \
 	drivers/bus/bus.c \
 	drivers/bus/rtc.c \
 	drivers/input/ps2_keyboard.c \
+	drivers/input/ps2_mouse.c \
 	drivers/pci/pci.c \
 	drivers/storage/ahci.c \
 	fs/vfs.c \
@@ -85,6 +86,7 @@ BIT64_SUBSYSTEM_SRCS := \
 	core/shell/cmd_text.c \
 	core/shell/cmd_hw.c \
 	core/shell/dispatch.c \
+	core/shell/dispatch_more.c \
 	core/shell/pipe.c \
 	core/smp.c \
 	core/smp/lock.c \
@@ -93,7 +95,8 @@ BIT64_SUBSYSTEM_SRCS := \
 	core/smp/bringup.c \
 	core/smp/task.c \
 	core/smp/cmd.c \
-	core/sched.c \
+	core/sched/sched.c \
+	core/sched/wait.c \
 	core/process.c \
 	core/job.c \
 	core/syscall.c \
@@ -121,10 +124,15 @@ BIT64_SUBSYSTEM_SRCS := \
 	core/gui.c \
 	core/gui/surface.c \
 	core/gui/widget.c \
+	core/gui/controls.c \
+	core/gui/winops.c \
 	core/gui/theme.c \
 	core/gui/cursor.c \
 	core/gui/window.c \
 	core/gui/cmd.c \
+	core/gui/desktop.c \
+	core/gui/paint.c \
+	core/gui/input.c \
 	arch/64bit/boot.c \
 	arch/64bit/longmode.c \
 	arch/64bit/kernel64.c
@@ -136,9 +144,9 @@ OBJS := $(patsubst %.c,build/%.o,$(SRCS))
 TARGET := build/kernel.elf
 ISO := build/kernel.iso
 
-ARCH_8BIT_SRCS := $(NARROW_SAFE_SRCS) arch/8bit/boot.c arch/8bit/bus.c arch/8bit/irq.c arch/8bit/sched.c arch/8bit/priv.c arch/8bit/blk.c arch/8bit/net.c arch/8bit/audit.c arch/8bit/ipc.c arch/8bit/coreinv.c arch/8bit/video.c arch/8bit/term.c arch/8bit/kernel8.c arch/8bit/cmd8_sys.c arch/8bit/cmd8_hw.c
-ARCH_16BIT_SRCS := $(NARROW_SAFE_SRCS) arch/16bit/boot.c arch/16bit/segment.c arch/16bit/interrupt.c arch/16bit/sched.c arch/16bit/priv.c arch/16bit/blk.c arch/16bit/net.c arch/16bit/dma.c arch/16bit/ipc.c arch/16bit/coreinv.c arch/16bit/video.c arch/16bit/term.c arch/16bit/kernel16.c arch/16bit/cmd16_sys.c arch/16bit/cmd16_hw.c
-ARCH_32BIT_SRCS := $(NARROW_SAFE_SRCS) arch/32bit/boot.c arch/32bit/page.c arch/32bit/interrupt.c arch/32bit/sched.c arch/32bit/priv.c arch/32bit/blk.c arch/32bit/net.c arch/32bit/dma.c arch/32bit/ipc.c arch/32bit/coreinv.c arch/32bit/video.c arch/32bit/term.c arch/32bit/gui.c arch/32bit/kernel32.c arch/32bit/cmd32_sys.c arch/32bit/cmd32_hw.c
+ARCH_8BIT_SRCS := $(NARROW_SAFE_SRCS) arch/8bit/boot.c arch/8bit/bus.c arch/8bit/irq.c arch/8bit/sched.c arch/8bit/priv.c arch/8bit/blk.c arch/8bit/net.c arch/8bit/audit.c arch/8bit/ipc.c arch/8bit/coreinv.c arch/8bit/video.c arch/8bit/term.c arch/8bit/kernel/kernel8.c arch/8bit/kernel/cmd8_sys.c arch/8bit/kernel/cmd8_hw.c
+ARCH_16BIT_SRCS := $(NARROW_SAFE_SRCS) arch/16bit/boot.c arch/16bit/segment.c arch/16bit/interrupt.c arch/16bit/sched.c arch/16bit/priv.c arch/16bit/blk.c arch/16bit/net.c arch/16bit/dma.c arch/16bit/ipc.c arch/16bit/coreinv.c arch/16bit/video.c arch/16bit/term.c arch/16bit/kernel/kernel16.c arch/16bit/kernel/cmd16_sys.c arch/16bit/kernel/cmd16_hw.c
+ARCH_32BIT_SRCS := $(NARROW_SAFE_SRCS) arch/32bit/boot.c arch/32bit/page.c arch/32bit/interrupt.c arch/32bit/sched.c arch/32bit/priv.c arch/32bit/blk.c arch/32bit/net.c arch/32bit/dma.c arch/32bit/ipc.c arch/32bit/coreinv.c arch/32bit/video/video.c arch/32bit/video/type.c arch/32bit/term/term.c arch/32bit/term/termio.c arch/32bit/gui/gui.c arch/32bit/gui/clip.c arch/32bit/gui/draw.c arch/32bit/gui/window.c arch/32bit/gui/widget.c arch/32bit/kernel/kernel32.c arch/32bit/kernel/cmd32_sys.c arch/32bit/kernel/cmd32_hw.c
 ARCH_64BIT_SRCS := $(WIDTH_NEUTRAL_SRCS) $(ARCH_X86_64_SRCS) $(BIT64_SUBSYSTEM_SRCS)
 
 VARIANT_8BIT_OBJS := $(patsubst %.c,build/8bit/%.o,$(ARCH_8BIT_SRCS))
@@ -161,7 +169,7 @@ variants: 8bit 16bit 32bit 64bit
 64bit: build/64bit/kernel.elf
 
 smoke: build/8bit/kernel.elf build/16bit/kernel.elf build/32bit/kernel.elf build/64bit/kernel.elf $(TARGET)
-	python3 tools/verify_capability_smoke.py
+	python3 tools/verify/verify_capability_smoke.py
 
 build/64bit/%.o: %.c
 	mkdir -p $(dir $@)
@@ -183,7 +191,7 @@ build/32bit/arch/32bit/%.o: arch/32bit/%.c arch/32bit/width.h arch/variant.h
 	mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -DARCH_VARIANT_32BIT -c $< -o $@
 
-build/32bit/kernel.elf: $(VARIANT_32BIT_OBJS) arch/32bit/linker.ld arch/32bit/page.c arch/32bit/kernel32.c
+build/32bit/kernel.elf: $(VARIANT_32BIT_OBJS) arch/32bit/linker.ld arch/32bit/page.c arch/32bit/kernel/kernel32.c
 	mkdir -p $(dir $@)
 	$(LD) -nostdlib -z max-page-size=0x1000 -T arch/32bit/linker.ld $(VARIANT_32BIT_OBJS) -o $@
 
@@ -195,7 +203,7 @@ build/16bit/arch/16bit/%.o: arch/16bit/%.c arch/16bit/width.h arch/variant.h
 	mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -DARCH_VARIANT_16BIT -c $< -o $@
 
-build/16bit/kernel.elf: $(VARIANT_16BIT_OBJS) arch/16bit/linker.ld arch/16bit/segment.c arch/16bit/kernel16.c
+build/16bit/kernel.elf: $(VARIANT_16BIT_OBJS) arch/16bit/linker.ld arch/16bit/segment.c arch/16bit/kernel/kernel16.c
 	mkdir -p $(dir $@)
 	$(LD) -nostdlib -z max-page-size=0x1000 -T arch/16bit/linker.ld $(VARIANT_16BIT_OBJS) -o $@
 
@@ -207,7 +215,7 @@ build/8bit/arch/8bit/%.o: arch/8bit/%.c arch/8bit/width.h arch/variant.h
 	mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -DARCH_VARIANT_8BIT -c $< -o $@
 
-build/8bit/kernel.elf: $(VARIANT_8BIT_OBJS) arch/8bit/linker.ld arch/8bit/bus.c arch/8bit/kernel8.c
+build/8bit/kernel.elf: $(VARIANT_8BIT_OBJS) arch/8bit/linker.ld arch/8bit/bus.c arch/8bit/kernel/kernel8.c
 	mkdir -p $(dir $@)
 	$(LD) -nostdlib -z max-page-size=0x1000 -T arch/8bit/linker.ld $(VARIANT_8BIT_OBJS) -o $@
 

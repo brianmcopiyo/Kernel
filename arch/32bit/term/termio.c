@@ -1,0 +1,277 @@
+#include "internal.h"
+
+int term32_put(uint32_t ch) {
+    uint32_t attr;
+    if (!term32_priv_ok()) {
+        return -1;
+    }
+    if (ch == '\n') {
+        term32_newline();
+        term32_st.status = TERM32_STATUS_OK;
+        return 0;
+    }
+    if (ch == '\r') {
+        term32_st.cursor_col = term32_left();
+        term32_st.status = TERM32_STATUS_OK;
+        return 0;
+    }
+    if (ch == '\b') {
+        if (term32_st.cursor_col > term32_left()) {
+            term32_st.cursor_col = (uint32_t)(term32_st.cursor_col - 1U);
+            term32_mark(term32_st.cursor_row, term32_st.cursor_col, ' ',
+                        (term32_st.bg << 16) | (term32_st.fg & 0xFFFFU));
+        }
+        term32_st.status = TERM32_STATUS_OK;
+        return 0;
+    }
+    if (ch == '\t') {
+        uint32_t next = ((term32_st.cursor_col / TERM32_TAB) + 1U) * TERM32_TAB;
+        uint32_t right = term32_right();
+        if (next >= right) {
+            if (term32_st.flags & TERM32_FLAG_WRAP) {
+                if (term32_st.wraps < 0xFFFFFFFFU) {
+                    term32_st.wraps = (uint32_t)(term32_st.wraps + 1U);
+                }
+                term32_newline();
+            } else if (right > term32_left()) {
+                term32_st.cursor_col = right - 1U;
+            }
+        } else {
+            while (term32_st.cursor_col < next) {
+                term32_mark(term32_st.cursor_row, term32_st.cursor_col, ' ',
+                            (term32_st.bg << 16) | (term32_st.fg & 0xFFFFU));
+                term32_st.cursor_col = (uint32_t)(term32_st.cursor_col + 1U);
+            }
+        }
+        term32_st.status = TERM32_STATUS_OK;
+        return 0;
+    }
+    attr = (term32_st.bg << 16) | ((term32_st.fg & 0xFFFFU) | ((term32_st.flags & TERM32_FLAG_ANSI) ? 0x100U : 0U));
+    term32_mark(term32_st.cursor_row, term32_st.cursor_col, ch, attr);
+    (void)gpu32_set_cursor(term32_st.cursor_row, term32_st.cursor_col);
+    if (term32_st.cursor_col + 1U < term32_right()) {
+        term32_st.cursor_col = (uint32_t)(term32_st.cursor_col + 1U);
+    } else if (term32_st.flags & TERM32_FLAG_WRAP) {
+        if (term32_st.wraps < 0xFFFFFFFFU) {
+            term32_st.wraps = (uint32_t)(term32_st.wraps + 1U);
+        }
+        term32_newline();
+    }
+    term32_st.status = TERM32_STATUS_OK;
+    return 0;
+}
+
+uint32_t term32_tag(uint32_t level) {
+    if (level == TERM32_LEVEL_INFO) {
+        return 'I';
+    }
+    if (level == TERM32_LEVEL_DEBUG) {
+        return 'D';
+    }
+    if (level == TERM32_LEVEL_WARN) {
+        return 'W';
+    }
+    if (level == TERM32_LEVEL_ERROR) {
+        return 'E';
+    }
+    if (level == TERM32_LEVEL_TRACE) {
+        return 'T';
+    }
+    if (level == TERM32_LEVEL_SUCCESS) {
+        return 'S';
+    }
+    if (level == TERM32_LEVEL_FATAL) {
+        return 'F';
+    }
+    return '?';
+}
+
+int term32_set_filter(uint32_t min_level) {
+    if (!term32_priv_ok()) {
+        return -1;
+    }
+    if (min_level > TERM32_LEVEL_FATAL) {
+        term32_st.status = TERM32_STATUS_RANGE;
+        return -1;
+    }
+    term32_st.filter = min_level;
+    term32_st.status = TERM32_STATUS_OK;
+    return 0;
+}
+
+uint32_t term32_filter(void) {
+    return term32_st.filter;
+}
+
+int term32_search(uint32_t code, uint32_t *hits) {
+    uint32_t i;
+    uint32_t count = 0;
+    if (!term32_priv_ok()) {
+        return -1;
+    }
+    if (!hits) {
+        term32_st.status = TERM32_STATUS_RANGE;
+        return -1;
+    }
+    for (i = 0; i < TERM32_LOG_CAP; i++) {
+        if (term32_log_ring[i].used && term32_log_ring[i].code == code) {
+            count = count + 1U;
+        }
+    }
+    *hits = count;
+    term32_st.status = TERM32_STATUS_OK;
+    return 0;
+}
+
+int term32_set_theme(uint32_t theme) {
+    if (!term32_priv_ok()) {
+        return -1;
+    }
+    if (theme > TERM32_THEME_GREEN) {
+        term32_st.status = TERM32_STATUS_RANGE;
+        return -1;
+    }
+    term32_st.theme = theme;
+    if (theme == TERM32_THEME_AMBER) {
+        term32_st.fg = 14U;
+    } else if (theme == TERM32_THEME_GREEN) {
+        term32_st.fg = 10U;
+    } else {
+        term32_st.fg = 7U;
+    }
+    term32_st.status = TERM32_STATUS_OK;
+    return 0;
+}
+
+uint32_t term32_theme(void) {
+    return term32_st.theme;
+}
+
+uint32_t term32_table_pad(uint32_t width) {
+    if (width == 0U) {
+        return TERM32_TABLE_WIDTH;
+    }
+    if (width > TERM32_COLS) {
+        return TERM32_COLS;
+    }
+    return width;
+}
+
+uint32_t term32_progress(uint32_t percent) {
+    if (percent > 100U) {
+        return 100U;
+    }
+    return percent;
+}
+
+int term32_log(uint32_t level, uint32_t code) {
+    uint32_t idx;
+    uint32_t prefix;
+    if (!term32_priv_ok()) {
+        return -1;
+    }
+    if (level > TERM32_LEVEL_FATAL) {
+        term32_st.status = TERM32_STATUS_RANGE;
+        return -1;
+    }
+    if (level < term32_st.filter) {
+        term32_st.status = TERM32_STATUS_OK;
+        return 0;
+    }
+    term32_st.level = level;
+    term32_st.log_seq = (uint32_t)(term32_st.log_seq + 1U);
+    idx = (term32_st.log_seq - 1U) % TERM32_LOG_CAP;
+    term32_log_ring[idx].level = level;
+    term32_log_ring[idx].code = code;
+    term32_log_ring[idx].stamp = term32_st.log_seq;
+    term32_log_ring[idx].used = 1U;
+    if (term32_st.log_count < TERM32_LOG_CAP) {
+        term32_st.log_count = (uint32_t)(term32_st.log_count + 1U);
+    }
+    prefix = term32_tag(level);
+    if (term32_put(prefix) != 0) {
+        return -1;
+    }
+    if (term32_put((uint32_t)('0' + (code % 10U))) != 0) {
+        return -1;
+    }
+    term32_st.status = TERM32_STATUS_OK;
+    return 0;
+}
+
+int term32_row_dirty(uint32_t row) {
+    if (row >= TERM32_ROWS) {
+        return 0;
+    }
+    return term32_dirty[row] ? 1 : 0;
+}
+
+const struct term32_cell *term32_cell(uint32_t row, uint32_t col) {
+    if (row >= TERM32_ROWS || col >= TERM32_COLS) {
+        return 0;
+    }
+    return &term32_buf[row * TERM32_COLS + col];
+}
+
+const struct term32_log_entry *term32_log_get(uint32_t index) {
+    if (index >= TERM32_LOG_CAP || !term32_log_ring[index].used) {
+        return 0;
+    }
+    return &term32_log_ring[index];
+}
+
+const struct term32_state *term32_get(void) {
+    return &term32_st;
+}
+
+int term32_self_test(void) {
+    uint32_t i;
+    const struct term32_log_entry *entry;
+    term32_init();
+    if (term32_set_flags(TERM32_FLAG_WRAP | TERM32_FLAG_SCROLL | TERM32_FLAG_ANSI) != 0) {
+        return -1;
+    }
+    if (term32_set_color(7U, 0U) != 0 || term32_clear() != 0) {
+        return -1;
+    }
+    {
+        uint32_t width = (uint32_t)(term32_right() - term32_left());
+        for (i = 0; i < width; i++) {
+            if (term32_put('C') != 0) {
+                return -1;
+            }
+        }
+    }
+    if (term32_wraps() != 1U || term32_dirty_rows() == 0U) {
+        return -1;
+    }
+    if (term32_log(TERM32_LEVEL_ERROR, 3U) != 0 || term32_log_count() != 1U) {
+        return -1;
+    }
+    entry = term32_log_get(0U);
+    if (!entry || entry->level != TERM32_LEVEL_ERROR || entry->code != 3U) {
+        return -1;
+    }
+    if (term32_cell(term32_top(), term32_left())->ch != 'C') {
+        return -1;
+    }
+    if (term32_set_cursor(TERM32_ROWS, 0U) == 0) {
+        return -1;
+    }
+    {
+        uint32_t hits = 0;
+        if (term32_search(3U, &hits) != 0 || hits == 0U) {
+            return -1;
+        }
+        if (term32_set_theme(TERM32_THEME_DEFAULT) != 0 || term32_progress(150U) != 100U) {
+            return -1;
+        }
+        if (term32_table_pad(0U) != TERM32_TABLE_WIDTH || term32_tag(TERM32_LEVEL_FATAL) != 'F') {
+            return -1;
+        }
+        if (term32_set_filter(TERM32_LEVEL_INFO) != 0) {
+            return -1;
+        }
+    }
+    return 0;
+}

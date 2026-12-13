@@ -7,7 +7,7 @@
 #define GUI32_CLIP_DEPTH 4U
 #define GUI32_DIRTY_MAX 8U
 #define GUI32_WINDOW_MAX 4U
-#define GUI32_TITLE_PX 14U
+#define GUI32_TITLE_PX 26U
 #define GUI32_STATUS_PX 14U
 #define GUI32_BORDER_PX 1U
 #define GUI32_CHROME_PX 10U
@@ -127,6 +127,7 @@ int ui32_button(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t state);
 int ui32_label(uint32_t x, uint32_t y);
 int ui32_divider(uint32_t x, uint32_t y, uint32_t length, uint32_t vertical);
 int ui32_scrollbar(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t orient, uint32_t value, uint32_t maximum);
+int gui32_desktop_present(void);
 int gui32_self_test(void);
 
 #endif

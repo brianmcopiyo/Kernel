@@ -1,4 +1,4 @@
-#include "kernel32_internal.h"
+#include "internal.h"
 
 uint32_t g_reg32_cr3 = 0xC0000000u;
 uint32_t g_reg32_esp = 0xC00FF000u;
@@ -282,7 +282,14 @@ void kmain(void) {
     uart16550_puts(COM1_BASE_PORT, " (");
     uart16550_puts(COM1_BASE_PORT, variant_profile());
     uart16550_puts(COM1_BASE_PORT, ")\n");
-    console_init(0xE6EDF3U, 0x141820U);
+    if (framebuffer_init(framebuffer_request.response) == 0) {
+        console_init(0xE6EDF3U, 0x141820U);
+        console_set_framebuffer_output(0);
+        (void)gui32_desktop_present();
+        console_set_framebuffer_output(1);
+    } else {
+        console_init(0xE6EDF3U, 0x141820U);
+    }
     shell_init();
     for (;;) {
         char c;

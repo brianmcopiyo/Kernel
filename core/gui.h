@@ -102,7 +102,17 @@ int gui_window_resize(uint32_t id, uint64_t w, uint64_t h);
 int gui_window_minimize(uint32_t id);
 int gui_window_toggle_max(uint32_t id);
 int gui_window_close(uint32_t id);
+int widget_window_rect(uint32_t id, uint64_t *x, uint64_t *y, uint64_t *w, uint64_t *h);
 int gui_execute_command(const char *line);
 int gui_self_test(void);
+int gui_desktop_start(void);
+int gui_desktop_active(void);
+void gui_desktop_present(void);
+void gui_desktop_tick(void);
+void gui_desktop_input_mouse(int32_t x, int32_t y, uint8_t buttons);
+int gui_desktop_scancode(uint8_t scancode, uint8_t alt);
+int gui_desktop_theme_set(uint32_t theme);
+int gui_desktop_open(const char *name);
+int gui_desktop_focus(uint32_t id);
 
 #endif

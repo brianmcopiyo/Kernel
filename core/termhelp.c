@@ -34,7 +34,7 @@ const char *termhelp_lookup(const char *name) {
         return "sessions, panes, and color themes";
     }
     if (termhelp_eq(name, "gui") || termhelp_eq(name, "gpu")) {
-        return "pixel compositor, windows, and display adapters";
+        return "pixel desktop, terminal window, themes, and display adapters";
     }
     if (termhelp_eq(name, "help") || termhelp_eq(name, "man")) {
         return "command catalog and topic lookup";

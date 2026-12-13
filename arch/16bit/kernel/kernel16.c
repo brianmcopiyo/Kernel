@@ -1,4 +1,4 @@
-#include "kernel16_internal.h"
+#include "internal.h"
 
 uint16_t g_reg16_ax = 0u;
 uint16_t g_reg16_cs = 0x07C0u;
