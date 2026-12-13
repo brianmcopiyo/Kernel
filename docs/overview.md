@@ -27,7 +27,7 @@ The kernel is a small educational operating-system core. It runs as a 64-bit ELF
 | `core/memory/` | 64-bit pool definitions, higher-half direct-map extents, and memory commands linked only into the default and `64bit` images |
 | `core/gpu/` | 64-bit adapter surface validation, test-pattern rendering, and display commands linked only into the default and `64bit` images |
 | `core/gui/` | 64-bit pixel compositor, clip stack, coalesced dirty-rect queue, damage-clipped paint, pointer save-under, and window/widget painting linked only into the default and `64bit` images |
-| `libgui/` | Independent desktop, taskbar, base form, pointer, and syscall event/surface bridge linked only into the default and `64bit` images |
+| `libgui/` | Independent desktop, taskbar, base form, pointer pump, and syscall event/surface bridge with damage-clipped paint linked only into the default and `64bit` images |
 | `core/auth/` | Width-neutral account and permission databases, checksums, and authentication commands |
 | `core/store/` | Width-neutral package and application registry persistence, empty-checksum reject, and staged kernel update rollback |
 | `core/shell/` | Canonical 64-bit interactive shell split by emit, parse, commands, and dispatch with line-length and cursor clamps |
