@@ -915,7 +915,7 @@ def smoke_variant(name, kernel, required, forbidden, boot_marker, checks,
     sock = None
     try:
         qemu = start_qemu(iso_path, port, smp=smp, memory_mb=memory_mb)
-        time.sleep(0.5)
+        time.sleep(1.5)
         if qemu.poll() is not None:
             err = b""
             if qemu.stderr is not None:

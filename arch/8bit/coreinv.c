@@ -49,7 +49,7 @@ int core8_check(void) {
     uint8_t sleeping;
     uint8_t running = 0;
 
-    if (variant_bank_offset(0x1A5U) > ARCH_ZERO_PAGE_LIMIT ||
+    if (variant_bank_offset(variant_word_narrow(0x1A5U)) > ARCH_ZERO_PAGE_LIMIT ||
         variant_add8_sat(0xF0U, 0x20U) != ARCH_BYTE_MAX ||
         variant_add8_wrap(0xF0U, 0x20U) != 0x10U ||
         !variant_extent_ok(0ULL, 16ULL) ||

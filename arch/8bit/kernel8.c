@@ -577,6 +577,7 @@ int shell_execute_line(const char *line) {
     if (eq8(line, "con8")) {
         (void)con8_set_echo(CON8_ECHO_ON);
         (void)con8_set_verbosity(CON8_VERB_NORMAL);
+        (void)con8_put('\n');
         (void)con8_put('x');
         (void)con8_put('y');
         console_puts("con8 echo=");

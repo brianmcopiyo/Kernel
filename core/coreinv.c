@@ -80,15 +80,28 @@ int coreinv_check(void) {
         }
     }
 
-    if ((syscall_ring() != SYSCALL_RING0 && syscall_ring() != SYSCALL_RING3) ||
-        syscall_get_rsp0() == 0ULL ||
-        syscall_user_pointer_ok(0xffffffff80000000ULL, 16ULL) ||
-        !syscall_user_pointer_ok(0x0000000000400000ULL, 16ULL) ||
-        !variant_canonical_addr_ok(0xffffffff80000000ULL) ||
-        !variant_kernel_base_ok(0xffffffff80000000ULL)) {
-        faults = faults + 1U;
-    } else {
-        mask = mask | COREINV_BIT_SYSCALL;
+    {
+        uint32_t saved_ring = syscall_ring();
+        int kernel_ptr_ok;
+        int user_ptr_ok;
+        syscall_enter_user();
+        kernel_ptr_ok = syscall_user_pointer_ok(0xffffffff80000000ULL, 16ULL);
+        user_ptr_ok = syscall_user_pointer_ok(0x0000000000400000ULL, 16ULL);
+        if (saved_ring == SYSCALL_RING0) {
+            syscall_enter_kernel();
+        } else {
+            syscall_enter_user();
+        }
+        if ((saved_ring != SYSCALL_RING0 && saved_ring != SYSCALL_RING3) ||
+            syscall_get_rsp0() == 0ULL ||
+            kernel_ptr_ok ||
+            !user_ptr_ok ||
+            !variant_canonical_addr_ok(0xffffffff80000000ULL) ||
+            !variant_kernel_base_ok(0xffffffff80000000ULL)) {
+            faults = faults + 1U;
+        } else {
+            mask = mask | COREINV_BIT_SYSCALL;
+        }
     }
 
     if (block_queue_depth() > BLOCK_QUEUE_CAP) {
