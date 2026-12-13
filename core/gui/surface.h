@@ -1,0 +1,26 @@
+#ifndef CORE_GUI_SURFACE_H
+#define CORE_GUI_SURFACE_H
+
+#include "../gui.h"
+
+#define GUI_CLIP_DEPTH 8U
+#define GUI_DIRTY_MAX 16U
+#define GUI_BORDER_PX 1ULL
+#define GUI_TITLE_PX 14ULL
+#define GUI_STATUS_PX 14ULL
+
+struct gui_rect {
+    uint64_t x;
+    uint64_t y;
+    uint64_t w;
+    uint64_t h;
+};
+
+void compositor_reset(void);
+void surface_extent(uint64_t *width, uint64_t *height, uint64_t *pitch, uint64_t *bpp);
+int surface_intersect(struct gui_rect a, struct gui_rect b, struct gui_rect *out);
+struct gui_rect surface_clip_current(void);
+void gui_set_status(uint32_t status);
+void gui_note_paint(void);
+
+#endif

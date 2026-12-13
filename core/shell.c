@@ -109,6 +109,7 @@ const char *const shell_command_names[] = {
     "smp",
     "mem",
     "gpu",
+    "gui",
     "arch",
     "width",
     "bound64",

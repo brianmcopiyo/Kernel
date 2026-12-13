@@ -23,6 +23,7 @@
 #include "../syscall.h"
 #include "../memory.h"
 #include "../gpu.h"
+#include "../gui.h"
 #include "../dma.h"
 #include "../audit.h"
 #include "../ipc.h"

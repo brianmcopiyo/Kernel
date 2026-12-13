@@ -33,6 +33,9 @@ const char *termhelp_lookup(const char *name) {
     if (termhelp_eq(name, "theme") || termhelp_eq(name, "tty") || termhelp_eq(name, "split")) {
         return "sessions, panes, and color themes";
     }
+    if (termhelp_eq(name, "gui") || termhelp_eq(name, "gpu")) {
+        return "pixel compositor, windows, and display adapters";
+    }
     if (termhelp_eq(name, "help") || termhelp_eq(name, "man")) {
         return "command catalog and topic lookup";
     }

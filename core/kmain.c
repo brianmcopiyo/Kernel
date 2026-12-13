@@ -29,6 +29,7 @@
 #include "syscall.h"
 #include "memory.h"
 #include "gpu.h"
+#include "gui.h"
 #include "dma.h"
 #include "audit.h"
 #include "ipc.h"
@@ -221,6 +222,7 @@ void kmain(void) {
     uart16550_puts(COM1_BASE_PORT, "Bus, RTC, and kernel log diagnostics initialized.\n");
 
     gpu_init();
+    gui_init();
     uart16550_puts(COM1_BASE_PORT, "GPU adapters initialized.\n");
 
     if (net_init() == 0) {

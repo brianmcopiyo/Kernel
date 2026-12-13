@@ -59,6 +59,10 @@ int dispatch_single_command(const char *cmd) {
         return gpu_execute_command(cmd);
     }
 
+    if (str_equals(cmd, "gui")) {
+        return gui_execute_command(cmd);
+    }
+
     if (str_equals(cmd, "arch")) {
         return run_arch_command();
     }
@@ -345,7 +349,7 @@ int dispatch_single_command(const char *cmd) {
     if (str_equals(cmd, "help")) {
         shell_emit_flag_puts("Commands: ");
         shell_set_color_role(COLOR_COMMAND);
-        shell_emit_puts("help, man, uptime, ticks, meminfo, memory, memtest, memview, pci, disks, readtest, ls, find, repeat, history, hsearch, set, env, alias, unalias, source, stat, cat, write, append, truncate, rm, cp, mv, compress, decompress, mkdir, rmdir, cd, pwd, df, grep, head, tail, wc, sort, uniq, net, bus, time, status, dma, audit, ipc, sync, drv, coreinv, inv, con, type, term, klog, dmesg, theme, tty, split, top, cpuinfo, fsview, netstat, perf, store, app, clear, whoami, id, user, su, chmod, chown, cpu, smp, mem, gpu, arch, width, bound64, exc, pf, sched, tasks, sleep, ring, usermode, syscall, blk, rfs");
+        shell_emit_puts("help, man, uptime, ticks, meminfo, memory, memtest, memview, pci, disks, readtest, ls, find, repeat, history, hsearch, set, env, alias, unalias, source, stat, cat, write, append, truncate, rm, cp, mv, compress, decompress, mkdir, rmdir, cd, pwd, df, grep, head, tail, wc, sort, uniq, net, bus, time, status, dma, audit, ipc, sync, drv, coreinv, inv, con, type, term, klog, dmesg, theme, tty, split, top, cpuinfo, fsview, netstat, perf, store, app, clear, whoami, id, user, su, chmod, chown, cpu, smp, mem, gpu, gui, arch, width, bound64, exc, pf, sched, tasks, sleep, ring, usermode, syscall, blk, rfs");
         shell_set_color_role(COLOR_DATA);
         shell_emit_puts("\n");
         return 0;

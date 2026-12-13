@@ -118,6 +118,10 @@ BIT64_SUBSYSTEM_SRCS := \
 	core/gpu.c \
 	core/gpu/surface.c \
 	core/gpu/cmd.c \
+	core/gui.c \
+	core/gui/surface.c \
+	core/gui/widget.c \
+	core/gui/cmd.c \
 	arch/64bit/boot.c \
 	arch/64bit/longmode.c \
 	arch/64bit/kernel64.c

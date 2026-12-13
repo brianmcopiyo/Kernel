@@ -49,6 +49,7 @@ The kernel is a small educational operating-system core. It runs as a 64-bit ELF
 | `core/smp/` | 64-bit processor spinlocks, dispatch queues, duplicate-APIC reject, stack-wrap AP bring-up, preemption accounting, and processor commands linked only into the default and `64bit` images |
 | `core/memory/` | 64-bit pool definitions, higher-half direct-map extents, and memory commands linked only into the default and `64bit` images |
 | `core/gpu/` | 64-bit adapter surface validation, test-pattern rendering, and display commands linked only into the default and `64bit` images |
+| `core/gui/` | 64-bit pixel compositor, clip stack, dirty-rect flush, and window/widget painting linked only into the default and `64bit` images |
 | `core/auth/` | Width-neutral account and permission databases, checksums, and authentication commands |
 | `core/store/` | Width-neutral package and application registry persistence, empty-checksum reject, and staged kernel update rollback |
 | `core/shell.c` and `core/shell/` | Canonical 64-bit interactive shell split by emit, parse, commands, and dispatch with line-length and cursor clamps |
@@ -919,6 +920,7 @@ The ISO layout copies the kernel to `/boot/kernel.elf`, installs Limine BIOS and
 | 32-bit terminal | Dirty-span buffer with ANSI/SGR themes, TRACE/DEBUG/INFO/SUCCESS/WARN/ERROR/FATAL filter, bounded log search, and aligned table/progress helpers with `term32` / `search32` / `theme32` / `filter32` / `table32` only on `32bit` |
 | 32-bit pixel GUI | Pixel-aligned fill, 1px borders, window/panel frames, scissor clip, dirty-rect coalesce, and pixel-snapped controls on `fb32` / `type32` with `gui32` / `ui32` only on `32bit` |
 | 64-bit console/GPU diag | Console ergonomics plus GPU pitch/stride/surface telemetry with `con` and existing `gpu` on the canonical and default images |
+| 64-bit pixel GUI | Pixel-aligned compositor with 1px frames, hierarchical clip intersection, dirty-rect coalesce/flush, and pixel-snapped windows/meters over the Limine framebuffer and software GPU fallback with `gui` on the canonical and default images |
 | 64-bit typography | Pixel-exact glyph advance filled into full character/line cells, default `char_gap >= 2`, wider word gap, line leading above glyph height, LTRB margins/wrap, and scanline pitch accounting with `type` on the canonical and default images |
 | 64-bit terminal/log | Layered terminal output, TRACE through FATAL structured logs with category search, virtual sessions/panes, and diagnostic views with `term` / `klog` / `dmesg` / `tty` / `split` / `top` / `perf` on the canonical and default images |
 | 64-bit shell ergonomics | Tab completion including `mem` prefixes, `man` topics, history search, multiline continuation, aliases, syntax token colors, and `theme` / `hsearch` / `cpuinfo` / `memview` / `fsview` / `netstat` on the canonical and default images |
