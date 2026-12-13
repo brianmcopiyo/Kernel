@@ -18,6 +18,8 @@ static uint32_t fg_color = 0xFFFFFFFFU;
 static uint32_t default_fg_color = 0xFFFFFFFFU;
 static uint32_t bg_color = 0xFF000000U;
 static int fb_active = 0;
+static int fb_output_enabled = 1;
+static void (*char_sink)(char c) = 0;
 static enum console_ansi_state ansi_state = ANSI_NONE;
 static char ansi_buf[32];
 static size_t ansi_len = 0;
@@ -145,8 +147,20 @@ static void __attribute__((no_caller_saved_registers)) console_apply_sgr(const c
     }
 }
 
+void console_set_framebuffer_output(int enabled) {
+    fb_output_enabled = enabled ? 1 : 0;
+}
+
+int console_framebuffer_output(void) {
+    return fb_output_enabled;
+}
+
+void console_set_char_sink(void (*fn)(char c)) {
+    char_sink = fn;
+}
+
 static void __attribute__((no_caller_saved_registers)) console_draw_char(char c) {
-    if (!fb_active) {
+    if (!fb_active || !fb_output_enabled) {
         return;
     }
 
@@ -246,7 +260,13 @@ void console_refresh_display(void) {
     }
 }
 
-void __attribute__((no_caller_saved_registers)) console_putc(char c) {
+void console_putc(char c) {
+    void (*sink)(char c) = char_sink;
+    if (sink != 0) {
+        sink(c);
+        return;
+    }
+
     uart16550_putc(COM1_BASE_PORT, c);
 
     if (ansi_state == ANSI_NONE) {

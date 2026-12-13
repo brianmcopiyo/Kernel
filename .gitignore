@@ -32,6 +32,20 @@ limine-uefi-cd.bin
 limine-uefi-hdd.bin
 /limine/
 /toolchain/
+/.tools/
+
+# Local Windows toolchain / emulator copies
+*.dll
+*.exe
+!tools/**/*.py
+qemu-system-*
+qemu-img*
+qemu-nbd*
+qemu-io*
+qemu-edid*
+qemu-ga*
+qemu-storage-daemon*
+qemu-uninstall*
 
 # Debug symbols and linker leftovers
 *.pdb
@@ -40,6 +54,7 @@ limine-uefi-hdd.bin
 *.su
 *.debug
 *.sym
+*.dSYM/
 
 # QEMU / emulator artifacts
 *.qcow2
@@ -48,14 +63,29 @@ limine-uefi-hdd.bin
 *.vhd
 *.vhdx
 qemu.log
+qemu_*.log
+qemu_*.txt
 serial.log
 *.log
 ovmf-vars*.fd
+disk.img
+*.cow
 
-# Crash dumps (keep the source tree `core/` directory)
-core.*
+# Crash dumps (do not ignore the source tree `core/` directory)
+core.[0-9]*
 *.core
 vgcore.*
+
+# Python tooling
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+ENV/
 
 # Editor and IDE state
 .vscode/
@@ -64,6 +94,7 @@ vgcore.*
 .cache/
 .clangd/
 .ccls-cache/
+.compile_commands.json
 compile_commands.json
 *.code-workspace
 *.swp
@@ -72,6 +103,10 @@ compile_commands.json
 *~
 \#*\#
 .\#*
+*.user
+*.suo
+*.VC.db
+*.VC.opendb
 
 # OS metadata
 .DS_Store
@@ -90,7 +125,8 @@ $RECYCLE.BIN/
 *.temp
 *.orig
 *.rej
+*.patch
+!*.patch.example
 .env
 .env.*
 !.env.example
-tools/__pycache__/

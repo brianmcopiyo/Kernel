@@ -1,4 +1,5 @@
 #include "dispatch.h"
+#include "../../drivers/console/console.h"
 #include "lock.h"
 #include "../shell.h"
 #include "../../boot/requests.h"
@@ -35,6 +36,37 @@ static volatile uint32_t task_queued_generation[SMP_MAX_CPUS];
 static volatile uint32_t exec_stack[8];
 static volatile uint32_t exec_stack_depth = 0;
 static int smp_ready = 0;
+#define SMP_TASK_OUT_CAP 512U
+static char task_output[SMP_MAX_CPUS][SMP_TASK_OUT_CAP];
+static volatile uint32_t task_output_len[SMP_MAX_CPUS];
+static volatile int task_output_idx = -1;
+
+static void ap_console_sink(char c) {
+    int idx = task_output_idx;
+    uint32_t len;
+    if (idx < 0 || (uint32_t)idx >= SMP_MAX_CPUS) {
+        return;
+    }
+    len = task_output_len[idx];
+    if (len + 1U < SMP_TASK_OUT_CAP) {
+        task_output[idx][len] = c;
+        task_output_len[idx] = len + 1U;
+    }
+}
+
+static void flush_task_output(int idx) {
+    uint32_t len;
+    uint32_t i;
+    if (idx < 0 || (uint32_t)idx >= SMP_MAX_CPUS) {
+        return;
+    }
+    len = task_output_len[idx];
+    for (i = 0; i < len; i++) {
+        console_putc(task_output[idx][i]);
+    }
+    task_output_len[idx] = 0;
+    task_output[idx][0] = '\0';
+}
 
 uint32_t smp_lock_current_owner(void) {
     if (__atomic_load_n(&smp_dispatch_flag, __ATOMIC_ACQUIRE)) {
@@ -207,9 +239,26 @@ void smp_ap_entry(struct limine_mp_info *info) {
             task_busy[idx] = 1;
             smp_lock_release_ordered(&smp_cpu_locks[idx], &smp_table_lock);
             smp_lock_acquire_ordered(&smp_table_lock, &smp_cpu_locks[idx]);
-            push_executing_cpu(smp_core_table[idx].cpu_id);
-            smp_lock_release_ordered(&smp_cpu_locks[idx], &smp_table_lock);
-            task_status[idx] = shell_execute_line(command_copy);
+            {
+                int is_bsp_core = smp_core_table[idx].is_bsp;
+                int prior_fb;
+                push_executing_cpu(smp_core_table[idx].cpu_id);
+                smp_lock_release_ordered(&smp_cpu_locks[idx], &smp_table_lock);
+                prior_fb = console_framebuffer_output();
+                task_output_len[idx] = 0;
+                task_output[idx][0] = '\0';
+                if (!is_bsp_core) {
+                    console_set_framebuffer_output(0);
+                    task_output_idx = idx;
+                    console_set_char_sink(ap_console_sink);
+                }
+                task_status[idx] = shell_execute_line(command_copy);
+                if (!is_bsp_core) {
+                    console_set_char_sink(0);
+                    task_output_idx = -1;
+                }
+                console_set_framebuffer_output(prior_fb);
+            }
             smp_lock_acquire_ordered(&smp_table_lock, &smp_cpu_locks[idx]);
             cancelled = task_cancel[idx] != 0U && task_running_generation[idx] == generation;
             if (task_running_generation[idx] == generation && task_generation[idx] == generation) {
@@ -285,6 +334,8 @@ static void register_core(uint32_t cpu_id, uint32_t lapic_id, int is_bsp, cpu_st
     task_running_generation[smp_core_count] = 0;
     task_busy[smp_core_count] = 0;
     task_queued_generation[smp_core_count] = 0;
+    task_output_len[smp_core_count] = 0;
+    task_output[smp_core_count][0] = '\0';
     queue_head[smp_core_count] = 0;
     queue_tail[smp_core_count] = 0;
     queue_depth[smp_core_count] = 0;
@@ -535,6 +586,7 @@ int smp_dispatch_task(uint32_t target_cpu, const char *cmd) {
     for (spin = 0; spin < SMP_TASK_SPINS; spin++) {
         if (__atomic_load_n(&task_done[idx], __ATOMIC_ACQUIRE) != 0U) {
             rc = task_status[idx];
+            flush_task_output(idx);
             spinlock_acquire(&smp_table_lock);
             spinlock_acquire(&smp_cpu_locks[idx]);
             core->last_status = rc;
@@ -576,6 +628,7 @@ int smp_dispatch_task(uint32_t target_cpu, const char *cmd) {
     spinlock_acquire(&smp_table_lock);
     spinlock_acquire(&smp_cpu_locks[idx]);
     if (__atomic_load_n(&task_done[idx], __ATOMIC_ACQUIRE) != 0U) {
+        flush_task_output(idx);
         if (task_generation[idx] == generation) {
             queue_finish_locked(idx, generation);
         }

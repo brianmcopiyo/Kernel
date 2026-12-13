@@ -133,9 +133,19 @@ def type_line(sock, line):
     monitor_cmd(sock, "sendkey ret")
 
 
-def run_command(sock, line, pause=0.6):
+def run_command(sock, line, pause=0.6, wait_text=None):
     before = len(read_serial())
     type_line(sock, line)
+    if wait_text is not None:
+        deadline = time.time() + 20.0
+        while time.time() < deadline:
+            out = read_serial()[before:]
+            if wait_text in out:
+                wait_idle(minimum=0.25, idle=0.4, timeout=6.0)
+                return read_serial()[before:]
+            time.sleep(0.1)
+        wait_idle(minimum=pause, idle=0.55, timeout=8.0)
+        return read_serial()[before:]
     wait_idle(minimum=pause, idle=0.55, timeout=14.0)
     return read_serial()[before:]
 
@@ -207,7 +217,7 @@ def start_qemu():
         "-cdrom", qemu_path(ISO),
         "-drive", "file=" + qemu_path(DISK) + ",if=none,id=hd0,format=raw",
         "-device", "ide-hd,drive=hd0",
-        "-device", "virtio-gpu-pci",
+        "-vga", "std",
         "-netdev", "user,id=net0",
         "-device", "e1000,netdev=net0",
         "-serial", "file:" + qemu_path(SERIAL),
@@ -278,18 +288,18 @@ def main():
         out = run_command(monitor, "cpu select 1")
         expect_contains(out, "cpu", "cpu select")
 
-        out = run_command(monitor, "cpu dispatch 1 whoami", pause=2.0)
+        out = run_command(monitor, "cpu dispatch 1 whoami", pause=2.0, wait_text="completed cpu")
         expect_contains(out, "dispatch cpu", "cpu dispatch")
         expect_contains(out, "whoami", "cpu dispatch")
         expect_contains(out, "user", "cpu dispatch")
 
-        out = run_command(monitor, "cpu dispatch auto id", pause=2.0)
+        out = run_command(monitor, "cpu dispatch auto id", pause=2.0, wait_text="completed cpu")
         expect_contains(out, "dispatch cpu", "cpu dispatch auto")
         expect_contains(out, "uid", "cpu dispatch auto")
 
         for step in range(8):
             target = "1" if step % 2 == 0 else "auto"
-            out = run_command(monitor, "cpu dispatch " + target + " whoami", pause=1.6)
+            out = run_command(monitor, "cpu dispatch " + target + " whoami", pause=1.6, wait_text="completed cpu")
             expect_contains(out, "dispatch cpu", "cpu dispatch stress")
             expect_contains(out, "completed cpu", "cpu dispatch stress")
             expect_contains(out, "root", "cpu dispatch stress")

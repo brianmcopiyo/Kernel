@@ -30,10 +30,17 @@ static int __attribute__((always_inline, no_caller_saved_registers)) tx_ready(ui
 }
 
 void __attribute__((no_caller_saved_registers)) uart16550_putc(uint16_t base_port, char c) {
+    uint32_t spins = 0;
     if (c == '\n') {
         uart16550_putc(base_port, '\r');
     }
     while (!tx_ready(base_port)) {
+        spins++;
+        if (spins > 1000000U) {
+            uart16550_init(base_port);
+            break;
+        }
+        __asm__ volatile ("pause");
     }
     port_outb(REG_DATA(base_port), (uint8_t)c);
 }

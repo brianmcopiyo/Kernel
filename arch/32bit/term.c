@@ -206,11 +206,19 @@ int term32_clear(void) {
     for (i = 0; i < TERM32_ROWS; i++) {
         term32_dirty[i] = 1U;
     }
+    for (i = 0; i < TERM32_LOG_CAP; i++) {
+        term32_log_ring[i].used = 0;
+        term32_log_ring[i].level = 0;
+        term32_log_ring[i].code = 0;
+        term32_log_ring[i].stamp = 0;
+    }
     term32_st.cursor_row = 0;
     term32_st.cursor_col = 0;
     term32_st.wraps = 0;
     term32_st.scrolls = 0;
     term32_st.dirty_rows = TERM32_ROWS;
+    term32_st.log_count = 0;
+    term32_st.log_seq = 0;
     term32_st.status = TERM32_STATUS_OK;
     return 0;
 }
@@ -287,7 +295,7 @@ int term32_log(uint32_t level, uint32_t code) {
     }
     term32_st.level = level;
     term32_st.log_seq = (uint32_t)(term32_st.log_seq + 1U);
-    idx = term32_st.log_count % TERM32_LOG_CAP;
+    idx = (term32_st.log_seq - 1U) % TERM32_LOG_CAP;
     term32_log_ring[idx].level = level;
     term32_log_ring[idx].code = code;
     term32_log_ring[idx].stamp = term32_st.log_seq;

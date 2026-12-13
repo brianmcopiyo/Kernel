@@ -183,6 +183,14 @@ void gpu_init(void) {
         gpu_device_t *gpu = alloc_gpu();
         if (gpu != 0) {
             text_copy(gpu->name, sizeof(gpu->name), "primary");
+            gpu_attach_software_framebuffer(gpu);
+        }
+    }
+    if (gpu_devices < 2U) {
+        gpu_device_t *gpu = alloc_gpu();
+        if (gpu != 0) {
+            make_name(gpu->name, sizeof(gpu->name), "sw", gpu->index);
+            gpu_attach_software_framebuffer(gpu);
         }
     }
     active_gpu = 0;
