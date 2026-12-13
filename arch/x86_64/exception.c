@@ -1,5 +1,6 @@
 #include "exception.h"
 #include "cpu.h"
+#include "../variant.h"
 #include "../../drivers/serial/uart16550.h"
 
 static struct exception_record last_exception;
@@ -203,6 +204,30 @@ int exception_probe_read8(uint64_t address, uint8_t *out) {
     uint8_t value = 0;
     uint64_t resume_tmp;
     uint64_t fault_cr2;
+    if (!variant_canonical_addr_ok(address)) {
+        last_exception.vector = EXC_PF;
+        last_exception.has_error = 1;
+        last_exception.error_code = 0;
+        last_exception.rip = 0;
+        last_exception.cs = 0;
+        last_exception.rflags = 0;
+        last_exception.rsp = 0;
+        last_exception.ss = 0;
+        last_exception.cr2 = address;
+        last_exception.pf_present = 0;
+        last_exception.pf_write = 0;
+        last_exception.pf_user = 0;
+        last_exception.pf_reserved = 0;
+        last_exception.pf_instruction = 0;
+        last_exception.pf_protection_key = 0;
+        last_exception.recovered = 1U;
+        last_exception.count += 1U;
+        last_page_fault = last_exception;
+        if (out) {
+            *out = 0;
+        }
+        return -1;
+    }
     exception_probe_failed = 0;
     exception_probe_address = address;
     exception_probe_active = 1;

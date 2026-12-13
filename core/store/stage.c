@@ -156,6 +156,10 @@ int place_boot_image(void) {
 }
 
 int stage_system(const struct package_image *image) {
+    if (image == 0 || image->payload_len == 0 || image->payload_len > STORE_PAYLOAD_MAX) {
+        set_error("System update payload is not an ELF image.");
+        return -1;
+    }
     if (!payload_is_elf(image->payload, image->payload_len)) {
         set_error("System update payload is not an ELF image.");
         return -1;

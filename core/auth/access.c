@@ -12,7 +12,8 @@ int auth_set_owner(const char *path, const char *owner) {
         spinlock_release(&auth_lock);
         return -1;
     }
-    if (path == 0 || path[0] == '\0' || owner == 0 || owner[0] == '\0' || auth_find_user_index(owner) < 0) {
+    if (path == 0 || path[0] == '\0' || path[0] == '.' || owner == 0 || owner[0] == '\0' ||
+        auth_find_user_index(owner) < 0) {
         auth_emit_amber("error ");
         auth_emit_green("invalid owner");
         auth_emit_newline();

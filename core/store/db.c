@@ -18,7 +18,7 @@ int checksum_valid(const char *data, size_t len) {
     uint32_t stored = 0;
     int digits = 0;
     if (data == 0 || len == 0) {
-        return 1;
+        return 0;
     }
     if (data[end - 1U] == '\n') {
         end--;

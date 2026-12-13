@@ -6,6 +6,10 @@
 
 void set_error(const char *text) {
     size_t i = 0;
+    if (text == 0) {
+        last_error[0] = '\0';
+        return;
+    }
     while (text[i] != '\0' && i + 1U < sizeof(last_error)) {
         last_error[i] = text[i];
         i++;
@@ -30,6 +34,9 @@ size_t text_len(const char *s) {
 }
 
 int text_equal(const char *a, const char *b) {
+    if (a == 0 || b == 0) {
+        return a == b ? 1 : 0;
+    }
     while (*a != '\0' && *b != '\0') {
         if (*a != *b) {
             return 0;
@@ -41,7 +48,11 @@ int text_equal(const char *a, const char *b) {
 }
 
 void copy_text(char *dst, const char *src, size_t cap) {
-    if (cap == 0) {
+    if (cap == 0 || dst == 0) {
+        return;
+    }
+    if (src == 0) {
+        dst[0] = '\0';
         return;
     }
     size_t i = 0;

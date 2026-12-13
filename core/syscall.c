@@ -86,7 +86,11 @@ uint64_t syscall_get_rsp0(void) {
 }
 
 void syscall_set_rsp0(uint64_t rsp0) {
-    struct tss64 *tss = tss_get();
+    struct tss64 *tss;
+    if (rsp0 < 16ULL || (rsp0 & 0xFULL) != 0ULL || !variant_higher_half_ok(rsp0 - 16ULL)) {
+        return;
+    }
+    tss = tss_get();
     syscall_current.rsp0 = rsp0;
     if (tss != 0) {
         tss->rsp0 = rsp0;
@@ -106,7 +110,7 @@ uint64_t syscall_get_fmask(void) {
 }
 
 int syscall_user_pointer_ok(uint64_t address, uint64_t length) {
-    if (length == 0ULL) {
+    if (length == 0ULL || address == 0ULL) {
         return 0;
     }
     if (!variant_canonical_addr_ok(address)) {

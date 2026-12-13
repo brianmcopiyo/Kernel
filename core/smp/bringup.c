@@ -99,8 +99,14 @@ void smp_ap_bootstrap(void) {
 
 void register_core(uint32_t cpu_id, uint32_t lapic_id, int is_bsp, cpu_state_t state) {
     cpu_core_t *core;
+    uint32_t i;
     if (smp_core_count >= SMP_MAX_CPUS) {
         return;
+    }
+    for (i = 0; i < smp_core_count; i++) {
+        if (smp_core_table[i].lapic_id == lapic_id) {
+            return;
+        }
     }
     core = &smp_core_table[smp_core_count];
     core->cpu_id = cpu_id;
@@ -142,7 +148,7 @@ void start_application_processor(uint32_t idx, struct limine_mp_info *info) {
     void *stack_phys;
     uint64_t stack_top;
     uint32_t spin;
-    if (info == 0 || idx >= smp_core_count) {
+    if (info == 0 || idx >= smp_core_count || idx >= SMP_MAX_CPUS) {
         return;
     }
     stack_phys = pmm_alloc_pages(SMP_STACK_PAGES);
@@ -151,6 +157,10 @@ void start_application_processor(uint32_t idx, struct limine_mp_info *info) {
         return;
     }
     stack_top = (uint64_t)(uintptr_t)vmm_phys_to_virt((uint64_t)(uintptr_t)stack_phys);
+    if (stack_top > ~0ULL - ((uint64_t)SMP_STACK_PAGES * 4096ULL)) {
+        smp_core_table[idx].state = CPU_STATE_HALTED;
+        return;
+    }
     stack_top += (uint64_t)SMP_STACK_PAGES * 4096ULL;
     info->extra_argument = stack_top;
     smp_core_table[idx].state = CPU_STATE_OFFLINE;

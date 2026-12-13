@@ -35,9 +35,14 @@ uint32_t allocate_sectors_for_file(size_t existing_idx, size_t byte_len) {
         if (entry_sectors == 0) {
             entry_sectors = 1U;
         }
-        uint32_t entry_end = active_sb.entries[i].start_sector + entry_sectors;
-        if (entry_end > candidate) {
-            candidate = entry_end;
+        if (entry_sectors > 0xFFFFFFFFU - active_sb.entries[i].start_sector) {
+            continue;
+        }
+        {
+            uint32_t entry_end = active_sb.entries[i].start_sector + entry_sectors;
+            if (entry_end > candidate) {
+                candidate = entry_end;
+            }
         }
     }
 
@@ -119,6 +124,13 @@ int write_file_bytes(const char *name, const void *buf, size_t len, uint8_t flag
     const uint8_t *src = (const uint8_t *)buf;
     size_t written = 0;
     uint32_t cur_sector = start_sector;
+    struct vfs_disk_entry saved_entry;
+    uint32_t saved_count = active_sb.entry_count;
+    int is_new = (target_idx == active_sb.entry_count) ? 1 : 0;
+
+    if (!is_new) {
+        copy_disk_entry(&saved_entry, &active_sb.entries[target_idx]);
+    }
 
     do {
         uint8_t sector_buf[BLOCK_SECTOR_SIZE];
@@ -150,11 +162,26 @@ int write_file_bytes(const char *name, const void *buf, size_t len, uint8_t flag
     active_sb.entries[target_idx].entry_flags = flags;
     active_sb.entries[target_idx].reserved = 0;
 
-    if (target_idx == active_sb.entry_count) {
+    if (is_new) {
         active_sb.entry_count++;
     }
 
-    return persist_superblock();
+    if (persist_superblock() != 0) {
+        if (is_new) {
+            active_sb.entry_count = saved_count;
+            active_sb.entries[target_idx].name[0] = '\0';
+            active_sb.entries[target_idx].start_sector = 0;
+            active_sb.entries[target_idx].size_bytes = 0;
+            active_sb.entries[target_idx].entry_type = 0;
+            active_sb.entries[target_idx].parent_index = 0;
+            active_sb.entries[target_idx].entry_flags = 0;
+            active_sb.entries[target_idx].reserved = 0;
+        } else {
+            copy_disk_entry(&active_sb.entries[target_idx], &saved_entry);
+        }
+        return -1;
+    }
+    return 0;
 }
 
 int remove_entry_at(size_t found_idx) {

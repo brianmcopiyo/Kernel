@@ -89,7 +89,7 @@ int net_udp_send(const uint8_t ip[4], uint16_t src_port, uint16_t dst_port, cons
         return -1;
     }
     uint8_t pkt[NET_FRAME_MAX];
-    if (len + 8U > sizeof(pkt)) {
+    if (len > sizeof(pkt) - 8U) {
         return -1;
     }
     write_be16(pkt + 0, src_port);

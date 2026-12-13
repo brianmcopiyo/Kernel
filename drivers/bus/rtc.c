@@ -36,6 +36,10 @@ void rtc_advance_from_pit(uint64_t pit_ticks, uint32_t pit_hz) {
     }
     delta = pit_ticks - rtc_last_ticks;
     seconds = delta / (uint64_t)hz;
+    if (seconds != 0ULL && seconds > (~0ULL / (uint64_t)hz)) {
+        rtc_last_ticks = pit_ticks;
+        return;
+    }
     if (seconds == 0ULL) {
         return;
     }

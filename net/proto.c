@@ -2,7 +2,10 @@
 
 int send_tcp(uint8_t flags, const uint8_t *data, size_t len, uint32_t seq) {
     uint8_t seg[NET_FRAME_MAX];
-    if (len + 20U > sizeof(seg)) {
+    if (len > sizeof(seg) - 20U) {
+        return -1;
+    }
+    if (len > 0 && data == 0) {
         return -1;
     }
     write_be16(seg + 0, tcp_local_port);
@@ -68,9 +71,9 @@ void handle_tcp(const uint8_t *src_ip, const uint8_t *pkt, size_t len) {
     }
     uint32_t seq = read_be32(pkt + 4);
     uint32_t ack = read_be32(pkt + 8);
-    uint8_t header_len = (uint8_t)((pkt[12] >> 4) * 4U);
+    uint16_t header_len = (uint16_t)((pkt[12] >> 4) * 4U);
     uint8_t flags = pkt[13];
-    if (header_len < 20U || header_len > len) {
+    if (header_len < 20U || (size_t)header_len > len) {
         return;
     }
     if ((flags & TCP_RST) != 0) {
@@ -111,8 +114,8 @@ void handle_ipv4(const uint8_t *pkt, size_t len) {
     if (len < 20U) {
         return;
     }
-    uint8_t ihl = (uint8_t)((pkt[0] & 0x0FU) * 4U);
-    if (ihl < 20U || ihl > len) {
+    uint16_t ihl = (uint16_t)((pkt[0] & 0x0FU) * 4U);
+    if (ihl < 20U || (size_t)ihl > len) {
         return;
     }
     if (!bytes_equal(pkt + 16, local_ip, 4)) {
