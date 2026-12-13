@@ -26,8 +26,8 @@ The kernel is a small educational operating-system core. It runs as a 64-bit ELF
 | `core/smp/` | 64-bit processor spinlocks, dispatch queues, duplicate-APIC reject, stack-wrap AP bring-up, preemption accounting, and processor commands linked only into the default and `64bit` images |
 | `core/memory/` | 64-bit pool definitions, higher-half direct-map extents, and memory commands linked only into the default and `64bit` images |
 | `core/gpu/` | 64-bit adapter surface validation, test-pattern rendering, and display commands linked only into the default and `64bit` images |
-| `core/gui/` | 64-bit pixel compositor, clip stack, dirty-rect flush, and window/widget painting linked only into the default and `64bit` images |
-| `libgui/` | Modular system GUI library: desktop surface, taskbar, base form chrome, pointer/input, and syscall/surface/event bridge linked only into the default and `64bit` images |
+| `core/gui/` | 64-bit pixel compositor, clip stack, coalesced dirty-rect queue, damage-clipped paint, pointer save-under, and window/widget painting linked only into the default and `64bit` images |
+| `libgui/` | Modular system GUI library: desktop surface, taskbar, base form chrome, pointer/input, dirty-rect submission, and syscall/surface/event bridge linked only into the default and `64bit` images |
 | `core/auth/` | Width-neutral account and permission databases, checksums, and authentication commands |
 | `core/store/` | Width-neutral package and application registry persistence, empty-checksum reject, and staged kernel update rollback |
 | `core/shell/` | Canonical 64-bit interactive shell split by emit, parse, commands, and dispatch with line-length and cursor clamps |
