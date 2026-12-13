@@ -687,8 +687,14 @@ int shell_execute_line(const char *line) {
         (void)term8_set_flags(TERM8_FLAG_WRAP | TERM8_FLAG_SCROLL);
         (void)term8_clear();
         (void)term8_set_level(TERM8_LEVEL_INFO);
-        for (i = 0u; i < TERM8_COLS; i++) {
-            (void)term8_put('A');
+        {
+            uint8_t width = (uint8_t)(TERM8_COLS - (TERM8_PAD_X * 2u));
+            if (width == 0u) {
+                width = TERM8_COLS;
+            }
+            for (i = 0u; i < width; i++) {
+                (void)term8_put('A');
+            }
         }
         (void)term8_log(TERM8_LEVEL_WARN, 1u);
         console_puts("term8 wrap=");
@@ -706,7 +712,7 @@ int shell_execute_line(const char *line) {
         console_puts(" scrolls=");
         emit8_u8(term8_scrolls());
         console_puts(" ch=");
-        emit8_u8(term8_cell(0u, 0u)->ch);
+        emit8_u8(term8_cell(TERM8_PAD_Y, TERM8_PAD_X)->ch);
         console_puts(" status=");
         emit8_u8(term8_status());
         console_putc('\n');
