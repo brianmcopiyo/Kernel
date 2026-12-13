@@ -70,6 +70,9 @@ int klog_write(uint32_t level, uint32_t code, const char *tag) {
         klog_st.status = KLOG_STATUS_RANGE;
         return -1;
     }
+    if (klog_head >= KLOG_CAP) {
+        klog_head = 0;
+    }
     if (klog_st.count >= KLOG_CAP) {
         klog_st.dropped = (uint32_t)(klog_st.dropped + 1U);
         klog_st.status = KLOG_STATUS_FULL;

@@ -113,6 +113,9 @@ int ipc_send(uint32_t channel, uint32_t sender, uint32_t receiver, uint32_t tag,
 int ipc_recv(uint32_t channel, uint32_t receiver, struct ipc_message *out) {
     struct ipc_channel *ch = ipc_find(channel);
     uint32_t i;
+    if (!out) {
+        return IPC_STATUS_BADCH;
+    }
     if (!ch) {
         return IPC_STATUS_BADCH;
     }

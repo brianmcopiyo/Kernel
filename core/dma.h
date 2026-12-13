@@ -44,6 +44,7 @@ uint64_t dma_error_count(void);
 uint32_t dma_power_state(void);
 uint32_t dma_subsystem_mask(void);
 uint64_t dma_watchdog_kicks(void);
+int dma_range_ok(uint64_t address, uint32_t length);
 int dma_submit(uint64_t address, uint32_t length, uint32_t direction);
 int dma_process(void);
 int dma_set_power_state(uint32_t state);

@@ -14,6 +14,9 @@ int memory_ready = 0;
 uint64_t held_runs[2048];
 
 void mem_refresh_pool_free(uint32_t idx) {
+    if (idx >= MEM_MAX_POOLS) {
+        return;
+    }
     if (pool_table[idx].used_bytes > pool_table[idx].total_bytes) {
         pool_table[idx].used_bytes = pool_table[idx].total_bytes;
     }

@@ -174,6 +174,13 @@ void shell_init(void) {
 }
 
 void shell_handle_char(char c) {
+    if (line_length >= SHELL_LINE_MAX) {
+        line_length = SHELL_LINE_MAX - 1U;
+        line_buffer[line_length] = '\0';
+    }
+    if (cursor_pos > line_length) {
+        cursor_pos = line_length;
+    }
     if (escape_state == ESC_NONE && c == 0x1B) {
         escape_state = ESC_BRACKET;
         return;

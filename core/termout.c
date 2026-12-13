@@ -15,7 +15,14 @@ static void termout_mark_dirty(uint32_t row) {
 }
 
 static void termout_mark(uint32_t row, uint32_t col, uint32_t ch, uint32_t attr) {
-    uint32_t idx = row * TERMOUT_COLS + col;
+    uint32_t idx;
+    if (row >= TERMOUT_ROWS || col >= TERMOUT_COLS) {
+        return;
+    }
+    idx = row * TERMOUT_COLS + col;
+    if (idx >= TERMOUT_CELLS) {
+        return;
+    }
     termout_buf[idx].ch = ch;
     termout_buf[idx].attr = attr;
     termout_mark_dirty(row);
@@ -182,8 +189,17 @@ int termout_set_color(uint32_t fg, uint32_t bg) {
     return 0;
 }
 
-int termout_set_cursor(uint32_t row, uint32_t col) {
+int termout_in_bounds(uint32_t row, uint32_t col) {
+    uint32_t idx;
     if (row >= TERMOUT_ROWS || col >= TERMOUT_COLS) {
+        return 0;
+    }
+    idx = row * TERMOUT_COLS + col;
+    return (idx < TERMOUT_CELLS) ? 1 : 0;
+}
+
+int termout_set_cursor(uint32_t row, uint32_t col) {
+    if (!termout_in_bounds(row, col)) {
         termout_st.status = TERMOUT_STATUS_RANGE;
         return -1;
     }
@@ -330,6 +346,10 @@ int termout_self_test(void) {
         return -1;
     }
     if (termout_set_cursor(TERMOUT_ROWS, 0U) == 0) {
+        return -1;
+    }
+    if (!termout_in_bounds(termout_top(), termout_left()) ||
+        termout_in_bounds(TERMOUT_ROWS, 0U)) {
         return -1;
     }
     return 0;

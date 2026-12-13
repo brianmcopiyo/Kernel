@@ -229,7 +229,7 @@ int gpu_select(uint32_t idx) {
     uint64_t col = 0;
     uint64_t row = 0;
     spinlock_acquire(&gpu_lock);
-    if (idx >= gpu_devices) {
+    if (idx >= gpu_devices || idx >= GPU_MAX_DEVICES) {
         spinlock_release(&gpu_lock);
         return -1;
     }

@@ -73,10 +73,25 @@ uint64_t font_cell_y(uint64_t row) {
 
 uint64_t font_scanline_offset(uint64_t x, uint64_t y, uint64_t pitch, uint64_t bpp) {
     uint64_t bytes = bpp / 8ULL;
+    uint64_t row;
+    uint64_t col;
+    uint64_t off;
     if (bytes == 0ULL) {
         bytes = 4ULL;
     }
-    return y * pitch + x * bytes;
+    if (pitch != 0ULL && y > (~0ULL / pitch)) {
+        return 0;
+    }
+    if (bytes != 0ULL && x > (~0ULL / bytes)) {
+        return 0;
+    }
+    row = y * pitch;
+    col = x * bytes;
+    off = row + col;
+    if (off < row) {
+        return 0;
+    }
+    return off;
 }
 
 int font_set_glyph_size(uint64_t width, uint64_t height) {

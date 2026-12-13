@@ -55,6 +55,9 @@ void syncprim_init(void) {
 
 int sync_mutex_create(uint32_t *out_id) {
     uint32_t i;
+    if (!out_id) {
+        return -1;
+    }
     for (i = 0; i < SYNC_MUTEX_CAP; i++) {
         if (!sync_mutexes[i].used) {
             sync_mutexes[i].used = 1;

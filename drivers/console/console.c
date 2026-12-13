@@ -54,11 +54,21 @@ static void __attribute__((no_caller_saved_registers)) console_newline(void) {
     if (fb_active && max_rows > 0 && cursor_row >= max_rows) {
         struct framebuffer_info fb = framebuffer_get_info();
         uint64_t lead = font_line_leading();
-        uint64_t row_bytes = fb.pitch * lead;
+        uint64_t row_bytes;
         uint8_t *base = (uint8_t *)fb.address;
         uint64_t total_rows_px = fb.height;
+        if (lead != 0ULL && fb.pitch > (~0ULL / lead)) {
+            cursor_row = max_rows - 1;
+            return;
+        }
+        row_bytes = fb.pitch * lead;
         if (total_rows_px > lead) {
-            uint64_t copy_bytes = (total_rows_px - lead) * fb.pitch;
+            uint64_t copy_bytes;
+            if (fb.pitch != 0ULL && (total_rows_px - lead) > (~0ULL / fb.pitch)) {
+                cursor_row = max_rows - 1;
+                return;
+            }
+            copy_bytes = (total_rows_px - lead) * fb.pitch;
             uint64_t mx = font_margin_x();
             uint64_t mr = font_margin_right();
             uint64_t clear_w = fb.width;

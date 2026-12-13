@@ -1,4 +1,5 @@
 #include "dma.h"
+#include "../arch/variant.h"
 
 static struct dma_descriptor dma_ring[DMA_RING_CAP];
 static uint32_t dma_len = 0;
@@ -55,12 +56,34 @@ uint64_t dma_watchdog_kicks(void) {
     return dma_stats.watchdog_kicks;
 }
 
+int dma_range_ok(uint64_t address, uint32_t length) {
+    uint64_t end;
+    if (length == 0U) {
+        return 0;
+    }
+    end = address + (uint64_t)length;
+    if (end < address) {
+        return 0;
+    }
+    if (address < 0xffffffff80000000ULL && address >= 0x0000800000000000ULL) {
+        return 0;
+    }
+    if (!variant_canonical_addr_ok(address) || !variant_canonical_addr_ok(end - 1ULL)) {
+        return 0;
+    }
+    if (variant_dma_bound_ok(address, (uint64_t)length) == 0 &&
+        !variant_higher_half_ok(address)) {
+        return 0;
+    }
+    return 1;
+}
+
 int dma_submit(uint64_t address, uint32_t length, uint32_t direction) {
     if (length == 0U || (direction != DMA_DIR_TO_DEVICE && direction != DMA_DIR_FROM_DEVICE)) {
         dma_stats.errors = dma_stats.errors + 1ULL;
         return -1;
     }
-    if (address < 0xffffffff80000000ULL && address >= 0x0000800000000000ULL) {
+    if (!dma_range_ok(address, length)) {
         dma_stats.errors = dma_stats.errors + 1ULL;
         return -1;
     }
@@ -131,6 +154,9 @@ const struct dma_descriptor *dma_get(uint32_t index) {
 int dma_self_test(void) {
     struct dma_power_stats stats;
     dma_init();
+    if (!dma_range_ok(0x1000ULL, 64U) || dma_range_ok(~0ULL - 8ULL, 32U)) {
+        return -1;
+    }
     if (dma_submit(0x1000ULL, 64U, DMA_DIR_TO_DEVICE) != 0) {
         return -1;
     }

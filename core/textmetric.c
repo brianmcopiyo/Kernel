@@ -169,7 +169,8 @@ int textmetric_set_margins(uint64_t left, uint64_t top, uint64_t right, uint64_t
 }
 
 int textmetric_set_wrap(uint64_t width, uint64_t height) {
-    if (width <= textmetric_cur.margin_left || height <= textmetric_cur.margin_top) {
+    if (width <= textmetric_cur.margin_left || height <= textmetric_cur.margin_top ||
+        width < textmetric_cur.margin_left || height < textmetric_cur.margin_top) {
         textmetric_cur.status = TEXTMETRIC_STATUS_RANGE;
         return -1;
     }

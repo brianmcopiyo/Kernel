@@ -53,6 +53,7 @@ uint32_t termout_scrollback_lines(void);
 uint32_t termout_status(void);
 int termout_set_flags(uint32_t flags);
 int termout_set_color(uint32_t fg, uint32_t bg);
+int termout_in_bounds(uint32_t row, uint32_t col);
 int termout_set_cursor(uint32_t row, uint32_t col);
 int termout_clear(void);
 int termout_put(uint32_t ch);
