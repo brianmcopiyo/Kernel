@@ -159,7 +159,7 @@ static int parse8_u16(const char *s, uint16_t *out) {
 
 static int builtin8_dispatch(const char *line) {
     if (eq8(line, "help")) {
-        console_puts("arch width regs8 load8 add8 sat8 bank8 bound8 irq8 sched8 tick8 sleep8 priv8 syscall8 blk8 store8 net8 io8 pwr8 audit8 ipc8 sync8 con8 core8 inv8 vid8 glyph8 store\n");
+        console_puts("arch width regs8 load8 add8 sat8 bank8 bound8 irq8 sched8 tick8 sleep8 priv8 syscall8 blk8 store8 net8 io8 pwr8 audit8 ipc8 sync8 con8 core8 inv8 vid8 glyph8 type8 store\n");
         return 0;
     }
     (void)line;
@@ -644,6 +644,37 @@ int shell_execute_line(const char *line) {
         emit8_u8(glyph8_width());
         console_puts(" h=");
         emit8_u8(glyph8_height());
+        console_puts(" status=");
+        emit8_u8(vid8_status());
+        console_putc('\n');
+        return 0;
+    }
+    if (eq8(line, "type8")) {
+        (void)glyph8_set_size(8u, 8u);
+        (void)type8_set_spacing(1u, 4u, 10u);
+        (void)type8_set_origin(2u, 3u);
+        console_puts("type8 gw=");
+        emit8_u8(glyph8_width());
+        console_puts(" gh=");
+        emit8_u8(glyph8_height());
+        console_puts(" gap=");
+        emit8_u8(type8_char_gap());
+        console_puts(" word=");
+        emit8_u8(type8_word_gap());
+        console_puts(" line=");
+        emit8_u8(type8_line_step());
+        console_puts(" origin=");
+        emit8_u8(type8_origin_x());
+        console_puts(",");
+        emit8_u8(type8_origin_y());
+        console_puts(" step=");
+        emit8_u8(type8_char_step());
+        console_puts(" stride=");
+        emit8_u8(type8_stride());
+        console_puts(" idx=");
+        emit8_u8(vid8_cell_index(1u, 2u));
+        console_puts(" off=");
+        emit8_u8(vid8_cell_offset(1u, 2u));
         console_puts(" status=");
         emit8_u8(vid8_status());
         console_putc('\n');

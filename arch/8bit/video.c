@@ -7,8 +7,7 @@ static uint8_t vid8_cur_row = 0;
 static uint8_t vid8_cur_col = 0;
 static uint8_t vid8_pal = 0;
 static uint8_t vid8_last_status = VID8_STATUS_OK;
-static uint8_t glyph8_w = 8;
-static uint8_t glyph8_h = 8;
+static struct type8_metrics type8_m;
 
 static int vid8_priv_ok(void) {
     if (priv8_is_user() && !priv8_bank_allowed(4U)) {
@@ -18,8 +17,9 @@ static int vid8_priv_ok(void) {
     return 1;
 }
 
-static uint8_t vid8_index(uint8_t row, uint8_t col) {
-    return (uint8_t)(row * VID8_COLS + col);
+static void type8_recompute(void) {
+    type8_m.char_step8 = (uint8_t)(type8_m.glyph_w + type8_m.char_gap8);
+    type8_m.stride8 = (uint8_t)(VID8_COLS * type8_m.char_step8);
 }
 
 void vid8_init(void) {
@@ -32,8 +32,14 @@ void vid8_init(void) {
     vid8_cur_col = 0;
     vid8_pal = 0;
     vid8_last_status = VID8_STATUS_OK;
-    glyph8_w = 8;
-    glyph8_h = 8;
+    type8_m.glyph_w = 8;
+    type8_m.glyph_h = 8;
+    type8_m.char_gap8 = 0;
+    type8_m.word_gap8 = 4;
+    type8_m.line_step8 = 8;
+    type8_m.origin_x8 = 0;
+    type8_m.origin_y8 = 0;
+    type8_recompute();
 }
 
 uint8_t vid8_rows(void) {
@@ -58,6 +64,21 @@ uint8_t vid8_palette_index(void) {
 
 uint8_t vid8_status(void) {
     return vid8_last_status;
+}
+
+uint8_t vid8_cell_index(uint8_t row, uint8_t col) {
+    if (row >= VID8_ROWS || col >= VID8_COLS) {
+        return 0xFFU;
+    }
+    return (uint8_t)(row * VID8_COLS + col);
+}
+
+uint8_t vid8_cell_offset(uint8_t row, uint8_t col) {
+    uint8_t index = vid8_cell_index(row, col);
+    if (index == 0xFFU) {
+        return 0xFFU;
+    }
+    return (uint8_t)(index * VID8_CELL_BYTES);
 }
 
 int vid8_set_cursor(uint8_t row, uint8_t col) {
@@ -92,7 +113,11 @@ int vid8_put_glyph(uint8_t ch, uint8_t attr) {
     if (!vid8_priv_ok()) {
         return -1;
     }
-    index = vid8_index(vid8_cur_row, vid8_cur_col);
+    index = vid8_cell_index(vid8_cur_row, vid8_cur_col);
+    if (index == 0xFFU) {
+        vid8_last_status = VID8_STATUS_RANGE;
+        return -1;
+    }
     vid8_buf[index].ch = ch;
     vid8_buf[index].attr = attr;
     if (vid8_cur_col + 1U < VID8_COLS) {
@@ -125,18 +150,19 @@ int vid8_clear(uint8_t attr) {
 }
 
 const struct vid8_cell *vid8_cell(uint8_t row, uint8_t col) {
-    if (row >= VID8_ROWS || col >= VID8_COLS) {
+    uint8_t index = vid8_cell_index(row, col);
+    if (index == 0xFFU) {
         return 0;
     }
-    return &vid8_buf[vid8_index(row, col)];
+    return &vid8_buf[index];
 }
 
 uint8_t glyph8_width(void) {
-    return glyph8_w;
+    return type8_m.glyph_w;
 }
 
 uint8_t glyph8_height(void) {
-    return glyph8_h;
+    return type8_m.glyph_h;
 }
 
 int glyph8_set_size(uint8_t width, uint8_t height) {
@@ -147,16 +173,84 @@ int glyph8_set_size(uint8_t width, uint8_t height) {
         vid8_last_status = VID8_STATUS_RANGE;
         return -1;
     }
-    glyph8_w = width;
-    glyph8_h = height;
+    type8_m.glyph_w = width;
+    type8_m.glyph_h = height;
+    if (type8_m.line_step8 < height) {
+        type8_m.line_step8 = height;
+    }
+    type8_recompute();
     vid8_last_status = VID8_STATUS_OK;
     return 0;
+}
+
+uint8_t type8_char_gap(void) {
+    return type8_m.char_gap8;
+}
+
+uint8_t type8_word_gap(void) {
+    return type8_m.word_gap8;
+}
+
+uint8_t type8_line_step(void) {
+    return type8_m.line_step8;
+}
+
+uint8_t type8_origin_x(void) {
+    return type8_m.origin_x8;
+}
+
+uint8_t type8_origin_y(void) {
+    return type8_m.origin_y8;
+}
+
+uint8_t type8_char_step(void) {
+    return type8_m.char_step8;
+}
+
+uint8_t type8_stride(void) {
+    return type8_m.stride8;
+}
+
+int type8_set_spacing(uint8_t char_gap, uint8_t word_gap, uint8_t line_step) {
+    if (!vid8_priv_ok()) {
+        return -1;
+    }
+    if (line_step < type8_m.glyph_h) {
+        vid8_last_status = VID8_STATUS_RANGE;
+        return -1;
+    }
+    type8_m.char_gap8 = char_gap;
+    type8_m.word_gap8 = word_gap;
+    type8_m.line_step8 = line_step;
+    type8_recompute();
+    vid8_last_status = VID8_STATUS_OK;
+    return 0;
+}
+
+int type8_set_origin(uint8_t origin_x, uint8_t origin_y) {
+    if (!vid8_priv_ok()) {
+        return -1;
+    }
+    type8_m.origin_x8 = origin_x;
+    type8_m.origin_y8 = origin_y;
+    vid8_last_status = VID8_STATUS_OK;
+    return 0;
+}
+
+const struct type8_metrics *type8_get(void) {
+    return &type8_m;
 }
 
 int vid8_self_test(void) {
     const struct vid8_cell *cell;
     vid8_init();
     if (vid8_set_cursor(1U, 2U) != 0 || vid8_cursor_row() != 1U || vid8_cursor_col() != 2U) {
+        return -1;
+    }
+    if (vid8_cell_index(1U, 2U) != (uint8_t)(1U * VID8_COLS + 2U)) {
+        return -1;
+    }
+    if (vid8_cell_offset(1U, 2U) != (uint8_t)(vid8_cell_index(1U, 2U) * VID8_CELL_BYTES)) {
         return -1;
     }
     if (vid8_set_palette(3U) != 0 || vid8_palette_index() != 3U) {
@@ -170,6 +264,12 @@ int vid8_self_test(void) {
         return -1;
     }
     if (glyph8_set_size(8U, 8U) != 0 || glyph8_width() != 8U) {
+        return -1;
+    }
+    if (type8_set_spacing(1U, 4U, 10U) != 0 || type8_char_step() != 9U || type8_stride() != (uint8_t)(VID8_COLS * 9U)) {
+        return -1;
+    }
+    if (type8_set_origin(2U, 3U) != 0 || type8_origin_x() != 2U) {
         return -1;
     }
     if (vid8_set_cursor(VID8_ROWS, 0U) == 0) {
