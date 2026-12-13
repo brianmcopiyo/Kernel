@@ -136,10 +136,45 @@ static void resize_window_step(int32_t px, int32_t py, int32_t scr_w, int32_t sc
     w->w = (uint64_t)nw;
     w->h = (uint64_t)nh;
     w->maximized = 0U;
-    (void)surface_damage((uint64_t)old_x, (uint64_t)old_y, (uint64_t)old_w, (uint64_t)old_h);
-    (void)surface_damage(w->x, w->y, w->w, (uint64_t)window_current_height(w));
+    surface_mark_dirty(old_x, old_y, old_w, old_h);
+    surface_mark_dirty((int32_t)w->x, (int32_t)w->y, (int32_t)w->w, window_current_height(w));
     if ((uint32_t)g_ptr_act.win_id == term_id) {
         sync_terminal_viewport_preserve_text();
+    }
+}
+
+static void handle_window_chrome_action(int32_t win_id, uint32_t hit_kind, int32_t px, int32_t py) {
+    struct gui_window *w = window_slot_active(win_id);
+    if (!w) {
+        return;
+    }
+    (void)widget_focus_set((uint32_t)win_id);
+    (void)widget_raise((uint32_t)win_id);
+    if (hit_kind == GUI_HIT_CLOSE) {
+        if ((uint32_t)win_id != term_id) {
+            (void)gui_window_close((uint32_t)win_id);
+            if ((uint32_t)win_id == about_id) {
+                about_id = 0xFFFFFFFFU;
+            }
+        }
+        return;
+    }
+    if (hit_kind == GUI_HIT_MINIMIZE) {
+        (void)gui_window_minimize((uint32_t)win_id);
+        return;
+    }
+    if (hit_kind == GUI_HIT_MAXIMIZE) {
+        (void)gui_window_toggle_max((uint32_t)win_id);
+        return;
+    }
+    if (hit_kind == GUI_HIT_RESIZE && !w->minimized) {
+        resize_begin(win_id, px, py);
+        return;
+    }
+    if (hit_kind == GUI_HIT_TITLE) {
+        dragging = 1U;
+        drag_id = (uint32_t)win_id;
+        drag_begin(win_id, px, py);
     }
 }
 
@@ -198,27 +233,8 @@ void gui_desktop_input_mouse(int32_t x, int32_t y, uint8_t buttons) {
             }
         } else {
             hit = gui_hit_test(px, py, &id);
-            if (hit != GUI_HIT_NONE) {
-                (void)widget_focus_set(id);
-                (void)widget_raise(id);
-                if (hit == GUI_HIT_CLOSE) {
-                    if (id != term_id) {
-                        (void)gui_window_close(id);
-                        if (id == about_id) {
-                            about_id = 0xFFFFFFFFU;
-                        }
-                    }
-                } else if (hit == GUI_HIT_MINIMIZE) {
-                    (void)gui_window_minimize(id);
-                } else if (hit == GUI_HIT_MAXIMIZE) {
-                    (void)gui_window_toggle_max(id);
-                } else if (hit == GUI_HIT_TITLE) {
-                    dragging = 1U;
-                    drag_id = id;
-                    drag_begin((int32_t)id, x, y);
-                } else if (hit == GUI_HIT_RESIZE) {
-                    resize_begin((int32_t)id, x, y);
-                }
+            if (hit != GUI_HIT_NONE && id < GUI_WINDOW_MAX) {
+                handle_window_chrome_action((int32_t)id, hit, x, y);
                 gui_desktop_present_damage();
             } else {
                 if (libgui_desktop_hit(&desktop_layer, x, y)) {

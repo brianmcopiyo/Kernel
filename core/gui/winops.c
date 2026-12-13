@@ -329,40 +329,37 @@ int widget_window_resize(uint32_t id, uint64_t w, uint64_t h) {
 }
 
 int widget_window_minimize(uint32_t id) {
+    struct gui_window *w;
     int32_t prev_h;
     int32_t next_h;
     int32_t max_h;
-    uint64_t wx;
-    uint64_t wy;
-    uint64_t ww;
+    int32_t wx;
+    int32_t wy;
+    int32_t ww;
     if (id >= GUI_WINDOW_MAX || windows[id].used == 0U) {
         gui_set_status(GUI_STATUS_RANGE);
         return -1;
     }
-    prev_h = window_current_height(&windows[id]);
-    wx = windows[id].x;
-    wy = windows[id].y;
-    ww = windows[id].w;
-    if (windows[id].minimized == 0U) {
-        windows[id].rest_x = windows[id].x;
-        windows[id].rest_y = windows[id].y;
-        windows[id].rest_w = windows[id].w;
-        windows[id].rest_h = windows[id].h;
-        windows[id].minimized = 1U;
-        windows[id].maximized = 0U;
+    w = &windows[id];
+    prev_h = window_current_height(w);
+    wx = (int32_t)w->x;
+    wy = (int32_t)w->y;
+    ww = (int32_t)w->w;
+    if (w->minimized == 0U) {
+        w->rest_x = w->x;
+        w->rest_y = w->y;
+        w->rest_w = w->w;
+        w->rest_h = w->h;
+        w->minimized = 1U;
+        w->maximized = 0U;
     } else {
-        windows[id].x = windows[id].rest_x;
-        windows[id].y = windows[id].rest_y;
-        windows[id].w = windows[id].rest_w;
-        windows[id].h = windows[id].rest_h;
-        windows[id].minimized = 0U;
-        (void)widget_raise(id);
+        w->minimized = 0U;
+        window_focus_and_raise_clean((int32_t)id);
     }
-    next_h = window_current_height(&windows[id]);
+    next_h = window_current_height(w);
     max_h = prev_h > next_h ? prev_h : next_h;
-    (void)surface_damage(wx, wy, ww, (uint64_t)max_h);
-    (void)surface_damage(windows[id].x, windows[id].y, windows[id].w, (uint64_t)next_h);
-    if (id == term_id && windows[id].minimized == 0U) {
+    surface_mark_dirty(wx, wy, ww, max_h);
+    if (w->minimized == 0U && id == term_id) {
         sync_terminal_viewport_preserve_text();
     }
     gui_set_status(GUI_STATUS_OK);
@@ -370,37 +367,38 @@ int widget_window_minimize(uint32_t id) {
 }
 
 int widget_window_toggle_max(uint32_t id) {
+    struct gui_window *w;
     uint64_t sw;
     uint64_t sh;
     int32_t bar_h = (int32_t)DESKTOP_BAR_H;
     int32_t dock_h = (int32_t)DESKTOP_DOCK_H;
     int32_t avail_h;
+    int32_t nw;
     if (id >= GUI_WINDOW_MAX || windows[id].used == 0U) {
         gui_set_status(GUI_STATUS_RANGE);
         return -1;
     }
-    mark_window_footprint_dirty(&windows[id]);
+    w = &windows[id];
+    mark_window_footprint_dirty(w);
     surface_extent(&sw, &sh, 0, 0);
-    if (windows[id].maximized == 0U) {
-        windows[id].rest_x = windows[id].x;
-        windows[id].rest_y = windows[id].y;
-        windows[id].rest_w = windows[id].w;
-        windows[id].rest_h = windows[id].h;
-        windows[id].x = 8ULL;
-        windows[id].y = (uint64_t)bar_h + 4ULL;
-        windows[id].w = sw > 16ULL ? sw - 16ULL : windows[id].w;
-        if (windows[id].w < 160ULL) {
-            windows[id].w = 160ULL;
-        }
+    if (w->maximized == 0U) {
+        w->rest_x = w->x;
+        w->rest_y = w->y;
+        w->rest_w = w->w;
+        w->rest_h = w->h;
+        w->x = 8ULL;
+        w->y = (uint64_t)bar_h + 4ULL;
+        nw = (int32_t)sw - 16;
+        w->w = nw > 160 ? (uint64_t)nw : w->w;
         avail_h = (int32_t)sh - (bar_h + 4) - (dock_h + 12);
-        windows[id].h = avail_h > 120 ? (uint64_t)avail_h : windows[id].h;
-        windows[id].maximized = 1U;
-        windows[id].minimized = 0U;
+        w->h = avail_h > 120 ? (uint64_t)avail_h : w->h;
+        w->minimized = 0U;
+        w->maximized = 1U;
     } else {
-        window_restore_clamped(&windows[id], (int32_t)sw, (int32_t)sh, bar_h, dock_h);
+        window_restore_clamped(w, (int32_t)sw, (int32_t)sh, bar_h, dock_h);
     }
-    (void)widget_raise(id);
-    mark_window_footprint_dirty(&windows[id]);
+    window_focus_and_raise_clean((int32_t)id);
+    mark_window_footprint_dirty(w);
     if (id == term_id) {
         sync_terminal_viewport_preserve_text();
     }

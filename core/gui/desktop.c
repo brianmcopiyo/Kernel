@@ -272,16 +272,38 @@ int gui_desktop_open(const char *name) {
         return 0;
     }
     if (name[0] == 'a') {
-        if (about_id != 0xFFFFFFFFU && widget_window_rect(about_id, 0, 0, 0, 0) == 0) {
+        int32_t aw = 340;
+        int32_t ah = 190;
+        int32_t ax;
+        int32_t ay;
+        int32_t bar_h = (int32_t)DESKTOP_BAR_H;
+        struct gui_window *w;
+        if (about_id != 0xFFFFFFFFU && window_slot_active((int32_t)about_id)) {
+            w = window_slot_active((int32_t)about_id);
+            if (w) {
+                surface_mark_dirty((int32_t)w->x, (int32_t)w->y, (int32_t)w->w, window_current_height(w));
+            }
             (void)gui_window_close(about_id);
             about_id = 0xFFFFFFFFU;
             gui_desktop_present_damage();
             return 0;
         }
-        if (widget_window_open(fb.width / 4ULL, fb.height / 4ULL, 280ULL, 120ULL) == 0) {
-            about_id = widget_window_count() > 0U ? widget_window_count() - 1U : 2U;
+        ax = ((int32_t)fb.width - aw) / 2;
+        ay = bar_h + 24;
+        if (ax < 8) {
+            ax = 8;
+        }
+        if (ay < bar_h + 4) {
+            ay = bar_h + 4;
+        }
+        if (widget_window_open((uint64_t)ax, (uint64_t)ay, (uint64_t)aw, (uint64_t)ah) == 0) {
+            about_id = focus_id;
             (void)widget_focus_set(about_id);
             (void)widget_raise(about_id);
+            w = window_slot_active((int32_t)about_id);
+            if (w) {
+                surface_mark_dirty((int32_t)w->x, (int32_t)w->y, (int32_t)w->w, window_current_height(w));
+            }
         }
         gui_desktop_present_damage();
         return 0;
