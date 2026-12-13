@@ -209,28 +209,40 @@ void gui_desktop_present_damage(void) {
     gui_desktop_frame_step(pit_get_ticks(), (uint64_t)pit_get_frequency());
 }
 
-void gui_desktop_tick_periodic(uint64_t now_tick) {
-    struct framebuffer_info fb;
-    uint64_t x;
-    uint64_t y;
-    uint64_t w;
-    uint64_t h;
-    if (!desktop_on) {
+void gui_desktop_tick_scoped(uint64_t now_tick) {
+    int32_t sw;
+    int32_t sh;
+    struct gui_window *sys;
+    if (!desktop_is_active()) {
+        return;
+    }
+    if ((now_tick % 100ULL) != 0ULL) {
         return;
     }
     if (now_tick - last_tick_paint < 100ULL) {
         return;
     }
     last_tick_paint = now_tick;
-    fb = framebuffer_get_info();
-    (void)damage_add_rect(fb.width > 160ULL ? fb.width - 160ULL : 0ULL, 4ULL, 150ULL, 16ULL);
-    if (widget_window_rect(sys_id, &x, &y, &w, &h) == 0) {
-        uint64_t lead = font_line_leading();
-        if (lead == 0ULL) {
-            lead = 14ULL;
-        }
-        (void)damage_add_rect(x + DESKTOP_PAD, y + GUI_TITLE_PX + 8ULL + lead * 2ULL, w > 24ULL ? w - 24ULL : w, lead);
+    sw = gpu_screen_width();
+    sh = gpu_screen_height();
+    (void)sh;
+    if (sw > 260) {
+        surface_mark_dirty(sw - 260, 0, 260, (int32_t)DESKTOP_BAR_H);
+    } else if (sw > 0) {
+        surface_mark_dirty(0, 0, sw, (int32_t)DESKTOP_BAR_H);
     }
+    sys = window_slot_active((int32_t)sys_id);
+    if (sys && !sys->minimized) {
+        int32_t title_h = (int32_t)GUI_TITLE_PX;
+        int32_t body_h = window_current_height(sys) - title_h - 12;
+        if (body_h > 0 && (int32_t)sys->w > 12) {
+            surface_mark_dirty((int32_t)sys->x + 6, (int32_t)sys->y + title_h + 6, (int32_t)sys->w - 12, body_h);
+        }
+    }
+}
+
+void gui_desktop_tick_periodic(uint64_t now_tick) {
+    gui_desktop_tick_scoped(now_tick);
 }
 
 void gui_desktop_idle_step(void) {

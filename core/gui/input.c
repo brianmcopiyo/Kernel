@@ -3,95 +3,100 @@
 #include "paint.h"
 #include "../../libgui/libgui.h"
 
-typedef struct {
-    int32_t active;
-    int32_t win_id;
-    int32_t grab_dx;
-    int32_t grab_dy;
-    int32_t last_x;
-    int32_t last_y;
-} drag_session_t;
-
 enum {
-    PTR_ACT_NONE = 0,
-    PTR_ACT_MOVE = 1,
-    PTR_ACT_RESIZE = 2
+    MANIP_NONE = 0,
+    MANIP_MOVE = 1,
+    MANIP_RESIZE = 2
 };
 
 typedef struct {
-    int32_t mode;
-    int32_t win_id;
-    int32_t start_px;
-    int32_t start_py;
-    int32_t orig_x;
-    int32_t orig_y;
-    int32_t orig_w;
-    int32_t orig_h;
-} pointer_action_t;
+    int32_t active_mode;
+    int32_t target_win_id;
+    int32_t anchor_px;
+    int32_t anchor_py;
+    int32_t saved_x;
+    int32_t saved_y;
+    int32_t saved_w;
+    int32_t saved_h;
+    int32_t grab_dx;
+    int32_t grab_dy;
+} modal_manip_state_t;
 
-static drag_session_t g_drag_session;
-static pointer_action_t g_ptr_act;
+static modal_manip_state_t g_manip;
+
+void cancel_window_manipulation_if_active(int32_t revert_geometry) {
+    struct gui_window *w;
+    if (g_manip.active_mode == 0) {
+        return;
+    }
+    w = window_slot_active(g_manip.target_win_id);
+    if (w && revert_geometry) {
+        int32_t cur_x = (int32_t)w->x;
+        int32_t cur_y = (int32_t)w->y;
+        int32_t cur_w = (int32_t)w->w;
+        int32_t cur_h = window_current_height(w);
+        w->x = (uint64_t)g_manip.saved_x;
+        w->y = (uint64_t)g_manip.saved_y;
+        w->w = (uint64_t)g_manip.saved_w;
+        w->h = (uint64_t)g_manip.saved_h;
+        surface_mark_dirty(cur_x, cur_y, cur_w, cur_h);
+        surface_mark_dirty((int32_t)w->x, (int32_t)w->y, (int32_t)w->w, window_current_height(w));
+        if ((uint32_t)g_manip.target_win_id == term_id) {
+            sync_terminal_viewport_preserve_text();
+        }
+    }
+    g_manip.active_mode = MANIP_NONE;
+    g_manip.target_win_id = -1;
+    dragging = 0U;
+    resizing = 0U;
+    drag_id = 0U;
+    resize_id = 0U;
+}
 
 void drag_begin(int32_t win_id, int32_t px, int32_t py) {
     struct gui_window *w = window_slot_active(win_id);
     if (!w) {
         return;
     }
-    g_drag_session.active = 1;
-    g_drag_session.win_id = win_id;
-    g_drag_session.grab_dx = px - (int32_t)w->x;
-    g_drag_session.grab_dy = py - (int32_t)w->y;
-    g_drag_session.last_x = (int32_t)w->x;
-    g_drag_session.last_y = (int32_t)w->y;
-    g_ptr_act.mode = PTR_ACT_MOVE;
-    g_ptr_act.win_id = win_id;
+    g_manip.active_mode = MANIP_MOVE;
+    g_manip.target_win_id = win_id;
+    g_manip.anchor_px = px;
+    g_manip.anchor_py = py;
+    g_manip.saved_x = (int32_t)w->x;
+    g_manip.saved_y = (int32_t)w->y;
+    g_manip.saved_w = (int32_t)w->w;
+    g_manip.saved_h = (int32_t)w->h;
+    g_manip.grab_dx = px - (int32_t)w->x;
+    g_manip.grab_dy = py - (int32_t)w->y;
+    dragging = 1U;
+    drag_id = (uint32_t)win_id;
 }
 
 void drag_update(int32_t px, int32_t py, int32_t min_y, int32_t max_w, int32_t max_h) {
     struct gui_window *w;
     int32_t target_x;
     int32_t target_y;
-    if (!g_drag_session.active) {
+    if (g_manip.active_mode != MANIP_MOVE) {
         return;
     }
-    w = window_slot_active(g_drag_session.win_id);
+    w = window_slot_active(g_manip.target_win_id);
     if (!w) {
-        g_drag_session.active = 0;
+        cancel_window_manipulation_if_active(0);
         return;
     }
-    target_x = px - g_drag_session.grab_dx;
-    target_y = py - g_drag_session.grab_dy;
-    drag_move_window_clean(g_drag_session.win_id, target_x, target_y, min_y, max_w, max_h);
-    g_drag_session.last_x = (int32_t)w->x;
-    g_drag_session.last_y = (int32_t)w->y;
+    target_x = px - g_manip.grab_dx;
+    target_y = py - g_manip.grab_dy;
+    drag_move_window_clean(g_manip.target_win_id, target_x, target_y, min_y, max_w, max_h);
 }
 
 void drag_end(void) {
-    g_drag_session.active = 0;
-    g_drag_session.win_id = -1;
-    if (g_ptr_act.mode == PTR_ACT_MOVE) {
-        g_ptr_act.mode = PTR_ACT_NONE;
-    }
+    cancel_window_manipulation_if_active(0);
 }
 
 void input_release_active_action(int32_t px, int32_t py) {
     (void)px;
     (void)py;
-    if (g_drag_session.active || dragging || g_ptr_act.mode == PTR_ACT_MOVE) {
-        drag_end();
-    }
-    dragging = 0U;
-    resizing = 0U;
-    drag_id = 0U;
-    resize_id = 0U;
-    g_ptr_act.mode = PTR_ACT_NONE;
-    g_ptr_act.win_id = -1;
-    g_ptr_act.start_px = 0;
-    g_ptr_act.start_py = 0;
-    g_ptr_act.orig_x = 0;
-    g_ptr_act.orig_y = 0;
-    g_ptr_act.orig_w = 0;
-    g_ptr_act.orig_h = 0;
+    cancel_window_manipulation_if_active(0);
 }
 
 static void resize_begin(int32_t win_id, int32_t px, int32_t py) {
@@ -99,14 +104,14 @@ static void resize_begin(int32_t win_id, int32_t px, int32_t py) {
     if (!w || w->minimized) {
         return;
     }
-    g_ptr_act.mode = PTR_ACT_RESIZE;
-    g_ptr_act.win_id = win_id;
-    g_ptr_act.start_px = px;
-    g_ptr_act.start_py = py;
-    g_ptr_act.orig_x = (int32_t)w->x;
-    g_ptr_act.orig_y = (int32_t)w->y;
-    g_ptr_act.orig_w = (int32_t)w->w;
-    g_ptr_act.orig_h = (int32_t)w->h;
+    g_manip.active_mode = MANIP_RESIZE;
+    g_manip.target_win_id = win_id;
+    g_manip.anchor_px = px;
+    g_manip.anchor_py = py;
+    g_manip.saved_x = (int32_t)w->x;
+    g_manip.saved_y = (int32_t)w->y;
+    g_manip.saved_w = (int32_t)w->w;
+    g_manip.saved_h = (int32_t)w->h;
     resizing = 1U;
     resize_id = (uint32_t)win_id;
 }
@@ -121,19 +126,20 @@ static void resize_window_step(int32_t px, int32_t py, int32_t scr_w, int32_t sc
     int32_t nh;
     int32_t max_w;
     int32_t max_h;
-    if (g_ptr_act.mode != PTR_ACT_RESIZE) {
+    if (g_manip.active_mode != MANIP_RESIZE) {
         return;
     }
-    w = window_slot_active(g_ptr_act.win_id);
+    w = window_slot_active(g_manip.target_win_id);
     if (!w || w->minimized) {
+        cancel_window_manipulation_if_active(0);
         return;
     }
     old_x = (int32_t)w->x;
     old_y = (int32_t)w->y;
     old_w = (int32_t)w->w;
     old_h = window_current_height(w);
-    nw = g_ptr_act.orig_w + (px - g_ptr_act.start_px);
-    nh = g_ptr_act.orig_h + (py - g_ptr_act.start_py);
+    nw = g_manip.saved_w + (px - g_manip.anchor_px);
+    nh = g_manip.saved_h + (py - g_manip.anchor_py);
     max_w = scr_w - (int32_t)w->x - 4;
     max_h = scr_h - dock_h - 8 - (int32_t)w->y;
     nw = paint_clamp_i32(nw, 160, max_w > 160 ? max_w : 160);
@@ -146,7 +152,7 @@ static void resize_window_step(int32_t px, int32_t py, int32_t scr_w, int32_t sc
     w->maximized = 0U;
     surface_mark_dirty(old_x, old_y, old_w, old_h);
     surface_mark_dirty((int32_t)w->x, (int32_t)w->y, (int32_t)w->w, window_current_height(w));
-    if ((uint32_t)g_ptr_act.win_id == term_id) {
+    if ((uint32_t)g_manip.target_win_id == term_id) {
         sync_terminal_viewport_preserve_text();
     }
 }
@@ -156,11 +162,14 @@ static void handle_window_chrome_action(int32_t win_id, uint32_t hit_kind, int32
     if (!w) {
         return;
     }
+    if (g_manip.active_mode != MANIP_NONE && g_manip.target_win_id != win_id) {
+        cancel_window_manipulation_if_active(1);
+    }
     (void)widget_focus_set((uint32_t)win_id);
     (void)widget_raise((uint32_t)win_id);
     if (hit_kind == GUI_HIT_CLOSE) {
         if ((uint32_t)win_id != term_id) {
-            (void)gui_window_close((uint32_t)win_id);
+            close_window_and_refocus(win_id);
             if ((uint32_t)win_id == about_id) {
                 about_id = 0xFFFFFFFFU;
             }
@@ -180,8 +189,6 @@ static void handle_window_chrome_action(int32_t win_id, uint32_t hit_kind, int32
         return;
     }
     if (hit_kind == GUI_HIT_TITLE) {
-        dragging = 1U;
-        drag_id = (uint32_t)win_id;
         drag_begin(win_id, px, py);
     }
 }
@@ -190,6 +197,9 @@ static void dock_activate_window(uint32_t id) {
     struct gui_window *w = window_slot_active((int32_t)id);
     if (!w) {
         return;
+    }
+    if (g_manip.active_mode != MANIP_NONE) {
+        cancel_window_manipulation_if_active(1);
     }
     if (w->minimized) {
         (void)gui_window_minimize(id);
@@ -247,6 +257,9 @@ void gui_desktop_input_mouse(int32_t x, int32_t y, uint8_t buttons) {
                 handle_window_chrome_action((int32_t)id, hit, x, y);
                 gui_desktop_present_damage();
             } else {
+                if (g_manip.active_mode != MANIP_NONE) {
+                    cancel_window_manipulation_if_active(1);
+                }
                 if (libgui_desktop_hit(&desktop_layer, x, y)) {
                     (void)damage_add_rect(px, py, 1ULL, 1ULL);
                     gui_desktop_present_damage();
@@ -254,11 +267,11 @@ void gui_desktop_input_mouse(int32_t x, int32_t y, uint8_t buttons) {
             }
         }
     }
-    if ((dragging || g_ptr_act.mode == PTR_ACT_MOVE) && (buttons & 1U) != 0U) {
+    if (g_manip.active_mode == MANIP_MOVE && (buttons & 1U) != 0U) {
         drag_update(x, y, (int32_t)DESKTOP_BAR_H, (int32_t)fb.width, (int32_t)fb.height);
         gui_desktop_present_damage();
     }
-    if ((resizing || g_ptr_act.mode == PTR_ACT_RESIZE) && (buttons & 1U) != 0U) {
+    if (g_manip.active_mode == MANIP_RESIZE && (buttons & 1U) != 0U) {
         resize_window_step(x, y, (int32_t)fb.width, (int32_t)fb.height, (int32_t)DESKTOP_DOCK_H);
         gui_desktop_present_damage();
     }
@@ -273,7 +286,7 @@ int gui_desktop_scancode(uint8_t scancode, uint8_t alt) {
         return 0;
     }
     if (scancode == 0x01U) {
-        input_release_active_action(libgui_pointer_x(), libgui_pointer_y());
+        cancel_window_manipulation_if_active(1);
         return 1;
     }
     if (scancode == 0x3BU) {
@@ -289,6 +302,9 @@ int gui_desktop_scancode(uint8_t scancode, uint8_t alt) {
         return 1;
     }
     if (scancode == 0x0FU && alt != 0U) {
+        if (g_manip.active_mode != MANIP_NONE) {
+            cancel_window_manipulation_if_active(1);
+        }
         (void)gui_window_cycle();
         gui_desktop_present_damage();
         return 1;

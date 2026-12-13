@@ -2,6 +2,7 @@
 #define CORE_GUI_PAINT_H
 
 #include <stdint.h>
+#include "surface.h"
 
 typedef struct {
     int32_t x;
@@ -21,6 +22,7 @@ void paint_span_filtered(int32_t win_id, int32_t rx, int32_t ry, int32_t rw, int
 void paint_span_unoccluded(int32_t win_id, int32_t rx, int32_t ry, int32_t rw, int32_t rh, int32_t dx, int32_t dy,
                            int32_t dw, int32_t dh, uint32_t color);
 void paint_scene_damage_front_to_back(int32_t dx, int32_t dy, int32_t dw, int32_t dh, int32_t force_full);
+void paint_layer_region_front_priority(span_box_t region, int32_t layer_owner_win_id, uint32_t fill_color);
 void paint_damage_span_ex(int32_t dx, int32_t dy, int32_t dw, int32_t dh, int32_t force_full);
 void paint_damage_span(int32_t dx, int32_t dy, int32_t dw, int32_t dh);
 void draw_str_clipped(int32_t x, int32_t y, const char *text, uint32_t fg, uint32_t bg, int32_t cx, int32_t cy,

@@ -16,6 +16,16 @@ struct gui_rect {
     uint64_t h;
 };
 
+typedef struct {
+    int32_t x;
+    int32_t y;
+    int32_t w;
+    int32_t h;
+} span_box_t;
+
+void surface_queue_rect_dedup(span_box_t *list, int32_t *count, int32_t *full_flag, int32_t max_items,
+                              span_box_t cand, int32_t sw, int32_t sh);
+
 void compositor_reset(void);
 void surface_extent(uint64_t *width, uint64_t *height, uint64_t *pitch, uint64_t *bpp);
 int surface_intersect(struct gui_rect a, struct gui_rect b, struct gui_rect *out);

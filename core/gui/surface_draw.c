@@ -1,5 +1,69 @@
 #include "surface_internal.h"
 
+static int32_t sbox_min(int32_t a, int32_t b) {
+    return a < b ? a : b;
+}
+
+static int32_t sbox_max(int32_t a, int32_t b) {
+    return a > b ? a : b;
+}
+
+static int sbox_contains_box(span_box_t outer, span_box_t inner) {
+    if (outer.w <= 0 || outer.h <= 0 || inner.w <= 0 || inner.h <= 0) {
+        return 0;
+    }
+    return (inner.x >= outer.x && inner.y >= outer.y && inner.x + inner.w <= outer.x + outer.w &&
+            inner.y + inner.h <= outer.y + outer.h)
+               ? 1
+               : 0;
+}
+
+static int sbox_identical(span_box_t a, span_box_t b) {
+    return (a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h) ? 1 : 0;
+}
+
+void surface_queue_rect_dedup(span_box_t *list, int32_t *count, int32_t *full_flag, int32_t max_items,
+                              span_box_t cand, int32_t sw, int32_t sh) {
+    int32_t x0;
+    int32_t y0;
+    int32_t x1;
+    int32_t y1;
+    int32_t i;
+    span_box_t norm;
+    if (!list || !count || !full_flag || max_items <= 0 || sw <= 0 || sh <= 0) {
+        return;
+    }
+    if (cand.w <= 0 || cand.h <= 0) {
+        return;
+    }
+    x0 = sbox_max(0, cand.x);
+    y0 = sbox_max(0, cand.y);
+    x1 = sbox_min(sw, cand.x + cand.w);
+    y1 = sbox_min(sh, cand.y + cand.h);
+    if (x1 <= x0 || y1 <= y0) {
+        return;
+    }
+    norm.x = x0;
+    norm.y = y0;
+    norm.w = x1 - x0;
+    norm.h = y1 - y0;
+    for (i = 0; i < *count; i++) {
+        if (sbox_identical(list[i], norm) || sbox_contains_box(list[i], norm)) {
+            return;
+        }
+        if (sbox_contains_box(norm, list[i])) {
+            list[i] = norm;
+            return;
+        }
+    }
+    if (*count < max_items) {
+        list[*count] = norm;
+        *count += 1;
+    } else {
+        *full_flag = 1;
+    }
+}
+
 int rects_tightly_mergeable(struct gui_rect a, struct gui_rect b) {
     uint64_t ax1;
     uint64_t ay1;
@@ -92,10 +156,12 @@ int damage_add_rect(uint64_t x, uint64_t y, uint64_t w, uint64_t h) {
 void surface_mark_dirty(int32_t x, int32_t y, int32_t w, int32_t h) {
     uint64_t sw;
     uint64_t sh;
-    int32_t x0;
-    int32_t y0;
-    int32_t x1;
-    int32_t y1;
+    span_box_t boxes[GUI_DIRTY_MAX];
+    span_box_t cand;
+    int32_t count;
+    int32_t full_flag;
+    int32_t i;
+    int32_t prev_count;
     if (w <= 0 || h <= 0) {
         return;
     }
@@ -106,32 +172,39 @@ void surface_mark_dirty(int32_t x, int32_t y, int32_t w, int32_t h) {
     if (sw == 0ULL || sh == 0ULL) {
         return;
     }
-    x0 = x < 0 ? 0 : x;
-    y0 = y < 0 ? 0 : y;
-    x1 = x + w;
-    y1 = y + h;
-    if (x1 < 0 || y1 < 0) {
-        return;
+    count = 0;
+    full_flag = 0;
+    prev_count = (int32_t)dirty_count;
+    for (i = 0; i < prev_count && i < (int32_t)GUI_DIRTY_MAX; i++) {
+        boxes[i].x = (int32_t)dirty_list[i].x;
+        boxes[i].y = (int32_t)dirty_list[i].y;
+        boxes[i].w = (int32_t)dirty_list[i].w;
+        boxes[i].h = (int32_t)dirty_list[i].h;
+        count += 1;
     }
-    if ((uint64_t)x0 >= sw || (uint64_t)y0 >= sh) {
-        return;
-    }
-    if ((uint64_t)x1 > sw) {
-        x1 = (int32_t)sw;
-    }
-    if ((uint64_t)y1 > sh) {
-        y1 = (int32_t)sh;
-    }
-    if (x1 <= x0 || y1 <= y0) {
-        return;
-    }
-    if (dirty_count >= GUI_DIRTY_MAX) {
+    cand.x = x;
+    cand.y = y;
+    cand.w = w;
+    cand.h = h;
+    surface_queue_rect_dedup(boxes, &count, &full_flag, (int32_t)GUI_DIRTY_MAX, cand, (int32_t)sw, (int32_t)sh);
+    if (full_flag) {
         dirty_list[0] = surface_bounds();
         dirty_count = 1U;
         damage_full = 1U;
         return;
     }
-    (void)damage_add_rect((uint64_t)x0, (uint64_t)y0, (uint64_t)(x1 - x0), (uint64_t)(y1 - y0));
+    if (count <= prev_count) {
+        dirty_count = (uint32_t)count;
+        for (i = 0; i < count; i++) {
+            dirty_list[i].x = (uint64_t)boxes[i].x;
+            dirty_list[i].y = (uint64_t)boxes[i].y;
+            dirty_list[i].w = (uint64_t)boxes[i].w;
+            dirty_list[i].h = (uint64_t)boxes[i].h;
+        }
+        return;
+    }
+    (void)damage_add_rect((uint64_t)boxes[count - 1].x, (uint64_t)boxes[count - 1].y,
+                          (uint64_t)boxes[count - 1].w, (uint64_t)boxes[count - 1].h);
 }
 
 int damage_add_span(uint64_t x, uint64_t y, uint64_t w) {

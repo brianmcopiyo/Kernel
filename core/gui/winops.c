@@ -91,6 +91,91 @@ void window_focus_and_raise_clean(int32_t target_id) {
     mark_window_footprint_dirty(target);
 }
 
+int32_t pick_next_focusable_window(int32_t exclude_id) {
+    int32_t best_id = -1;
+    uint32_t best_z = 0U;
+    int32_t i;
+    for (i = 0; i < (int32_t)GUI_WINDOW_MAX; i++) {
+        struct gui_window *w;
+        if (i == exclude_id) {
+            continue;
+        }
+        w = window_slot_active(i);
+        if (!w || w->minimized) {
+            continue;
+        }
+        if (best_id < 0 || w->z > best_z) {
+            best_id = i;
+            best_z = w->z;
+        }
+    }
+    if (best_id >= 0) {
+        return best_id;
+    }
+    for (i = 0; i < (int32_t)GUI_WINDOW_MAX; i++) {
+        struct gui_window *w;
+        if (i == exclude_id) {
+            continue;
+        }
+        w = window_slot_active(i);
+        if (w) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+void window_close_slot(int32_t win_id) {
+    if (win_id < 0 || (uint32_t)win_id >= GUI_WINDOW_MAX || windows[win_id].used == 0U) {
+        return;
+    }
+    windows[win_id].used = 0U;
+    windows[win_id].focused = 0U;
+    windows[win_id].minimized = 0U;
+    windows[win_id].maximized = 0U;
+    windows[win_id].z = 0U;
+    windows[win_id].x = 0ULL;
+    windows[win_id].y = 0ULL;
+    windows[win_id].w = 0ULL;
+    windows[win_id].h = 0ULL;
+    windows[win_id].rest_x = 0ULL;
+    windows[win_id].rest_y = 0ULL;
+    windows[win_id].rest_w = 0ULL;
+    windows[win_id].rest_h = 0ULL;
+    if (window_count > 0U) {
+        window_count = window_count - 1U;
+    }
+    if (focus_id == (uint32_t)win_id) {
+        focus_id = 0U;
+    }
+}
+
+void close_window_and_refocus(int32_t win_id) {
+    struct gui_window *w = window_slot_active(win_id);
+    int32_t wx;
+    int32_t wy;
+    int32_t ww;
+    int32_t wh;
+    int32_t was_focused;
+    int32_t next_id;
+    if (!w) {
+        return;
+    }
+    wx = (int32_t)w->x;
+    wy = (int32_t)w->y;
+    ww = (int32_t)w->w;
+    wh = window_current_height(w);
+    was_focused = w->focused ? 1 : 0;
+    window_close_slot(win_id);
+    surface_mark_dirty(wx, wy, ww, wh);
+    if (was_focused) {
+        next_id = pick_next_focusable_window(win_id);
+        if (next_id >= 0) {
+            window_focus_and_raise_clean(next_id);
+        }
+    }
+}
+
 static void window_restore_clamped(struct gui_window *w, int32_t scr_w, int32_t scr_h, int32_t bar_h, int32_t dock_h) {
     int32_t rw;
     int32_t rh;
@@ -377,12 +462,22 @@ int widget_window_minimize(uint32_t id) {
     wy = (int32_t)w->y;
     ww = (int32_t)w->w;
     if (w->minimized == 0U) {
+        int32_t was_focused = w->focused ? 1 : 0;
         w->rest_x = w->x;
         w->rest_y = w->y;
         w->rest_w = w->w;
         w->rest_h = w->h;
         w->minimized = 1U;
         w->maximized = 0U;
+        w->focused = 0U;
+        if (was_focused) {
+            int32_t next_id = pick_next_focusable_window((int32_t)id);
+            if (next_id >= 0) {
+                window_focus_and_raise_clean(next_id);
+            } else if (focus_id == id) {
+                focus_id = 0U;
+            }
+        }
     } else {
         w->minimized = 0U;
         window_focus_and_raise_clean((int32_t)id);
@@ -438,36 +533,11 @@ int widget_window_toggle_max(uint32_t id) {
 }
 
 int widget_window_close(uint32_t id) {
-    uint32_t i;
     if (id >= GUI_WINDOW_MAX || windows[id].used == 0U) {
         gui_set_status(GUI_STATUS_RANGE);
         return -1;
     }
-    mark_window_footprint_dirty(&windows[id]);
-    windows[id].used = 0U;
-    windows[id].focused = 0U;
-    windows[id].minimized = 0U;
-    windows[id].maximized = 0U;
-    windows[id].z = 0U;
-    windows[id].x = 0ULL;
-    windows[id].y = 0ULL;
-    windows[id].w = 0ULL;
-    windows[id].h = 0ULL;
-    windows[id].rest_x = 0ULL;
-    windows[id].rest_y = 0ULL;
-    windows[id].rest_w = 0ULL;
-    windows[id].rest_h = 0ULL;
-    if (window_count > 0U) {
-        window_count = window_count - 1U;
-    }
-    if (focus_id == id) {
-        focus_id = 0U;
-        for (i = 0U; i < GUI_WINDOW_MAX; i++) {
-            if (windows[i].used) {
-                return widget_raise(i);
-            }
-        }
-    }
+    close_window_and_refocus((int32_t)id);
     gui_set_status(GUI_STATUS_OK);
     return 0;
 }

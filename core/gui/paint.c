@@ -218,6 +218,18 @@ void paint_desktop_front_priority(const z_entry_t *order, int32_t win_count, fb_
     (void)sh;
 }
 
+void paint_layer_region_front_priority(span_box_t region, int32_t layer_owner_win_id, uint32_t fill_color) {
+    ui_rect_t clip;
+    if (region.w <= 0 || region.h <= 0) {
+        return;
+    }
+    clip.x = region.x;
+    clip.y = region.y;
+    clip.w = region.w;
+    clip.h = region.h;
+    paint_span_filtered(layer_owner_win_id, region.x, region.y, region.w, region.h, clip, fill_color);
+}
+
 void paint_scene_damage_front_to_back(int32_t dx, int32_t dy, int32_t dw, int32_t dh, int32_t force_full) {
     fb_rect_t clip;
     int32_t win_count;
