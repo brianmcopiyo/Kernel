@@ -252,6 +252,9 @@ int shell_execute_line(const char *line) {
 }
 
 void shell_handle_char(char c) {
+    if (g_len8 >= sizeof(g_line8)) {
+        g_len8 = sizeof(g_line8) - 1U;
+    }
     if (c == '\r' || c == '\n') {
         console_putc('\n');
         g_line8[g_len8] = '\0';

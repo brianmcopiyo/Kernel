@@ -6,6 +6,8 @@
 #include "net.h"
 #include "audit.h"
 #include "ipc.h"
+#include "term.h"
+#include "video.h"
 
 static uint8_t core8_last_status = CORE8_STATUS_OK;
 static uint8_t core8_last_faults = 0;
@@ -129,7 +131,11 @@ int core8_check(void) {
     if (sync8_held() > 1U ||
         con8_echo() > CON8_ECHO_ON ||
         con8_verbosity() > CON8_VERB_LOUD ||
-        ipc8_status() > IPC8_STATUS_HELD) {
+        ipc8_status() > IPC8_STATUS_HELD ||
+        !term8_cursor_ok(term8_cursor_row(), term8_cursor_col()) ||
+        vid8_cursor_row() >= VID8_ROWS ||
+        vid8_cursor_col() >= VID8_COLS ||
+        term8_hist_count() > TERM8_HIST_CAP) {
         faults = (uint8_t)(faults + 1U);
     } else {
         mask = (uint8_t)(mask | CORE8_BIT_IPC);

@@ -41,6 +41,7 @@ uint8_t term8_scrolls(void);
 uint8_t term8_status(void);
 int term8_set_flags(uint8_t flags);
 int term8_set_level(uint8_t level);
+int term8_cursor_ok(uint8_t row, uint8_t col);
 int term8_set_cursor(uint8_t row, uint8_t col);
 int term8_clear(void);
 int term8_put(uint8_t ch);

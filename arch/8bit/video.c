@@ -231,6 +231,10 @@ int type8_set_origin(uint8_t origin_x, uint8_t origin_y) {
     if (!vid8_priv_ok()) {
         return -1;
     }
+    if (origin_x >= VID8_COLS || origin_y >= VID8_ROWS) {
+        vid8_last_status = VID8_STATUS_RANGE;
+        return -1;
+    }
     type8_m.origin_x8 = origin_x;
     type8_m.origin_y8 = origin_y;
     vid8_last_status = VID8_STATUS_OK;
@@ -273,6 +277,9 @@ int vid8_self_test(void) {
     }
     if (type8_set_origin(TYPE8_ORIGIN_X_DEFAULT, TYPE8_ORIGIN_Y_DEFAULT) != 0 ||
         type8_origin_x() != TYPE8_ORIGIN_X_DEFAULT) {
+        return -1;
+    }
+    if (type8_set_origin(VID8_COLS, 0U) == 0) {
         return -1;
     }
     if (vid8_set_cursor(VID8_ROWS, 0U) == 0) {

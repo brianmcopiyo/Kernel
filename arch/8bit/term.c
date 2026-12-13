@@ -166,11 +166,20 @@ int term8_set_level(uint8_t level) {
     return 0;
 }
 
+int term8_cursor_ok(uint8_t row, uint8_t col) {
+    uint16_t idx;
+    if (row >= TERM8_ROWS || col >= TERM8_COLS) {
+        return 0;
+    }
+    idx = (uint16_t)row * TERM8_COLS + col;
+    return (idx < TERM8_CELLS) ? 1 : 0;
+}
+
 int term8_set_cursor(uint8_t row, uint8_t col) {
     if (!term8_priv_ok()) {
         return -1;
     }
-    if (row >= TERM8_ROWS || col >= TERM8_COLS) {
+    if (!term8_cursor_ok(row, col)) {
         term8_last_status = TERM8_STATUS_RANGE;
         return -1;
     }
@@ -296,14 +305,16 @@ int term8_hint(uint8_t prefix, uint8_t *hits) {
     if (!term8_priv_ok()) {
         return -1;
     }
+    if (!hits) {
+        term8_last_status = TERM8_STATUS_RANGE;
+        return -1;
+    }
     for (i = 0; i < TERM8_HINT_CAP; i++) {
         if (term8_catalog[i] == prefix) {
             count = (uint8_t)(count + 1U);
         }
     }
-    if (hits) {
-        *hits = count;
-    }
+    *hits = count;
     term8_last_status = TERM8_STATUS_OK;
     return 0;
 }
@@ -311,6 +322,9 @@ int term8_hint(uint8_t prefix, uint8_t *hits) {
 int term8_hist_push(uint8_t code) {
     if (!term8_priv_ok()) {
         return -1;
+    }
+    if (term8_hist_len > TERM8_HIST_CAP) {
+        term8_hist_len = TERM8_HIST_CAP;
     }
     if (term8_hist_len < TERM8_HIST_CAP) {
         term8_hist[term8_hist_len] = code;
@@ -416,7 +430,11 @@ int term8_self_test(void) {
     if (term8_put('\b') != 0) {
         return -1;
     }
-    if (term8_set_level(TERM8_LEVEL_ERROR + 1U) == 0) {
+        if (term8_set_level(TERM8_LEVEL_ERROR + 1U) == 0) {
+        return -1;
+    }
+    if (!term8_cursor_ok(term8_cursor_row(), term8_cursor_col()) ||
+        term8_cursor_ok(TERM8_ROWS, 0U)) {
         return -1;
     }
     return 0;

@@ -2,6 +2,9 @@
 
 
 int cmd8_sys(const char *line) {
+    if (!line) {
+        return 1;
+    }
     if (eq8(line, "arch") || eq8(line, "width")) {
         print_ident8();
         return 0;
