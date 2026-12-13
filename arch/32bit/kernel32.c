@@ -165,7 +165,7 @@ static int parse32_u32(const char *s, uint32_t *out) {
 
 static int builtin32_dispatch(const char *line) {
     if (eq32(line, "help")) {
-        console_puts("arch width page32 map32 bound32 exc32 pf32 sched32 tick32 sleep32 ring32 syscall32 blk32 fs32 net32 bus32 dma32 audit32 ipc32 sync32 drv32 core32 inv32 fb32 gpu32 type32 term32 store\n");
+        console_puts("arch width page32 map32 bound32 exc32 pf32 sched32 tick32 sleep32 ring32 syscall32 blk32 fs32 net32 bus32 dma32 audit32 ipc32 sync32 drv32 core32 inv32 fb32 gpu32 type32 term32 search32 theme32 filter32 table32 store\n");
         return 0;
     }
     (void)line;
@@ -778,6 +778,50 @@ int shell_execute_line(const char *line) {
         console_put_dec(term32_log_count());
         console_puts(" ch=");
         console_put_dec(term32_cell(TERM32_PAD_Y, TERM32_PAD_X)->ch);
+        console_puts(" status=");
+        console_put_dec(term32_status());
+        console_putc('\n');
+        return 0;
+    }
+    if (eq32(line, "search32")) {
+        uint32_t hits = 0;
+        (void)term32_search(3u, &hits);
+        console_puts("search32 hits=");
+        console_put_dec(hits);
+        console_puts(" logs=");
+        console_put_dec(term32_log_count());
+        console_puts(" status=");
+        console_put_dec(term32_status());
+        console_putc('\n');
+        return 0;
+    }
+    if (eq32(line, "theme32")) {
+        (void)term32_set_theme(TERM32_THEME_DEFAULT);
+        console_puts("theme32 id=");
+        console_put_dec(term32_theme());
+        console_puts(" ansi=");
+        console_put_dec((term32_flags() & TERM32_FLAG_ANSI) != 0u ? 1u : 0u);
+        console_puts(" fg=");
+        console_put_dec(term32_fg());
+        console_puts(" status=");
+        console_put_dec(term32_status());
+        console_putc('\n');
+        return 0;
+    }
+    if (eq32(line, "filter32")) {
+        (void)term32_set_filter(TERM32_LEVEL_INFO);
+        console_puts("filter32 min=");
+        console_put_dec(term32_filter());
+        console_puts(" tags=IDWETSF status=");
+        console_put_dec(term32_status());
+        console_putc('\n');
+        return 0;
+    }
+    if (eq32(line, "table32")) {
+        console_puts("table32 pad=");
+        console_put_dec(term32_table_pad(0u));
+        console_puts(" progress=");
+        console_put_dec(term32_progress(40u));
         console_puts(" status=");
         console_put_dec(term32_status());
         console_putc('\n');

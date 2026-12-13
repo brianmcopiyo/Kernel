@@ -427,6 +427,7 @@ FORBIDDEN_64BIT = [
     "type32_plot_char",
     "term32_init",
     "term32_self_test",
+    "term32_search",
 ]
 
 REQUIRED_64BIT = [
@@ -742,6 +743,9 @@ REQUIRED_32BIT = [
     "term32_put",
     "term32_log",
     "term32_set_flags",
+    "term32_search",
+    "term32_set_theme",
+    "term32_set_filter",
     "term32_self_test",
     "kmain",
     "shell_execute_line",
@@ -1397,6 +1401,13 @@ def main():
             ("term32", "logs=1"),
             ("term32", "ch=67"),
             ("term32", "status="),
+            ("search32", "search32 hits="),
+            ("theme32", "theme32 id=0"),
+            ("theme32", "ansi=1"),
+            ("filter32", "filter32 min=0"),
+            ("filter32", "tags=IDWETSF"),
+            ("table32", "table32 pad=16"),
+            ("table32", "progress=40"),
             ("arch", "self-ok"),
         ],
         self_check="self-ok",

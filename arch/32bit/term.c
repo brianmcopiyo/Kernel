@@ -107,6 +107,8 @@ void term32_init(void) {
     term32_st.dirty_rows = 0;
     term32_st.log_count = 0;
     term32_st.log_seq = 0;
+    term32_st.filter = TERM32_LEVEL_INFO;
+    term32_st.theme = TERM32_THEME_DEFAULT;
     term32_st.status = TERM32_STATUS_OK;
     term32_home();
 }
@@ -176,7 +178,7 @@ int term32_set_level(uint32_t level) {
     if (!term32_priv_ok()) {
         return -1;
     }
-    if (level > TERM32_LEVEL_ERROR) {
+    if (level > TERM32_LEVEL_FATAL) {
         term32_st.status = TERM32_STATUS_RANGE;
         return -1;
     }
@@ -303,15 +305,120 @@ int term32_put(uint32_t ch) {
     return 0;
 }
 
+uint32_t term32_tag(uint32_t level) {
+    if (level == TERM32_LEVEL_INFO) {
+        return 'I';
+    }
+    if (level == TERM32_LEVEL_DEBUG) {
+        return 'D';
+    }
+    if (level == TERM32_LEVEL_WARN) {
+        return 'W';
+    }
+    if (level == TERM32_LEVEL_ERROR) {
+        return 'E';
+    }
+    if (level == TERM32_LEVEL_TRACE) {
+        return 'T';
+    }
+    if (level == TERM32_LEVEL_SUCCESS) {
+        return 'S';
+    }
+    if (level == TERM32_LEVEL_FATAL) {
+        return 'F';
+    }
+    return '?';
+}
+
+int term32_set_filter(uint32_t min_level) {
+    if (!term32_priv_ok()) {
+        return -1;
+    }
+    if (min_level > TERM32_LEVEL_FATAL) {
+        term32_st.status = TERM32_STATUS_RANGE;
+        return -1;
+    }
+    term32_st.filter = min_level;
+    term32_st.status = TERM32_STATUS_OK;
+    return 0;
+}
+
+uint32_t term32_filter(void) {
+    return term32_st.filter;
+}
+
+int term32_search(uint32_t code, uint32_t *hits) {
+    uint32_t i;
+    uint32_t count = 0;
+    if (!term32_priv_ok()) {
+        return -1;
+    }
+    for (i = 0; i < TERM32_LOG_CAP; i++) {
+        if (term32_log_ring[i].used && term32_log_ring[i].code == code) {
+            count = count + 1U;
+        }
+    }
+    if (hits) {
+        *hits = count;
+    }
+    term32_st.status = TERM32_STATUS_OK;
+    return 0;
+}
+
+int term32_set_theme(uint32_t theme) {
+    if (!term32_priv_ok()) {
+        return -1;
+    }
+    if (theme > TERM32_THEME_GREEN) {
+        term32_st.status = TERM32_STATUS_RANGE;
+        return -1;
+    }
+    term32_st.theme = theme;
+    if (theme == TERM32_THEME_AMBER) {
+        term32_st.fg = 14U;
+    } else if (theme == TERM32_THEME_GREEN) {
+        term32_st.fg = 10U;
+    } else {
+        term32_st.fg = 7U;
+    }
+    term32_st.status = TERM32_STATUS_OK;
+    return 0;
+}
+
+uint32_t term32_theme(void) {
+    return term32_st.theme;
+}
+
+uint32_t term32_table_pad(uint32_t width) {
+    if (width == 0U) {
+        return TERM32_TABLE_WIDTH;
+    }
+    if (width > TERM32_COLS) {
+        return TERM32_COLS;
+    }
+    return width;
+}
+
+uint32_t term32_progress(uint32_t percent) {
+    if (percent > 100U) {
+        return 100U;
+    }
+    return percent;
+}
+
 int term32_log(uint32_t level, uint32_t code) {
     uint32_t idx;
     uint32_t prefix;
     if (!term32_priv_ok()) {
         return -1;
     }
-    if (level > TERM32_LEVEL_ERROR) {
+    if (level > TERM32_LEVEL_FATAL) {
         term32_st.status = TERM32_STATUS_RANGE;
         return -1;
+    }
+    if (level < term32_st.filter) {
+        term32_st.status = TERM32_STATUS_OK;
+        return 0;
     }
     term32_st.level = level;
     term32_st.log_seq = (uint32_t)(term32_st.log_seq + 1U);
@@ -323,15 +430,7 @@ int term32_log(uint32_t level, uint32_t code) {
     if (term32_st.log_count < TERM32_LOG_CAP) {
         term32_st.log_count = (uint32_t)(term32_st.log_count + 1U);
     }
-    if (level == TERM32_LEVEL_INFO) {
-        prefix = 'I';
-    } else if (level == TERM32_LEVEL_DEBUG) {
-        prefix = 'D';
-    } else if (level == TERM32_LEVEL_WARN) {
-        prefix = 'W';
-    } else {
-        prefix = 'E';
-    }
+    prefix = term32_tag(level);
     if (term32_put(prefix) != 0) {
         return -1;
     }
@@ -400,6 +499,21 @@ int term32_self_test(void) {
     }
     if (term32_set_cursor(TERM32_ROWS, 0U) == 0) {
         return -1;
+    }
+    {
+        uint32_t hits = 0;
+        if (term32_search(3U, &hits) != 0 || hits == 0U) {
+            return -1;
+        }
+        if (term32_set_theme(TERM32_THEME_DEFAULT) != 0 || term32_progress(150U) != 100U) {
+            return -1;
+        }
+        if (term32_table_pad(0U) != TERM32_TABLE_WIDTH || term32_tag(TERM32_LEVEL_FATAL) != 'F') {
+            return -1;
+        }
+        if (term32_set_filter(TERM32_LEVEL_INFO) != 0) {
+            return -1;
+        }
     }
     return 0;
 }

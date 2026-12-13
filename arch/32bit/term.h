@@ -16,6 +16,13 @@
 #define TERM32_LEVEL_DEBUG 1U
 #define TERM32_LEVEL_WARN 2U
 #define TERM32_LEVEL_ERROR 3U
+#define TERM32_LEVEL_TRACE 4U
+#define TERM32_LEVEL_SUCCESS 5U
+#define TERM32_LEVEL_FATAL 6U
+#define TERM32_TABLE_WIDTH 16U
+#define TERM32_THEME_DEFAULT 0U
+#define TERM32_THEME_AMBER 1U
+#define TERM32_THEME_GREEN 2U
 
 #define TERM32_FLAG_WRAP 1U
 #define TERM32_FLAG_SCROLL 2U
@@ -51,6 +58,8 @@ struct term32_state {
     uint32_t dirty_rows;
     uint32_t log_count;
     uint32_t log_seq;
+    uint32_t filter;
+    uint32_t theme;
     uint32_t status;
 };
 
@@ -75,6 +84,14 @@ int term32_set_cursor(uint32_t row, uint32_t col);
 int term32_clear(void);
 int term32_put(uint32_t ch);
 int term32_log(uint32_t level, uint32_t code);
+uint32_t term32_tag(uint32_t level);
+int term32_set_filter(uint32_t min_level);
+uint32_t term32_filter(void);
+int term32_search(uint32_t code, uint32_t *hits);
+int term32_set_theme(uint32_t theme);
+uint32_t term32_theme(void);
+uint32_t term32_table_pad(uint32_t width);
+uint32_t term32_progress(uint32_t percent);
 int term32_row_dirty(uint32_t row);
 const struct term32_cell *term32_cell(uint32_t row, uint32_t col);
 const struct term32_log_entry *term32_log_get(uint32_t index);
