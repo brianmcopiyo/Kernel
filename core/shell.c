@@ -1437,9 +1437,7 @@ static void print_prompt(void) {
     }
     shell_set_color_role(COLOR_COMMAND);
     console_puts(user);
-    console_puts("@kernel");
-    shell_set_color_role(COLOR_FLAG);
-    console_puts(":");
+    console_puts("@kernel:");
     shell_set_color_role(COLOR_DATA);
     console_puts(cwd);
     shell_set_color_role(COLOR_FLAG);
