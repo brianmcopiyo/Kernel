@@ -2,6 +2,7 @@
 #include "priv.h"
 #include "ipc.h"
 #include "video.h"
+#include "interrupt.h"
 
 static struct term16_cell term16_buf[TERM16_CELLS];
 static struct term16_state term16_st;
@@ -170,11 +171,28 @@ int term16_set_level(uint16_t level) {
     return 0;
 }
 
+int term16_offset_ok(uint16_t row, uint16_t col) {
+    uint32_t idx;
+    uint32_t off;
+    if (row >= TERM16_ROWS || col >= TERM16_COLS) {
+        return 0;
+    }
+    idx = (uint32_t)row * TERM16_COLS + col;
+    if (idx >= TERM16_CELLS) {
+        return 0;
+    }
+    off = idx * 2U;
+    if (off > 0xFFFFU) {
+        return 0;
+    }
+    return interrupt16_linear_ok(variant_segment_address(term16_st.segment, (uint16_t)off)) ? 1 : 0;
+}
+
 int term16_set_cursor(uint16_t row, uint16_t col) {
     if (!term16_priv_ok()) {
         return -1;
     }
-    if (row >= TERM16_ROWS || col >= TERM16_COLS) {
+    if (!term16_offset_ok(row, col)) {
         term16_st.status = TERM16_STATUS_RANGE;
         return -1;
     }
@@ -308,14 +326,16 @@ int term16_complete(uint16_t prefix, uint16_t *hits) {
     if (!term16_priv_ok()) {
         return -1;
     }
+    if (!hits) {
+        term16_st.status = TERM16_STATUS_RANGE;
+        return -1;
+    }
     for (i = 0; i < TERM16_HINT_CAP; i++) {
         if (term16_catalog[i] == prefix) {
             count = (uint16_t)(count + 1U);
         }
     }
-    if (hits) {
-        *hits = count;
-    }
+    *hits = count;
     term16_st.status = TERM16_STATUS_OK;
     return 0;
 }

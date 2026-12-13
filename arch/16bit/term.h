@@ -61,6 +61,7 @@ uint16_t term16_segment(void);
 uint16_t term16_offset(void);
 int term16_set_flags(uint16_t flags);
 int term16_set_level(uint16_t level);
+int term16_offset_ok(uint16_t row, uint16_t col);
 int term16_set_cursor(uint16_t row, uint16_t col);
 int term16_clear(void);
 int term16_put(uint16_t ch);

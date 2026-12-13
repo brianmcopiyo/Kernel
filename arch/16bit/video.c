@@ -8,7 +8,7 @@ static uint16_t vid16_last_status = VID16_STATUS_OK;
 static struct type16_metrics type16_m;
 
 static void type16_recompute(void) {
-    type16_m.char_adv16 = (uint16_t)(type16_m.glyph_w + type16_m.char_gap16);
+    type16_m.char_adv16 = variant_offset16_add_sat(type16_m.glyph_w, type16_m.char_gap16);
     if (type16_m.word_adv16 < type16_m.char_adv16) {
         type16_m.word_adv16 = type16_m.char_adv16;
     }
@@ -76,7 +76,10 @@ int vid16_range_ok(uint16_t segment, uint16_t offset, uint16_t bytes) {
     if (bytes == 0U) {
         return 0;
     }
-    linear = ((uint32_t)segment << 4) + (uint32_t)offset;
+    if (!variant_segment_fits(segment, offset)) {
+        return 0;
+    }
+    linear = variant_segment_address(segment, offset);
     end = linear + (uint32_t)bytes;
     if (linear > VID16_ADDR_LIMIT || end < linear || end - 1U > VID16_ADDR_LIMIT) {
         return 0;
@@ -88,6 +91,9 @@ int vid16_range_ok(uint16_t segment, uint16_t offset, uint16_t bytes) {
 }
 
 int vid16_set_mode(uint16_t mode) {
+    uint16_t rows;
+    uint16_t cols;
+    uint16_t segment;
     if (priv16_is_user()) {
         vid16_last_status = VID16_STATUS_DENIED;
         return -1;
@@ -96,27 +102,30 @@ int vid16_set_mode(uint16_t mode) {
         vid16_last_status = VID16_STATUS_BADMODE;
         return -1;
     }
-    vid16_state.mode = mode;
     if (mode == VID16_MODE_TEXT40) {
-        vid16_state.cols = 40U;
-        vid16_state.rows = 25U;
-        vid16_state.segment = 0xB800U;
+        cols = 40U;
+        rows = 25U;
+        segment = 0xB800U;
     } else if (mode == VID16_MODE_TEXT80) {
-        vid16_state.cols = 80U;
-        vid16_state.rows = 25U;
-        vid16_state.segment = 0xB800U;
+        cols = 80U;
+        rows = 25U;
+        segment = 0xB800U;
     } else {
-        vid16_state.cols = 320U;
-        vid16_state.rows = 200U;
-        vid16_state.segment = 0xB800U;
+        cols = 320U;
+        rows = 200U;
+        segment = 0xB800U;
     }
-    vid16_state.offset = 0U;
-    vid16_state.cursor_row = 0U;
-    vid16_state.cursor_col = 0U;
-    if (!vid16_range_ok(vid16_state.segment, vid16_state.offset, 2U)) {
+    if (!vid16_range_ok(segment, 0U, 2U)) {
         vid16_last_status = VID16_STATUS_RANGE;
         return -1;
     }
+    vid16_state.mode = mode;
+    vid16_state.cols = cols;
+    vid16_state.rows = rows;
+    vid16_state.segment = segment;
+    vid16_state.offset = 0U;
+    vid16_state.cursor_row = 0U;
+    vid16_state.cursor_col = 0U;
     (void)tty16_set_cols(vid16_state.cols > 132U ? 80U : vid16_state.cols);
     vid16_last_status = VID16_STATUS_OK;
     return 0;
@@ -177,8 +186,14 @@ int vid16_write_char(uint16_t ch) {
         vid16_last_status = VID16_STATUS_DENIED;
         return -1;
     }
-    cell_off = (uint16_t)(vid16_state.offset +
-                           (vid16_state.cursor_row * vid16_state.cols + vid16_state.cursor_col) * 2U);
+    if (vid16_state.cursor_row >= vid16_state.rows || vid16_state.cursor_col >= vid16_state.cols) {
+        vid16_last_status = VID16_STATUS_RANGE;
+        return -1;
+    }
+    cell_off = variant_offset16_add_sat(vid16_state.offset,
+        variant_offset16_add_sat(
+            (uint16_t)(vid16_state.cursor_row * vid16_state.cols + vid16_state.cursor_col),
+            (uint16_t)(vid16_state.cursor_row * vid16_state.cols + vid16_state.cursor_col)));
     if (!vid16_range_ok(vid16_state.segment, cell_off, 2U)) {
         vid16_last_status = VID16_STATUS_RANGE;
         return -1;
