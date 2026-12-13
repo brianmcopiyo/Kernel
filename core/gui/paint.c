@@ -285,7 +285,7 @@ void paint_dock(uint64_t sw, uint64_t sh) {
                           widget_focus() == sys_id ? col_accent() : col_line());
     draw_str(dock_x + 124ULL, dock_y + 12ULL, "System Monitor", fg, widget_focus() == sys_id ? col_accent() : bar);
     draw_str(dock_x + 250ULL, dock_y + 12ULL, theme_name(), fg, bar);
-    draw_str(dock_x + 310ULL, dock_y + 12ULL, "Alt+Tab Focus  F1-F3 Theme  Mouse Drag", col_muted(), bar);
+    draw_str(dock_x + 310ULL, dock_y + 12ULL, "Tab: Focus | F1-F3: Theme | Mouse: Click/Drag", col_muted(), bar);
 }
 
 void bind_terminal(void) {

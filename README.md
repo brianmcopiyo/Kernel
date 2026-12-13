@@ -1,6 +1,6 @@
 # Kernel
 
-A freestanding x86_64 kernel booted by Limine. After startup it brings up serial and framebuffer consoles, memory managers, PCI devices, AHCI storage, an optional e1000 network stack, and the RFS1 filesystem, then starts an interactive shell.
+A freestanding x86_64 kernel booted by Limine. After startup it brings up serial output and a pixel-aware desktop on the Limine framebuffer, with the interactive shell inside a framed Terminal window, then memory managers, PCI devices, AHCI storage, an optional e1000 network stack, and the RFS1 filesystem.
 
 This document is the index. Numbered sections live under `docs/` so each file stays under 500 lines.
 

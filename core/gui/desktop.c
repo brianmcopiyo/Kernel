@@ -1,4 +1,5 @@
 #include "desktop_internal.h"
+#include "../../drivers/input/ps2_mouse.h"
 
 int desktop_on;
 uint32_t term_id;
@@ -55,6 +56,7 @@ int gui_desktop_start(void) {
     layout_windows(fb.width, fb.height);
     console_set_glyph_hooks(desktop_glyph_before, desktop_glyph_after);
     gui_desktop_present();
+    ps2_mouse_warp((int32_t)(fb.width / 2ULL), (int32_t)(fb.height / 2ULL));
     console_set_framebuffer_output(1);
     return 0;
 }

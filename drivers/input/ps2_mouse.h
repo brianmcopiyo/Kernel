@@ -9,6 +9,7 @@
 void ps2_mouse_init(void);
 void __attribute__((no_caller_saved_registers)) ps2_mouse_handle_interrupt(void);
 void ps2_mouse_drain(void);
+void ps2_mouse_warp(int32_t x, int32_t y);
 int ps2_mouse_ready(void);
 int32_t ps2_mouse_x(void);
 int32_t ps2_mouse_y(void);

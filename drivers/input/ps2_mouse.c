@@ -133,6 +133,11 @@ void __attribute__((no_caller_saved_registers)) ps2_mouse_handle_interrupt(void)
     pic_send_eoi(PS2_MOUSE_IRQ);
 }
 
+void ps2_mouse_warp(int32_t x, int32_t y) {
+    pos_x = x;
+    pos_y = y;
+}
+
 void ps2_mouse_drain(void) {
     while (ev_tail != ev_head) {
         struct mouse_event ev = ev_queue[ev_tail];
