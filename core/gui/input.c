@@ -26,24 +26,27 @@ static modal_manip_state_t g_manip;
 
 void cancel_window_manipulation_if_active(int32_t revert_geometry) {
     struct gui_window *w;
+    int32_t win_id;
     if (g_manip.active_mode == 0) {
         return;
     }
-    w = window_slot_active(g_manip.target_win_id);
+    win_id = g_manip.target_win_id;
+    w = window_slot_active(win_id);
     if (w && revert_geometry) {
-        int32_t cur_x = (int32_t)w->x;
-        int32_t cur_y = (int32_t)w->y;
-        int32_t cur_w = (int32_t)w->w;
-        int32_t cur_h = window_current_height(w);
+        mark_window_with_border_dirty(w);
+        mark_overlapping_windows_dirty(win_id);
         w->x = (uint64_t)g_manip.saved_x;
         w->y = (uint64_t)g_manip.saved_y;
         w->w = (uint64_t)g_manip.saved_w;
         w->h = (uint64_t)g_manip.saved_h;
-        surface_mark_dirty(cur_x, cur_y, cur_w, cur_h);
-        surface_mark_dirty((int32_t)w->x, (int32_t)w->y, (int32_t)w->w, window_current_height(w));
-        if ((uint32_t)g_manip.target_win_id == term_id) {
+        mark_window_with_border_dirty(w);
+        mark_overlapping_windows_dirty(win_id);
+        if ((uint32_t)win_id == term_id) {
             sync_terminal_viewport_preserve_text();
         }
+    } else if (w) {
+        mark_window_with_border_dirty(w);
+        mark_overlapping_windows_dirty(win_id);
     }
     g_manip.active_mode = MANIP_NONE;
     g_manip.target_win_id = -1;
@@ -51,6 +54,28 @@ void cancel_window_manipulation_if_active(int32_t revert_geometry) {
     resizing = 0U;
     drag_id = 0U;
     resize_id = 0U;
+    libgui_pointer_invalidate();
+}
+
+void input_commit_or_abort_on_slot_change(int32_t changed_win_id) {
+    struct gui_window *act_w;
+    if (g_manip.active_mode == MANIP_NONE) {
+        return;
+    }
+    act_w = window_slot_active(g_manip.target_win_id);
+    if (!act_w || act_w->minimized || g_manip.target_win_id == changed_win_id) {
+        mark_window_with_border_dirty(act_w);
+        if (act_w) {
+            mark_overlapping_windows_dirty(g_manip.target_win_id);
+        }
+        g_manip.active_mode = MANIP_NONE;
+        g_manip.target_win_id = -1;
+        dragging = 0U;
+        resizing = 0U;
+        drag_id = 0U;
+        resize_id = 0U;
+        libgui_pointer_invalidate();
+    }
 }
 
 void drag_begin(int32_t win_id, int32_t px, int32_t py) {
@@ -147,11 +172,13 @@ static void resize_window_step(int32_t px, int32_t py, int32_t scr_w, int32_t sc
     if (nw == (int32_t)w->w && nh == (int32_t)w->h) {
         return;
     }
+    surface_mark_dirty(old_x - 2, old_y - 2, old_w + 4, old_h + 4);
+    mark_overlapping_windows_dirty(g_manip.target_win_id);
     w->w = (uint64_t)nw;
     w->h = (uint64_t)nh;
     w->maximized = 0U;
-    surface_mark_dirty(old_x, old_y, old_w, old_h);
-    surface_mark_dirty((int32_t)w->x, (int32_t)w->y, (int32_t)w->w, window_current_height(w));
+    mark_window_with_border_dirty(w);
+    mark_overlapping_windows_dirty(g_manip.target_win_id);
     if ((uint32_t)g_manip.target_win_id == term_id) {
         sync_terminal_viewport_preserve_text();
     }

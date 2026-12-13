@@ -17,6 +17,8 @@ void window_focus_and_raise_clean(int32_t target_id);
 int32_t pick_next_focusable_window(int32_t exclude_id);
 void window_close_slot(int32_t win_id);
 void close_window_and_refocus(int32_t win_id);
+void mark_window_with_border_dirty(const struct gui_window *w);
+void mark_overlapping_windows_dirty(int32_t target_id);
 int widget_lower(uint32_t id);
 int widget_cycle_focus(void);
 uint32_t widget_hit_test(uint64_t x, uint64_t y, uint32_t *out_id);

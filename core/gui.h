@@ -126,6 +126,7 @@ void gui_desktop_flush_budgeted(uint64_t frame_start_tick, uint64_t frame_budget
 void gui_desktop_tick(void);
 void gui_desktop_tick_periodic(uint64_t now_tick);
 void gui_desktop_tick_scoped(uint64_t now_tick);
+void gui_desktop_tick_overlap_safe(uint64_t now_tick);
 void gui_desktop_idle_step(void);
 void gui_desktop_input_mouse(int32_t x, int32_t y, uint8_t buttons);
 int gui_desktop_scancode(uint8_t scancode, uint8_t alt);

@@ -209,7 +209,7 @@ void gui_desktop_present_damage(void) {
     gui_desktop_frame_step(pit_get_ticks(), (uint64_t)pit_get_frequency());
 }
 
-void gui_desktop_tick_scoped(uint64_t now_tick) {
+void gui_desktop_tick_overlap_safe(uint64_t now_tick) {
     int32_t sw;
     int32_t sh;
     struct gui_window *sys;
@@ -226,23 +226,30 @@ void gui_desktop_tick_scoped(uint64_t now_tick) {
     sw = gpu_screen_width();
     sh = gpu_screen_height();
     (void)sh;
-    if (sw > 260) {
-        surface_mark_dirty(sw - 260, 0, 260, (int32_t)DESKTOP_BAR_H);
+    if (sw > 268) {
+        surface_mark_dirty(sw - 268, 0, 268, (int32_t)DESKTOP_BAR_H + 2);
     } else if (sw > 0) {
-        surface_mark_dirty(0, 0, sw, (int32_t)DESKTOP_BAR_H);
+        surface_mark_dirty(0, 0, sw, (int32_t)DESKTOP_BAR_H + 2);
     }
     sys = window_slot_active((int32_t)sys_id);
     if (sys && !sys->minimized) {
-        int32_t title_h = (int32_t)GUI_TITLE_PX;
-        int32_t body_h = window_current_height(sys) - title_h - 12;
-        if (body_h > 0 && (int32_t)sys->w > 12) {
-            surface_mark_dirty((int32_t)sys->x + 6, (int32_t)sys->y + title_h + 6, (int32_t)sys->w - 12, body_h);
+        int32_t cx = (int32_t)sys->x + 4;
+        int32_t cy = (int32_t)sys->y + (int32_t)GUI_TITLE_PX + 4;
+        int32_t cw = (int32_t)sys->w - 8;
+        int32_t ch = window_current_height(sys) - (int32_t)GUI_TITLE_PX - 8;
+        if (cw > 0 && ch > 0) {
+            surface_mark_dirty(cx, cy, cw, ch);
+            mark_overlapping_windows_dirty((int32_t)sys_id);
         }
     }
 }
 
+void gui_desktop_tick_scoped(uint64_t now_tick) {
+    gui_desktop_tick_overlap_safe(now_tick);
+}
+
 void gui_desktop_tick_periodic(uint64_t now_tick) {
-    gui_desktop_tick_scoped(now_tick);
+    gui_desktop_tick_overlap_safe(now_tick);
 }
 
 void gui_desktop_idle_step(void) {

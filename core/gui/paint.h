@@ -17,6 +17,7 @@ typedef struct {
 } ui_z_node_t;
 
 int32_t paint_clamp_i32(int32_t v, int32_t lo, int32_t hi);
+int ui_rect_overlap(ui_rect_t a, ui_rect_t b);
 void paint_span_filtered(int32_t win_id, int32_t rx, int32_t ry, int32_t rw, int32_t rh, ui_rect_t clip,
                          uint32_t color);
 void paint_span_unoccluded(int32_t win_id, int32_t rx, int32_t ry, int32_t rw, int32_t rh, int32_t dx, int32_t dy,

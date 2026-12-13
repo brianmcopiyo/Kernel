@@ -13,6 +13,54 @@ static void mark_window_footprint_dirty(const struct gui_window *w) {
     surface_mark_dirty((int32_t)w->x, (int32_t)w->y, (int32_t)w->w, window_current_height(w));
 }
 
+void mark_window_with_border_dirty(const struct gui_window *w) {
+    int32_t pad;
+    int32_t x0;
+    int32_t y0;
+    int32_t ww;
+    int32_t wh;
+    if (!w) {
+        return;
+    }
+    pad = 2;
+    x0 = (int32_t)w->x - pad;
+    y0 = (int32_t)w->y - pad;
+    ww = (int32_t)w->w + pad * 2;
+    wh = window_current_height(w) + pad * 2;
+    surface_mark_dirty(x0, y0, ww, wh);
+}
+
+void mark_overlapping_windows_dirty(int32_t target_id) {
+    struct gui_window *target = window_slot_active(target_id);
+    ui_rect_t tr_rect;
+    int32_t i;
+    if (!target || target->minimized) {
+        return;
+    }
+    tr_rect.x = (int32_t)target->x;
+    tr_rect.y = (int32_t)target->y;
+    tr_rect.w = (int32_t)target->w;
+    tr_rect.h = window_current_height(target);
+    for (i = 0; i < (int32_t)GUI_WINDOW_MAX; i++) {
+        struct gui_window *other;
+        ui_rect_t or_rect;
+        if (i == target_id) {
+            continue;
+        }
+        other = window_slot_active(i);
+        if (!other || other->minimized) {
+            continue;
+        }
+        or_rect.x = (int32_t)other->x;
+        or_rect.y = (int32_t)other->y;
+        or_rect.w = (int32_t)other->w;
+        or_rect.h = window_current_height(other);
+        if (ui_rect_overlap(or_rect, tr_rect)) {
+            mark_window_with_border_dirty(other);
+        }
+    }
+}
+
 static void normalize_z_order_if_needed(void) {
     uint32_t max_z = 0U;
     int32_t i;
@@ -88,7 +136,9 @@ void window_focus_and_raise_clean(int32_t target_id) {
     target->focused = 1U;
     target->minimized = 0U;
     focus_id = (uint32_t)target_id;
-    mark_window_footprint_dirty(target);
+    input_commit_or_abort_on_slot_change(target_id);
+    mark_window_with_border_dirty(target);
+    mark_overlapping_windows_dirty(target_id);
 }
 
 int32_t pick_next_focusable_window(int32_t exclude_id) {
@@ -166,8 +216,9 @@ void close_window_and_refocus(int32_t win_id) {
     ww = (int32_t)w->w;
     wh = window_current_height(w);
     was_focused = w->focused ? 1 : 0;
+    input_commit_or_abort_on_slot_change(win_id);
     window_close_slot(win_id);
-    surface_mark_dirty(wx, wy, ww, wh);
+    surface_mark_dirty(wx - 2, wy - 2, ww + 4, wh + 4);
     if (was_focused) {
         next_id = pick_next_focusable_window(win_id);
         if (next_id >= 0) {
@@ -350,11 +401,13 @@ void drag_move_window_clean(int32_t win_id, int32_t target_x, int32_t target_y, 
     }
     ox = (int32_t)w->x;
     oy = (int32_t)w->y;
+    surface_mark_dirty(ox - 2, oy - 2, (int32_t)w->w + 4, wh + 4);
+    mark_overlapping_windows_dirty(win_id);
     w->x = (uint64_t)nx;
     w->y = (uint64_t)ny;
     w->maximized = 0U;
-    (void)damage_add_rect((uint64_t)ox, (uint64_t)oy, w->w, (uint64_t)wh);
-    (void)damage_add_rect((uint64_t)nx, (uint64_t)ny, w->w, (uint64_t)wh);
+    mark_window_with_border_dirty(w);
+    mark_overlapping_windows_dirty(win_id);
     if ((uint32_t)win_id == term_id) {
         sync_terminal_viewport_preserve_text();
     }
@@ -463,6 +516,7 @@ int widget_window_minimize(uint32_t id) {
     ww = (int32_t)w->w;
     if (w->minimized == 0U) {
         int32_t was_focused = w->focused ? 1 : 0;
+        input_commit_or_abort_on_slot_change((int32_t)id);
         w->rest_x = w->x;
         w->rest_y = w->y;
         w->rest_w = w->w;
@@ -484,7 +538,8 @@ int widget_window_minimize(uint32_t id) {
     }
     next_h = window_current_height(w);
     max_h = prev_h > next_h ? prev_h : next_h;
-    surface_mark_dirty(wx, wy, ww, max_h);
+    surface_mark_dirty(wx - 2, wy - 2, ww + 4, max_h + 4);
+    mark_overlapping_windows_dirty((int32_t)id);
     if (w->minimized == 0U && id == term_id) {
         sync_terminal_viewport_preserve_text();
     }
