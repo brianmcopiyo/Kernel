@@ -427,6 +427,11 @@ int sched_wait(uint32_t id, uint32_t *code) {
     if (sched_tasks[id].state == SCHED_STATE_IDLE) {
         return -1;
     }
+    if (sched_tasks[id].waiter < SCHED_TASK_COUNT &&
+        sched_tasks[id].waiter != sched_current_id &&
+        sched_tasks[sched_tasks[id].waiter].state == SCHED_STATE_BLOCKED) {
+        return -1;
+    }
     sched_tasks[id].waiter = sched_current_id;
     return sched_block();
 }

@@ -13,6 +13,9 @@ struct heap_block {
 static struct heap_block *heap_head = NULL;
 
 static size_t align_size(size_t size) {
+    if (size == 0 || size > ((size_t)-1 - (HEAP_ALIGNMENT - 1ULL))) {
+        return 0;
+    }
     return (size + HEAP_ALIGNMENT - 1) & ~(HEAP_ALIGNMENT - 1);
 }
 
@@ -20,7 +23,13 @@ static void coalesce_blocks(void) {
     struct heap_block *curr = heap_head;
     while (curr != NULL && curr->next != NULL) {
         if (curr->free && curr->next->free) {
-            curr->size += sizeof(struct heap_block) + curr->next->size;
+            size_t extra = sizeof(struct heap_block) + curr->next->size;
+            if (curr->next->size > ((size_t)-1 - sizeof(struct heap_block)) ||
+                curr->size > ((size_t)-1 - extra)) {
+                curr = curr->next;
+                continue;
+            }
+            curr->size += extra;
             curr->next = curr->next->next;
         } else {
             curr = curr->next;
@@ -36,6 +45,10 @@ void heap_init(void *heap_start, size_t initial_bytes) {
 
     heap_head = (struct heap_block *)heap_start;
     heap_head->size = align_size(initial_bytes - sizeof(struct heap_block));
+    if (heap_head->size == 0) {
+        heap_head = NULL;
+        return;
+    }
     heap_head->free = 1;
     heap_head->next = NULL;
 }
@@ -47,6 +60,9 @@ void *kmalloc(size_t size) {
 
     size_t aligned = align_size(size);
     struct heap_block *curr = heap_head;
+    if (aligned == 0) {
+        return NULL;
+    }
 
     while (curr != NULL) {
         if (curr->free && curr->size >= aligned) {

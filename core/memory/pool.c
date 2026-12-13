@@ -47,7 +47,15 @@ uint64_t mem_cached_bytes(mem_pool_id_t pool) {
     uint64_t n = 0;
     for (i = 0; i < MEM_MAX_ALLOCS; i++) {
         if (alloc_table[i].cached && alloc_table[i].pool == pool) {
-            n += alloc_table[i].pages * PMM_PAGE_SIZE;
+            uint64_t add;
+            if (alloc_table[i].pages > (~0ULL / PMM_PAGE_SIZE)) {
+                continue;
+            }
+            add = alloc_table[i].pages * PMM_PAGE_SIZE;
+            if (n > (~0ULL - add)) {
+                return ~0ULL;
+            }
+            n += add;
         }
     }
     return n;

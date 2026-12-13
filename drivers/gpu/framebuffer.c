@@ -26,7 +26,7 @@ int framebuffer_surface_valid(uint32_t *address, uint64_t width, uint64_t height
     if (address == NULL || width == 0 || height == 0 || bpp != 32) {
         return 0;
     }
-    if (pitch < width * 4ULL) {
+    if (width > (~0ULL / 4ULL) || pitch < width * 4ULL) {
         return 0;
     }
     if (width > 8192ULL || height > 8192ULL) {
@@ -90,8 +90,18 @@ void __attribute__((no_caller_saved_registers)) framebuffer_fill_rect(uint64_t x
         return;
     }
 
-    uint64_t max_x = x + width;
-    uint64_t max_y = y + height;
+    uint64_t max_x;
+    uint64_t max_y;
+    if (width != 0ULL && x > (~0ULL - width)) {
+        max_x = ~0ULL;
+    } else {
+        max_x = x + width;
+    }
+    if (height != 0ULL && y > (~0ULL - height)) {
+        max_y = ~0ULL;
+    } else {
+        max_y = y + height;
+    }
     if (max_x > active_fb.width) {
         max_x = active_fb.width;
     }

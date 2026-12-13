@@ -109,6 +109,9 @@ int process_exit(uint32_t pid, uint32_t code) {
         if (processes[i].state == PROCESS_STATE_LIVE && processes[i].pid == pid) {
             for (t = 0; t < processes[i].thread_count; t++) {
                 uint32_t tid = processes[i].threads[t];
+                if (tid >= SCHED_TASK_COUNT) {
+                    continue;
+                }
                 (void)sync_mutex_release_owner(tid);
                 (void)ipc_drop_sender(tid);
                 if (tid != sched_current()) {

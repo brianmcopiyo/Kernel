@@ -87,7 +87,13 @@ int job_launch(const char *command, uint32_t background) {
             if (!background) {
                 (void)sched_set_background((uint32_t)tid, 0U);
             }
-            (void)process_attach_thread(pid, (uint32_t)tid);
+            if (process_attach_thread(pid, (uint32_t)tid) != 0) {
+                (void)sched_exit_slot((uint32_t)tid, 1U);
+                (void)sched_reap((uint32_t)tid);
+                (void)process_exit(pid, 1U);
+                (void)process_reap(pid);
+                return -1;
+            }
             jobs[i].id = job_next_id;
             job_next_id = job_next_id + 1U;
             jobs[i].pid = pid;
