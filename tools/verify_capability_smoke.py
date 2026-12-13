@@ -906,7 +906,10 @@ def has_shell_prompt(text):
         or "store> " in text
         or "# " in text
         or "$ " in text
+        or "  #  " in text
+        or "  $  " in text
         or "@kernel:" in text
+        or "@kernel" in text
     )
 
 
@@ -1464,11 +1467,11 @@ def main():
         ("con", "margin="),
         ("con", "status=0"),
         ("type", "type gw=8"),
-        ("type", "adv=9"),
-        ("type", "gap=1"),
-        ("type", "word=6"),
-        ("type", "lead=12"),
-        ("type", "margin=20,20,20,20"),
+        ("type", "adv=10"),
+        ("type", "gap=2"),
+        ("type", "word=8"),
+        ("type", "lead=14"),
+        ("type", "margin=24,24,24,24"),
         ("type", "pitch="),
         ("type", "off="),
         ("type", "status=0"),

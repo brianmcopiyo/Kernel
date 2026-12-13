@@ -59,10 +59,16 @@ static void __attribute__((no_caller_saved_registers)) console_newline(void) {
         uint64_t total_rows_px = fb.height;
         if (total_rows_px > lead) {
             uint64_t copy_bytes = (total_rows_px - lead) * fb.pitch;
+            uint64_t mx = font_margin_x();
+            uint64_t mr = font_margin_right();
+            uint64_t clear_w = fb.width;
             for (uint64_t i = 0; i < copy_bytes; i++) {
                 base[i] = base[i + row_bytes];
             }
-            framebuffer_fill_rect(0, fb.height - lead, fb.width, lead, bg_color);
+            if (fb.width > mx + mr) {
+                clear_w = fb.width - mx - mr;
+            }
+            framebuffer_fill_rect(mx, fb.height - lead, clear_w, lead, bg_color);
         }
         cursor_row = max_rows - 1;
     }

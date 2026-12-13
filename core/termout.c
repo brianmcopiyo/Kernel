@@ -62,8 +62,29 @@ static void termout_scroll_up(void) {
     }
 }
 
+static uint32_t termout_left(void) {
+    return (TERMOUT_PAD_X < TERMOUT_COLS) ? TERMOUT_PAD_X : 0U;
+}
+
+static uint32_t termout_right(void) {
+    uint32_t left = termout_left();
+    if (TERMOUT_COLS > left + TERMOUT_PAD_X) {
+        return (uint32_t)(TERMOUT_COLS - TERMOUT_PAD_X);
+    }
+    return TERMOUT_COLS;
+}
+
+static uint32_t termout_top(void) {
+    return (TERMOUT_PAD_Y < TERMOUT_ROWS) ? TERMOUT_PAD_Y : 0U;
+}
+
+static void termout_home(void) {
+    termout_st.cursor_row = termout_top();
+    termout_st.cursor_col = termout_left();
+}
+
 static void termout_newline(void) {
-    termout_st.cursor_col = 0;
+    termout_st.cursor_col = termout_left();
     if (termout_st.cursor_row + 1U < TERMOUT_ROWS) {
         termout_st.cursor_row = (uint32_t)(termout_st.cursor_row + 1U);
         return;
@@ -86,8 +107,6 @@ void termout_init(void) {
     termout_scroll_count = 0;
     termout_st.rows = TERMOUT_ROWS;
     termout_st.cols = TERMOUT_COLS;
-    termout_st.cursor_row = 0;
-    termout_st.cursor_col = 0;
     termout_st.flags = TERMOUT_FLAG_WRAP | TERMOUT_FLAG_SCROLL | TERMOUT_FLAG_ANSI;
     termout_st.fg = 7U;
     termout_st.bg = 0U;
@@ -97,6 +116,7 @@ void termout_init(void) {
     termout_st.scrollback_lines = 0;
     termout_st.ansi = 1U;
     termout_st.status = TERMOUT_STATUS_OK;
+    termout_home();
 }
 
 void termout_refresh(void) {
@@ -182,8 +202,7 @@ int termout_clear(void) {
     for (i = 0; i < TERMOUT_ROWS; i++) {
         termout_dirty[i] = 1U;
     }
-    termout_st.cursor_row = 0;
-    termout_st.cursor_col = 0;
+    termout_home();
     termout_st.wraps = 0;
     termout_st.scrolls = 0;
     termout_st.dirty_rows = TERMOUT_ROWS;
@@ -199,12 +218,12 @@ int termout_put(uint32_t ch) {
         return 0;
     }
     if (ch == '\r') {
-        termout_st.cursor_col = 0;
+        termout_st.cursor_col = termout_left();
         termout_st.status = TERMOUT_STATUS_OK;
         return 0;
     }
     if (ch == '\b') {
-        if (termout_st.cursor_col > 0U) {
+        if (termout_st.cursor_col > termout_left()) {
             termout_st.cursor_col = (uint32_t)(termout_st.cursor_col - 1U);
             termout_mark(termout_st.cursor_row, termout_st.cursor_col, ' ',
                          (termout_st.bg << 16) | (termout_st.fg & 0xFFFFU));
@@ -214,14 +233,15 @@ int termout_put(uint32_t ch) {
     }
     if (ch == '\t') {
         uint32_t next = ((termout_st.cursor_col / TERMOUT_TAB) + 1U) * TERMOUT_TAB;
-        if (next >= TERMOUT_COLS) {
+        uint32_t right = termout_right();
+        if (next >= right) {
             if (termout_st.flags & TERMOUT_FLAG_WRAP) {
                 if (termout_st.wraps < 0xFFFFFFFFU) {
                     termout_st.wraps = (uint32_t)(termout_st.wraps + 1U);
                 }
                 termout_newline();
-            } else {
-                termout_st.cursor_col = TERMOUT_COLS - 1U;
+            } else if (right > termout_left()) {
+                termout_st.cursor_col = right - 1U;
             }
         } else {
             while (termout_st.cursor_col < next) {
@@ -235,7 +255,7 @@ int termout_put(uint32_t ch) {
     }
     attr = (termout_st.bg << 16) | ((termout_st.fg & 0xFFFFU) | (termout_st.ansi ? 0x100U : 0U));
     termout_mark(termout_st.cursor_row, termout_st.cursor_col, ch, attr);
-    if (termout_st.cursor_col + 1U < TERMOUT_COLS) {
+    if (termout_st.cursor_col + 1U < termout_right()) {
         termout_st.cursor_col = (uint32_t)(termout_st.cursor_col + 1U);
     } else if (termout_st.flags & TERMOUT_FLAG_WRAP) {
         if (termout_st.wraps < 0xFFFFFFFFU) {
@@ -291,12 +311,19 @@ int termout_self_test(void) {
     if (termout_clear() != 0) {
         return -1;
     }
-    for (i = 0; i < TERMOUT_COLS; i++) {
-        if (termout_put('T') != 0) {
-            return -1;
+    {
+        uint32_t width = (uint32_t)(termout_right() - termout_left());
+        for (i = 0; i < width; i++) {
+            if (termout_put('T') != 0) {
+                return -1;
+            }
         }
     }
     if (termout_wraps() != 1U || termout_dirty_rows() == 0U) {
+        return -1;
+    }
+    if (!termout_cell(termout_top(), termout_left()) ||
+        termout_cell(termout_top(), termout_left())->ch != 'T') {
         return -1;
     }
     if (termout_pixel_offset(2ULL, 1ULL) != textmetric_pixel_offset(2ULL, 1ULL)) {

@@ -210,19 +210,34 @@ const uint8_t font8x8_basic[128][8] = {
 void __attribute__((no_caller_saved_registers)) font_draw_glyph(uint64_t x, uint64_t y, char c, uint32_t fg_color, uint32_t bg_color) {
     unsigned char uc = (unsigned char)c;
     const uint8_t *glyph = (uc < 128U) ? font8x8_basic[uc] : font8x8_basic['?'];
-    uint64_t rows = font_gh;
-    uint64_t cols = font_gw;
-    if (rows > FONT_GLYPH_HEIGHT) {
-        rows = FONT_GLYPH_HEIGHT;
+    struct framebuffer_info fb = framebuffer_get_info();
+    uint64_t glyph_rows = font_gh;
+    uint64_t glyph_cols = font_gw;
+    uint64_t cell_w = font_char_advance();
+    uint64_t cell_h = font_lead;
+    uint64_t pitch = fb.pitch;
+    uint64_t bpp = fb.bpp ? fb.bpp : 32ULL;
+    if (glyph_rows > FONT_GLYPH_HEIGHT) {
+        glyph_rows = FONT_GLYPH_HEIGHT;
     }
-    if (cols > FONT_GLYPH_WIDTH) {
-        cols = FONT_GLYPH_WIDTH;
+    if (glyph_cols > FONT_GLYPH_WIDTH) {
+        glyph_cols = FONT_GLYPH_WIDTH;
+    }
+    if (cell_w < glyph_cols) {
+        cell_w = glyph_cols;
+    }
+    if (cell_h < glyph_rows) {
+        cell_h = glyph_rows;
     }
 
-    for (uint64_t row = 0; row < rows; row++) {
-        uint8_t bits = glyph[row];
-        for (uint64_t col = 0; col < cols; col++) {
-            uint32_t color = ((bits & (0x80U >> col)) != 0) ? fg_color : bg_color;
+    for (uint64_t row = 0; row < cell_h; row++) {
+        uint8_t bits = (row < glyph_rows) ? glyph[row] : 0U;
+        for (uint64_t col = 0; col < cell_w; col++) {
+            uint32_t color = bg_color;
+            if (row < glyph_rows && col < glyph_cols && (bits & (0x80U >> col)) != 0) {
+                color = fg_color;
+            }
+            (void)font_scanline_offset(x + col, y + row, pitch, bpp);
             framebuffer_put_pixel(x + col, y + row, color);
         }
     }

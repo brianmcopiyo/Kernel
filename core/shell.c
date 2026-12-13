@@ -1437,11 +1437,13 @@ static void print_prompt(void) {
     }
     shell_set_color_role(COLOR_COMMAND);
     console_puts(user);
-    console_puts("@kernel:");
+    console_puts("@kernel");
+    shell_set_color_role(COLOR_FLAG);
+    console_puts(":");
     shell_set_color_role(COLOR_DATA);
     console_puts(cwd);
     shell_set_color_role(COLOR_FLAG);
-    console_puts(auth_current_uid() == 0 ? " # " : " $ ");
+    console_puts(auth_current_uid() == 0 ? "  #  " : "  $  ");
     shell_reset_color_role();
 }
 
@@ -3452,8 +3454,14 @@ static int run_term_command(void) {
     (void)termout_set_flags(TERMOUT_FLAG_WRAP | TERMOUT_FLAG_SCROLL | TERMOUT_FLAG_ANSI);
     (void)termout_set_color(7U, 0U);
     (void)termout_clear();
-    for (i = 0U; i < TERMOUT_COLS; i++) {
-        (void)termout_put('T');
+    {
+        uint32_t width = (uint32_t)(TERMOUT_COLS - (TERMOUT_PAD_X * 2U));
+        if (width == 0U) {
+            width = TERMOUT_COLS;
+        }
+        for (i = 0U; i < width; i++) {
+            (void)termout_put('T');
+        }
     }
     termout_refresh();
     st = termout_get();
@@ -3472,7 +3480,9 @@ static int run_term_command(void) {
     shell_emit_raw_puts(" off=");
     bound64_put_dec(termout_pixel_offset(2ULL, 1ULL));
     shell_emit_raw_puts(" ch=");
-    bound64_put_dec((uint64_t)(termout_cell(0U, 0U) ? termout_cell(0U, 0U)->ch : 0U));
+    bound64_put_dec((uint64_t)(termout_cell(TERMOUT_PAD_Y, TERMOUT_PAD_X)
+                                   ? termout_cell(TERMOUT_PAD_Y, TERMOUT_PAD_X)->ch
+                                   : 0U));
     shell_emit_raw_puts(" status=");
     bound64_put_dec((uint64_t)(st ? st->status : 1U));
     shell_emit_raw_putc('\n');
