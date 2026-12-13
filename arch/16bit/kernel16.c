@@ -8,6 +8,7 @@
 #include "ipc.h"
 #include "coreinv.h"
 #include "video.h"
+#include "term.h"
 #include "../variant.h"
 #include "../../core/shell.h"
 #include "../../drivers/serial/uart16550.h"
@@ -155,7 +156,7 @@ static int parse16_u32(const char *s, uint32_t *out) {
 
 static int builtin16_dispatch(const char *line) {
     if (eq16(line, "help")) {
-        console_puts("arch width segs16 step16 bound16 vec16 trap16 sched16 tick16 sleep16 priv16 syscall16 blk16 sect16 net16 time16 dma16 audit16 ipc16 sync16 tty16 core16 inv16 vid16 mode16 type16 store\n");
+        console_puts("arch width segs16 step16 bound16 vec16 trap16 sched16 tick16 sleep16 priv16 syscall16 blk16 sect16 net16 time16 dma16 audit16 ipc16 sync16 tty16 core16 inv16 vid16 mode16 type16 term16 store\n");
         return 0;
     }
     (void)line;
@@ -671,6 +672,36 @@ int shell_execute_line(const char *line) {
         console_puts(vid16_range_ok(0xB800u, 0x0000u, 160u) ? "1" : "0");
         console_puts(" status=");
         console_put_dec(vid16_status());
+        console_putc('\n');
+        return 0;
+    }
+    if (eq16(line, "term16")) {
+        uint16_t i;
+        (void)term16_set_flags(TERM16_FLAG_WRAP | TERM16_FLAG_SCROLL);
+        (void)term16_clear();
+        (void)term16_set_level(TERM16_LEVEL_INFO);
+        for (i = 0u; i < TERM16_COLS; i++) {
+            (void)term16_put('B');
+        }
+        (void)term16_log(TERM16_LEVEL_DEBUG, 2u);
+        console_puts("term16 wrap=");
+        console_put_dec((term16_flags() & TERM16_FLAG_WRAP) != 0u ? 1u : 0u);
+        console_puts(" scroll=");
+        console_put_dec((term16_flags() & TERM16_FLAG_SCROLL) != 0u ? 1u : 0u);
+        console_puts(" level=");
+        console_put_dec(term16_level());
+        console_puts(" cursor=");
+        console_put_dec(term16_cursor_row());
+        console_puts(",");
+        console_put_dec(term16_cursor_col());
+        console_puts(" wraps=");
+        console_put_dec(term16_wraps());
+        console_puts(" seg=");
+        console_put_dec(term16_segment());
+        console_puts(" ch=");
+        console_put_dec(term16_cell(0u, 0u)->ch);
+        console_puts(" status=");
+        console_put_dec(term16_status());
         console_putc('\n');
         return 0;
     }
