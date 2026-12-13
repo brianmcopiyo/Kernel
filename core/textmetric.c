@@ -191,10 +191,12 @@ int textmetric_self_test(void) {
     if (textmetric_set_glyph(8ULL, 8ULL) != 0) {
         return -1;
     }
-    if (textmetric_set_spacing(1ULL, 4ULL, 10ULL) != 0 || textmetric_char_adv() != 9ULL) {
+    if (textmetric_set_spacing(TEXTMETRIC_GAP_DEFAULT, TEXTMETRIC_WORD_DEFAULT, TEXTMETRIC_LEAD_DEFAULT) != 0 ||
+        textmetric_char_adv() != (8ULL + TEXTMETRIC_GAP_DEFAULT)) {
         return -1;
     }
-    if (textmetric_set_margins(16ULL, 16ULL, 16ULL, 16ULL) != 0) {
+    if (textmetric_set_margins(TEXTMETRIC_MARGIN_DEFAULT, TEXTMETRIC_MARGIN_DEFAULT,
+                               TEXTMETRIC_MARGIN_DEFAULT, TEXTMETRIC_MARGIN_DEFAULT) != 0) {
         return -1;
     }
     textmetric_cur.pitch = 1280ULL;
@@ -203,16 +205,15 @@ int textmetric_self_test(void) {
     if (off != (1ULL * 1280ULL + 2ULL * 4ULL)) {
         return -1;
     }
-    if (textmetric_cell_x(3ULL) != (16ULL + 3ULL * 9ULL)) {
+    if (textmetric_cell_x(3ULL) != (TEXTMETRIC_MARGIN_DEFAULT + 3ULL * (8ULL + TEXTMETRIC_GAP_DEFAULT))) {
         return -1;
     }
-    if (textmetric_cell_y(2ULL) != (16ULL + 2ULL * 10ULL)) {
+    if (textmetric_cell_y(2ULL) != (TEXTMETRIC_MARGIN_DEFAULT + 2ULL * TEXTMETRIC_LEAD_DEFAULT)) {
         return -1;
     }
     st = textmetric_get();
     if (!st || st->status != TEXTMETRIC_STATUS_OK) {
         return -1;
     }
-    (void)textmetric_set_spacing(0ULL, 4ULL, 8ULL);
     return 0;
 }

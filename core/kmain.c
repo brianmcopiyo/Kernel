@@ -188,8 +188,9 @@ void kmain(void) {
     syncprim_init();
     devreg_init();
     coreinv_init();
-    condiag_init();
     textmetric_init();
+    console_refresh_display();
+    condiag_init();
     termout_init();
     uart16550_puts(COM1_BASE_PORT, "DMA, audit, IPC, sync, device registry, core invariants, console diagnostics, text metrics, and terminal output initialized.\n");
 

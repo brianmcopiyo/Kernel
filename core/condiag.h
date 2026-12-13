@@ -25,6 +25,12 @@ struct condiag_state {
     uint32_t gpu_pitch;
     uint32_t gpu_bpp;
     uint64_t gpu_frames;
+    uint64_t cell_gap;
+    uint64_t cell_word;
+    uint64_t cell_lead;
+    uint64_t cell_adv;
+    uint64_t margin_left;
+    uint64_t margin_top;
     uint32_t status;
 };
 

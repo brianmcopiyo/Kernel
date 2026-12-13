@@ -1,5 +1,6 @@
 #include "condiag.h"
 #include "gpu.h"
+#include "textmetric.h"
 #include "../drivers/devreg.h"
 
 static struct condiag_state condiag_cur;
@@ -23,6 +24,12 @@ void condiag_init(void) {
     condiag_cur.gpu_pitch = 0U;
     condiag_cur.gpu_bpp = 0U;
     condiag_cur.gpu_frames = 0;
+    condiag_cur.cell_gap = TEXTMETRIC_GAP_DEFAULT;
+    condiag_cur.cell_word = TEXTMETRIC_WORD_DEFAULT;
+    condiag_cur.cell_lead = TEXTMETRIC_LEAD_DEFAULT;
+    condiag_cur.cell_adv = 8ULL + TEXTMETRIC_GAP_DEFAULT;
+    condiag_cur.margin_left = TEXTMETRIC_MARGIN_DEFAULT;
+    condiag_cur.margin_top = TEXTMETRIC_MARGIN_DEFAULT;
     condiag_cur.status = CONDIAG_STATUS_OK;
     condiag_refresh();
 }
@@ -46,6 +53,12 @@ void condiag_refresh(void) {
         condiag_cur.gpu_bpp = gpu->bpp;
         condiag_cur.gpu_frames = gpu->frames_rendered;
     }
+    condiag_cur.cell_gap = textmetric_char_gap();
+    condiag_cur.cell_word = textmetric_word_gap();
+    condiag_cur.cell_lead = textmetric_line_leading();
+    condiag_cur.cell_adv = textmetric_char_adv();
+    condiag_cur.margin_left = textmetric_margin_left();
+    condiag_cur.margin_top = textmetric_margin_top();
     if (condiag_cur.cols == 0U || condiag_cur.rows == 0U) {
         condiag_cur.status = CONDIAG_STATUS_FAULT;
     } else {

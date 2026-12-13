@@ -215,7 +215,7 @@ Area 4 keeps `arch/64bit/` as the canonical 64-bit variant beside `arch/x86_64/`
 
 ## 4. Console and keyboard
 
-The framebuffer console mirrors serial output, renders ANSI RGB and 256-color sequences, and accepts PS/2 keyboard input. Default text is light gray on a dark background. Glyph cell width/height, character advance and gap, word gap, line leading, and left/top/right/bottom margins drive pixel placement and wrap bounds through shared font layout helpers, with scanline addressing as `y * pitch + x * bpp`. The console wraps, scrolls by one line-leading row when the cursor reaches the bottom, and can be reset with `clear`.
+The framebuffer console mirrors serial output, renders ANSI RGB and 256-color sequences, and accepts PS/2 keyboard input. Default text is light gray on a dark background. Glyph cell width/height, character advance and gap, word gap, line leading above glyph height, and left/top/right/bottom margins drive pixel placement and wrap bounds through shared font layout helpers, with scanline addressing as `y * pitch + x * bpp`. Defaults keep multi-line boot and shell text from colliding. The console wraps, scrolls by one line-leading row when the cursor reaches the bottom, and can be reset with `clear`.
 
 ### 4.1 Keyboard mapping
 
@@ -914,9 +914,9 @@ The ISO layout copies the kernel to `/boot/kernel.elf`, installs Limine BIOS and
 | 32-bit typography | Per-pixel address (`y * pitch + x * bpp`), glyph bitmask blit, default character/word/line spacing, margin insets with scanline padding, and wrap with `type32` only on `32bit` |
 | 32-bit terminal | Dirty-span text buffer, ANSI color attributes, pad insets, wrap/scroll, and separate INFO/DEBUG/WARN/ERROR log ring with `term32` only on `32bit` |
 | 64-bit console/GPU diag | Console ergonomics plus GPU pitch/stride/surface telemetry with `con` and existing `gpu` on the canonical and default images |
-| 64-bit typography | Pixel-exact glyph advance/gap, word/line leading, LTRB margins/wrap, and scanline pitch accounting with `type` on the canonical and default images |
+| 64-bit typography | Pixel-exact glyph advance with default character gap, wider word gap, line leading above glyph height, LTRB margins/wrap, and scanline pitch accounting with `type` on the canonical and default images |
 | 64-bit terminal/log | Layered terminal output manager with dirty spans/scrollback/ANSI and separate RTC-timestamped kernel log stream with `term` / `klog` on the canonical and default images |
-| 64-bit shell ergonomics | Structured `user@host:cwd#` prompt, role colors for commands/errors/warnings/OK, history/tab completion, unknown-command suggestions, and `>` / `>>` / `|` stream separation on the canonical and default images |
+| 64-bit shell ergonomics | Structured `user@kernel:cwd #` prompt with spaced privilege marker, role colors for commands/errors/warnings/OK, history/tab completion, unknown-command suggestions, and `>` / `>>` / `|` stream separation on the canonical and default images |
 | PIC | Remaps and masks legacy IRQs |
 | PIT | Runs at 100 Hz, supplies `ticks` and `uptime`, and advances the 64-bit scheduler tick and sleep wakeup path |
 | PS/2 keyboard | IRQ-driven scancode set 1 input delivered to the shell |

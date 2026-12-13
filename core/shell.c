@@ -1441,7 +1441,7 @@ static void print_prompt(void) {
     shell_set_color_role(COLOR_DATA);
     console_puts(cwd);
     shell_set_color_role(COLOR_FLAG);
-    console_puts(auth_current_uid() == 0 ? "# " : "$ ");
+    console_puts(auth_current_uid() == 0 ? " # " : " $ ");
     shell_reset_color_role();
 }
 
@@ -3387,6 +3387,18 @@ static int run_con_command(void) {
     bound64_put_dec((uint64_t)(st ? st->gpu_bpp : 0U));
     shell_emit_raw_puts(" frames=");
     bound64_put_dec(st ? st->gpu_frames : 0ULL);
+    shell_emit_raw_puts(" gap=");
+    bound64_put_dec(st ? st->cell_gap : 0ULL);
+    shell_emit_raw_puts(" word=");
+    bound64_put_dec(st ? st->cell_word : 0ULL);
+    shell_emit_raw_puts(" lead=");
+    bound64_put_dec(st ? st->cell_lead : 0ULL);
+    shell_emit_raw_puts(" adv=");
+    bound64_put_dec(st ? st->cell_adv : 0ULL);
+    shell_emit_raw_puts(" margin=");
+    bound64_put_dec(st ? st->margin_left : 0ULL);
+    shell_emit_raw_puts(",");
+    bound64_put_dec(st ? st->margin_top : 0ULL);
     shell_emit_raw_puts(" status=");
     bound64_put_dec((uint64_t)(st ? st->status : 1U));
     shell_emit_raw_putc('\n');
@@ -3396,8 +3408,9 @@ static int run_con_command(void) {
 static int run_type_command(void) {
     const struct textmetric_state *st;
     (void)textmetric_set_glyph(8ULL, 8ULL);
-    (void)textmetric_set_spacing(1ULL, 4ULL, 10ULL);
-    (void)textmetric_set_margins(16ULL, 16ULL, 16ULL, 16ULL);
+    (void)textmetric_set_spacing(TEXTMETRIC_GAP_DEFAULT, TEXTMETRIC_WORD_DEFAULT, TEXTMETRIC_LEAD_DEFAULT);
+    (void)textmetric_set_margins(TEXTMETRIC_MARGIN_DEFAULT, TEXTMETRIC_MARGIN_DEFAULT,
+                                 TEXTMETRIC_MARGIN_DEFAULT, TEXTMETRIC_MARGIN_DEFAULT);
     st = textmetric_get();
     shell_emit_raw_puts("type gw=");
     bound64_put_dec(st ? st->glyph_w : 0ULL);
@@ -3430,7 +3443,6 @@ static int run_type_command(void) {
     shell_emit_raw_puts(" status=");
     bound64_put_dec((uint64_t)(st ? st->status : 1U));
     shell_emit_raw_putc('\n');
-    (void)textmetric_set_spacing(0ULL, 4ULL, 8ULL);
     return 0;
 }
 

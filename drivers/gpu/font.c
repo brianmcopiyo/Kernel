@@ -3,9 +3,9 @@
 
 static uint64_t font_gw = FONT_GLYPH_WIDTH;
 static uint64_t font_gh = FONT_GLYPH_HEIGHT;
-static uint64_t font_cgap = 0ULL;
-static uint64_t font_wgap = 4ULL;
-static uint64_t font_lead = FONT_GLYPH_HEIGHT;
+static uint64_t font_cgap = FONT_CHAR_GAP_DEFAULT;
+static uint64_t font_wgap = FONT_WORD_GAP_DEFAULT;
+static uint64_t font_lead = FONT_LINE_LEADING_DEFAULT;
 static uint64_t font_mx = FONT_MARGIN_X_DEFAULT;
 static uint64_t font_my = FONT_MARGIN_Y_DEFAULT;
 static uint64_t font_mr = FONT_MARGIN_X_DEFAULT;
@@ -14,9 +14,9 @@ static uint64_t font_mb = FONT_MARGIN_Y_DEFAULT;
 void font_layout_init(void) {
     font_gw = FONT_GLYPH_WIDTH;
     font_gh = FONT_GLYPH_HEIGHT;
-    font_cgap = 0ULL;
-    font_wgap = 4ULL;
-    font_lead = FONT_GLYPH_HEIGHT;
+    font_cgap = FONT_CHAR_GAP_DEFAULT;
+    font_wgap = FONT_WORD_GAP_DEFAULT;
+    font_lead = FONT_LINE_LEADING_DEFAULT;
     font_mx = FONT_MARGIN_X_DEFAULT;
     font_my = FONT_MARGIN_Y_DEFAULT;
     font_mr = FONT_MARGIN_X_DEFAULT;
@@ -92,7 +92,7 @@ int font_set_glyph_size(uint64_t width, uint64_t height) {
 }
 
 int font_set_spacing(uint64_t char_gap, uint64_t word_gap, uint64_t line_leading) {
-    if (line_leading < font_gh) {
+    if (line_leading < font_gh || word_gap <= char_gap) {
         return -1;
     }
     font_cgap = char_gap;
