@@ -35,6 +35,9 @@ int libgui_surface_fill(uint64_t x, uint64_t y, uint64_t w, uint64_t h, uint32_t
 int libgui_surface_size(uint64_t *width, uint64_t *height);
 uint64_t libgui_bridge_syscall_event(uint64_t kind, uint64_t arg0, uint64_t arg1, uint64_t arg2);
 uint64_t libgui_bridge_syscall_surface(uint64_t op, uint64_t x, uint64_t y, uint64_t w, uint64_t h, uint64_t color);
+int64_t libgui_bridge_syscall_event_checked(uint64_t op, uint64_t arg0, uint64_t arg1, uint64_t arg2);
+int64_t libgui_bridge_syscall_surface_checked(uint64_t op, uint64_t x, uint64_t y, uint64_t w, uint64_t h,
+                                              uint64_t color);
 int64_t syscall_dispatch_gui_bridge(uint64_t nr, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4,
                                     uint64_t a5);
 int damage_add_rect(uint64_t x, uint64_t y, uint64_t w, uint64_t h);

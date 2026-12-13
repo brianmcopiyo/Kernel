@@ -19,5 +19,9 @@ void libgui_pointer_draw(void);
 void libgui_pointer_invalidate(void);
 void libgui_pointer_sync_ps2(void);
 int libgui_pointer_needs_redraw(void);
+void pointer_owner_set_pos(int32_t nx, int32_t ny, int32_t fb_w, int32_t fb_h);
+void pointer_owner_apply_delta(int32_t dx, int32_t dy, int32_t fb_w, int32_t fb_h);
+void pointer_owner_update_buttons(uint32_t next_buttons, int32_t px, int32_t py);
+void input_release_active_action(int32_t px, int32_t py);
 
 #endif

@@ -27,6 +27,12 @@ static void termout_mark(uint32_t row, uint32_t col, uint32_t ch, uint32_t attr)
     if (row >= TERMOUT_ROWS || col >= TERMOUT_COLS) {
         return;
     }
+    if (termout_st.rows != 0U && row >= termout_st.rows) {
+        return;
+    }
+    if (termout_st.cols != 0U && col >= termout_st.cols) {
+        return;
+    }
     idx = row * TERMOUT_COLS + col;
     if (idx >= TERMOUT_CELLS) {
         return;

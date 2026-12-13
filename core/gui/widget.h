@@ -13,6 +13,7 @@ struct gui_window;
 void widget_reset(void);
 int widget_paint_all(void);
 int widget_raise(uint32_t id);
+void window_focus_and_raise_clean(int32_t target_id);
 int widget_lower(uint32_t id);
 int widget_cycle_focus(void);
 uint32_t widget_hit_test(uint64_t x, uint64_t y, uint32_t *out_id);

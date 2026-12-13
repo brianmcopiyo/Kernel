@@ -42,7 +42,18 @@ int libgui_bridge_poll_event(libgui_event_t *out) {
     return libgui_event_poll(out);
 }
 
+static int surface_coords_valid(uint64_t x, uint64_t y) {
+    struct framebuffer_info fb = framebuffer_get_info();
+    if (!fb.ready) {
+        return 0;
+    }
+    return (x < fb.width && y < fb.height) ? 1 : 0;
+}
+
 int libgui_surface_put(uint64_t x, uint64_t y, uint32_t color) {
+    if (!surface_coords_valid(x, y)) {
+        return -1;
+    }
     if (damage_clip_active() && damage_overflow() == 0U && !damage_intersects(x, y, 1ULL, 1ULL)) {
         return 0;
     }
@@ -51,13 +62,29 @@ int libgui_surface_put(uint64_t x, uint64_t y, uint32_t color) {
 }
 
 uint32_t libgui_surface_get(uint64_t x, uint64_t y) {
+    if (!surface_coords_valid(x, y)) {
+        return 0U;
+    }
     return framebuffer_get_pixel(x, y);
 }
 
 int libgui_surface_fill(uint64_t x, uint64_t y, uint64_t w, uint64_t h, uint32_t color) {
     struct gui_rect req;
+    struct framebuffer_info fb = framebuffer_get_info();
     uint32_t i;
     uint32_t n;
+    if (!fb.ready || w == 0ULL || h == 0ULL) {
+        return -1;
+    }
+    if (x >= fb.width || y >= fb.height) {
+        return -1;
+    }
+    if (x + w > fb.width) {
+        w = fb.width - x;
+    }
+    if (y + h > fb.height) {
+        h = fb.height - y;
+    }
     req.x = x;
     req.y = y;
     req.w = w;
@@ -97,53 +124,151 @@ int libgui_surface_size(uint64_t *width, uint64_t *height) {
     return 0;
 }
 
-uint64_t libgui_bridge_syscall_event(uint64_t kind, uint64_t arg0, uint64_t arg1, uint64_t arg2) {
+int64_t libgui_bridge_syscall_event_checked(uint64_t op, uint64_t arg0, uint64_t arg1, uint64_t arg2) {
     struct libgui_event ev;
-    ev.type = (uint32_t)kind;
-    ev.x = (int32_t)arg0;
-    ev.y = (int32_t)arg1;
-    ev.dx = (int32_t)arg2;
-    ev.dy = 0;
-    ev.button_mask = (uint8_t)(kind == LIBGUI_EV_BUTTON ? (arg0 & 0xFFULL) : 0U);
-    ev.scancode = (uint8_t)(kind == LIBGUI_EV_KEY ? (arg0 & 0xFFULL) : 0U);
-    ev.alt = (uint8_t)(kind == LIBGUI_EV_KEY ? (arg1 & 0xFFULL) : 0U);
-    if (kind == LIBGUI_EV_MOTION) {
+    struct framebuffer_info fb = framebuffer_get_info();
+    if (op == LIBGUI_EV_MOTION) {
+        int32_t dx = (int32_t)arg2;
+        int32_t x = (int32_t)arg0;
+        int32_t y = (int32_t)arg1;
+        if (dx < -512 || dx > 512) {
+            return -1;
+        }
+        if (fb.ready) {
+            if (x < -((int32_t)fb.width) || y < -((int32_t)fb.height) || x > (int32_t)fb.width ||
+                y > (int32_t)fb.height) {
+                return -1;
+            }
+        }
+        ev.type = LIBGUI_EV_MOTION;
+        ev.x = x;
+        ev.y = y;
+        ev.dx = dx;
+        ev.dy = 0;
+        ev.button_mask = 0U;
+        ev.scancode = 0U;
+        ev.alt = 0U;
         libgui_pointer_warp(ev.x, ev.y);
+        if (libgui_event_post(&ev) != 0) {
+            return (int64_t)SYSCALL_ERR_FAULT;
+        }
+        return (int64_t)SYSCALL_OK;
     }
-    if (kind == LIBGUI_EV_BUTTON) {
+    if (op == LIBGUI_EV_BUTTON) {
+        uint32_t mask = (uint32_t)arg0 & 0x7U;
+        ev.type = LIBGUI_EV_BUTTON;
+        ev.x = 0;
+        ev.y = 0;
+        ev.dx = 0;
+        ev.dy = 0;
+        ev.button_mask = (uint8_t)mask;
+        ev.scancode = 0U;
+        ev.alt = 0U;
+        (void)arg1;
+        (void)arg2;
         libgui_pointer_set_buttons(ev.button_mask);
+        if (libgui_event_post(&ev) != 0) {
+            return (int64_t)SYSCALL_ERR_FAULT;
+        }
+        return (int64_t)SYSCALL_OK;
     }
-    if (libgui_event_post(&ev) != 0) {
-        return SYSCALL_ERR_FAULT;
+    if (op == LIBGUI_EV_KEY) {
+        ev.type = LIBGUI_EV_KEY;
+        ev.x = 0;
+        ev.y = 0;
+        ev.dx = 0;
+        ev.dy = 0;
+        ev.button_mask = 0U;
+        ev.scancode = (uint8_t)(arg0 & 0xFFULL);
+        ev.alt = (uint8_t)(arg1 & 0xFFULL);
+        (void)arg2;
+        if (libgui_event_post(&ev) != 0) {
+            return (int64_t)SYSCALL_ERR_FAULT;
+        }
+        return (int64_t)SYSCALL_OK;
     }
-    return SYSCALL_OK;
+    return -1;
+}
+
+int64_t libgui_bridge_syscall_surface_checked(uint64_t op, uint64_t x, uint64_t y, uint64_t w, uint64_t h,
+                                              uint64_t color) {
+    struct framebuffer_info fb = framebuffer_get_info();
+    int32_t sw;
+    int32_t sh;
+    int32_t rx;
+    int32_t ry;
+    int32_t rw;
+    int32_t rh;
+    if (!fb.ready) {
+        return -1;
+    }
+    sw = (int32_t)fb.width;
+    sh = (int32_t)fb.height;
+    if (sw <= 0 || sh <= 0) {
+        return -1;
+    }
+    rx = (int32_t)x;
+    ry = (int32_t)y;
+    rw = (int32_t)w;
+    rh = (int32_t)h;
+    if (op == LIBGUI_SURF_GET) {
+        if (!surface_coords_valid(x, y)) {
+            return -1;
+        }
+        return (int64_t)libgui_surface_get(x, y);
+    }
+    if (op == LIBGUI_SURF_PUT) {
+        if (!surface_coords_valid(x, y)) {
+            return -1;
+        }
+        if (libgui_surface_put(x, y, (uint32_t)color) != 0) {
+            return -1;
+        }
+        surface_mark_dirty(rx, ry, 1, 1);
+        return 0;
+    }
+    if (rw <= 0 || rh <= 0) {
+        return -1;
+    }
+    if (rx < -sw || ry < -sh || rx > sw || ry > sh) {
+        return -1;
+    }
+    if (op == LIBGUI_SURF_FILL) {
+        if (libgui_surface_fill(x, y, w, h, (uint32_t)color) != 0) {
+            return -1;
+        }
+        surface_mark_dirty(rx, ry, rw, rh);
+        return 0;
+    }
+    return -1;
+}
+
+uint64_t libgui_bridge_syscall_event(uint64_t kind, uint64_t arg0, uint64_t arg1, uint64_t arg2) {
+    int64_t rc = libgui_bridge_syscall_event_checked(kind, arg0, arg1, arg2);
+    if (rc < 0) {
+        return SYSCALL_ERR_BADNUM;
+    }
+    return (uint64_t)rc;
+}
+
+uint64_t libgui_bridge_syscall_surface(uint64_t op, uint64_t x, uint64_t y, uint64_t w, uint64_t h, uint64_t color) {
+    int64_t rc = libgui_bridge_syscall_surface_checked(op, x, y, w, h, color);
+    if (rc < 0 && op != LIBGUI_SURF_GET) {
+        return SYSCALL_ERR_BADNUM;
+    }
+    if (rc < 0) {
+        return SYSCALL_ERR_BADNUM;
+    }
+    return (uint64_t)rc;
 }
 
 int64_t syscall_dispatch_gui_bridge(uint64_t nr, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4,
                                     uint64_t a5) {
     if (nr == SYSCALL_NR_EVENT) {
-        return (int64_t)libgui_bridge_syscall_event(a0, a1, a2, a3);
+        return libgui_bridge_syscall_event_checked(a0, a1, a2, a3);
     }
     if (nr == SYSCALL_NR_SURFACE) {
-        return (int64_t)libgui_bridge_syscall_surface(a0, a1, a2, a3, a4, a5);
+        return libgui_bridge_syscall_surface_checked(a0, a1, a2, a3, a4, a5);
     }
     return -1;
-}
-
-uint64_t libgui_bridge_syscall_surface(uint64_t op, uint64_t x, uint64_t y, uint64_t w, uint64_t h, uint64_t color) {
-    int rc;
-    if (op == LIBGUI_SURF_PUT) {
-        rc = libgui_surface_put(x, y, (uint32_t)color);
-        (void)damage_add_rect(x, y, 1ULL, 1ULL);
-        return (uint64_t)rc;
-    }
-    if (op == LIBGUI_SURF_FILL) {
-        rc = libgui_surface_fill(x, y, w, h, (uint32_t)color);
-        (void)damage_add_rect(x, y, w, h);
-        return (uint64_t)rc;
-    }
-    if (op == LIBGUI_SURF_GET) {
-        return (uint64_t)libgui_surface_get(x, y);
-    }
-    return SYSCALL_ERR_BADNUM;
 }

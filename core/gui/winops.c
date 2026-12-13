@@ -1,5 +1,7 @@
 #include "widget_internal.h"
 #include "desktop_internal.h"
+#include "paint.h"
+#include "surface.h"
 #include "../../libgui/form.h"
 
 void sync_terminal_viewport_preserve_text(void);
@@ -8,7 +10,101 @@ static void mark_window_footprint_dirty(const struct gui_window *w) {
     if (!w) {
         return;
     }
-    (void)surface_damage(w->x, w->y, w->w, (uint64_t)window_current_height(w));
+    surface_mark_dirty((int32_t)w->x, (int32_t)w->y, (int32_t)w->w, window_current_height(w));
+}
+
+static void normalize_z_order_if_needed(void) {
+    uint32_t max_z = 0U;
+    int32_t i;
+    int32_t pass;
+    for (i = 0; i < (int32_t)GUI_WINDOW_MAX; i++) {
+        struct gui_window *w = window_slot_active(i);
+        if (w && w->z > max_z) {
+            max_z = w->z;
+        }
+    }
+    if (max_z < 0x7FFFFFF0U) {
+        return;
+    }
+    for (pass = 0; pass < (int32_t)GUI_WINDOW_MAX; pass++) {
+        int32_t min_idx = -1;
+        uint32_t min_z = 0xFFFFFFFFU;
+        struct gui_window *mw;
+        for (i = 0; i < (int32_t)GUI_WINDOW_MAX; i++) {
+            struct gui_window *w = window_slot_active(i);
+            if (w && w->z < min_z) {
+                min_z = w->z;
+                min_idx = i;
+            }
+        }
+        if (min_idx < 0) {
+            break;
+        }
+        mw = window_slot_active(min_idx);
+        if (mw) {
+            mw->z = (uint32_t)(pass + 1) * 10U;
+        }
+    }
+    z_top = (uint32_t)GUI_WINDOW_MAX * 10U;
+}
+
+void window_focus_and_raise_clean(int32_t target_id) {
+    struct gui_window *target = window_slot_active(target_id);
+    uint32_t top_z = 0U;
+    int32_t i;
+    if (!target) {
+        return;
+    }
+    normalize_z_order_if_needed();
+    for (i = 0; i < (int32_t)GUI_WINDOW_MAX; i++) {
+        struct gui_window *w = window_slot_active(i);
+        if (w) {
+            w->focused = (i == target_id) ? 1U : 0U;
+            if (w->z > top_z) {
+                top_z = w->z;
+            }
+        }
+    }
+    if (top_z < 0xFFFFFFF0U) {
+        target->z = top_z + 1U;
+    } else {
+        target->z = top_z;
+    }
+    z_top = target->z;
+    target->focused = 1U;
+    target->minimized = 0U;
+    focus_id = (uint32_t)target_id;
+    mark_window_footprint_dirty(target);
+}
+
+static void window_restore_clamped(struct gui_window *w, int32_t scr_w, int32_t scr_h, int32_t bar_h, int32_t dock_h) {
+    int32_t rw;
+    int32_t rh;
+    int32_t max_w;
+    int32_t max_h;
+    int32_t rx;
+    int32_t ry;
+    if (!w) {
+        return;
+    }
+    rw = (int32_t)w->rest_w > 120 ? (int32_t)w->rest_w : 320;
+    rh = (int32_t)w->rest_h > 80 ? (int32_t)w->rest_h : 200;
+    max_w = scr_w - 8 > 120 ? scr_w - 8 : 120;
+    max_h = scr_h - bar_h - dock_h - 12 > 80 ? scr_h - bar_h - dock_h - 12 : 80;
+    if (rw > max_w) {
+        rw = max_w;
+    }
+    if (rh > max_h) {
+        rh = max_h;
+    }
+    rx = paint_clamp_i32((int32_t)w->rest_x, 0, scr_w - rw > 0 ? scr_w - rw : 0);
+    ry = paint_clamp_i32((int32_t)w->rest_y, bar_h, scr_h - dock_h - rh > bar_h ? scr_h - dock_h - rh : bar_h);
+    w->x = (uint64_t)rx;
+    w->y = (uint64_t)ry;
+    w->w = (uint64_t)rw;
+    w->h = (uint64_t)rh;
+    w->maximized = 0U;
+    w->minimized = 0U;
 }
 
 int widget_raise(uint32_t id) {
@@ -16,12 +112,9 @@ int widget_raise(uint32_t id) {
         gui_set_status(GUI_STATUS_RANGE);
         return -1;
     }
-    if (z_top < 0xFFFFFFFFU) {
-        z_top = z_top + 1U;
-    }
-    windows[id].z = z_top;
-    (void)surface_damage(windows[id].x, windows[id].y, windows[id].w, window_height(&windows[id]));
-    return widget_focus_set(id);
+    window_focus_and_raise_clean((int32_t)id);
+    gui_set_status(GUI_STATUS_OK);
+    return 0;
 }
 
 int widget_lower(uint32_t id) {
@@ -304,11 +397,7 @@ int widget_window_toggle_max(uint32_t id) {
         windows[id].maximized = 1U;
         windows[id].minimized = 0U;
     } else {
-        windows[id].x = windows[id].rest_x;
-        windows[id].y = windows[id].rest_y;
-        windows[id].w = windows[id].rest_w;
-        windows[id].h = windows[id].rest_h;
-        windows[id].maximized = 0U;
+        window_restore_clamped(&windows[id], (int32_t)sw, (int32_t)sh, bar_h, dock_h);
     }
     (void)widget_raise(id);
     mark_window_footprint_dirty(&windows[id]);
@@ -325,9 +414,20 @@ int widget_window_close(uint32_t id) {
         gui_set_status(GUI_STATUS_RANGE);
         return -1;
     }
-    (void)surface_damage(windows[id].x, windows[id].y, windows[id].w, window_height(&windows[id]));
+    mark_window_footprint_dirty(&windows[id]);
     windows[id].used = 0U;
     windows[id].focused = 0U;
+    windows[id].minimized = 0U;
+    windows[id].maximized = 0U;
+    windows[id].z = 0U;
+    windows[id].x = 0ULL;
+    windows[id].y = 0ULL;
+    windows[id].w = 0ULL;
+    windows[id].h = 0ULL;
+    windows[id].rest_x = 0ULL;
+    windows[id].rest_y = 0ULL;
+    windows[id].rest_w = 0ULL;
+    windows[id].rest_h = 0ULL;
     if (window_count > 0U) {
         window_count = window_count - 1U;
     }

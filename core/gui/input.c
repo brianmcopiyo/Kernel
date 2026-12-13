@@ -74,6 +74,18 @@ void drag_end(void) {
     }
 }
 
+void input_release_active_action(int32_t px, int32_t py) {
+    (void)px;
+    (void)py;
+    if (g_drag_session.active || dragging) {
+        drag_end();
+    }
+    dragging = 0U;
+    resizing = 0U;
+    g_ptr_act.mode = PTR_ACT_NONE;
+    g_ptr_act.win_id = -1;
+}
+
 static void resize_begin(int32_t win_id, int32_t px, int32_t py) {
     struct gui_window *w = window_slot_active(win_id);
     if (!w || w->minimized) {
@@ -225,12 +237,7 @@ void gui_desktop_input_mouse(int32_t x, int32_t y, uint8_t buttons) {
         gui_desktop_present_damage();
     }
     if (released) {
-        if (dragging) {
-            drag_end();
-        }
-        dragging = 0U;
-        resizing = 0U;
-        g_ptr_act.mode = PTR_ACT_NONE;
+        input_release_active_action(x, y);
     }
     last_buttons = buttons;
 }

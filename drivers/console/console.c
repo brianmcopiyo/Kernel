@@ -28,6 +28,7 @@ static void (*char_sink)(char c) = 0;
 static void (*glyph_before)(void) = 0;
 static void (*glyph_after)(void) = 0;
 static void (*damage_hook)(uint64_t x, uint64_t y, uint64_t w, uint64_t h) = 0;
+static int glyph_pixel_occluded(int32_t px, int32_t py);
 
 #define CONSOLE_KEEP_ROWS 64U
 #define CONSOLE_KEEP_COLS 128U
@@ -124,22 +125,38 @@ static void __attribute__((no_caller_saved_registers)) console_newline(void) {
             return;
         }
         row_bytes = fb.pitch * lead;
-        if (view_bound && view_h > lead && fb.bpp == 32) {
+        if (view_bound && view_h > lead && fb.bpp == 32 && view_w > 16ULL && view_h > 28ULL) {
             uint64_t py;
-            uint64_t copy_w = view_w * 4ULL;
-            if (copy_w > fb.pitch) {
-                copy_w = fb.pitch;
+            uint64_t px;
+            if (glyph_before != 0) {
+                glyph_before();
             }
             for (py = 0ULL; py + lead < view_h; py++) {
-                uint8_t *dst = base + ((view_y + py) * fb.pitch) + (view_x * 4ULL);
-                uint8_t *src = base + ((view_y + py + lead) * fb.pitch) + (view_x * 4ULL);
-                uint64_t i;
-                for (i = 0ULL; i < copy_w; i++) {
-                    dst[i] = src[i];
+                for (px = 0ULL; px < view_w; px++) {
+                    int32_t dx = (int32_t)(view_x + px);
+                    int32_t dy = (int32_t)(view_y + py);
+                    uint32_t pix;
+                    if (glyph_pixel_occluded(dx, dy)) {
+                        continue;
+                    }
+                    pix = framebuffer_get_pixel(view_x + px, view_y + py + lead);
+                    framebuffer_put_pixel(view_x + px, view_y + py, pix);
                 }
             }
-            framebuffer_fill_rect(view_x, view_y + view_h - lead, view_w, lead, bg_color);
+            for (py = view_h > lead ? view_h - lead : 0ULL; py < view_h; py++) {
+                for (px = 0ULL; px < view_w; px++) {
+                    int32_t dx = (int32_t)(view_x + px);
+                    int32_t dy = (int32_t)(view_y + py);
+                    if (glyph_pixel_occluded(dx, dy)) {
+                        continue;
+                    }
+                    framebuffer_put_pixel(view_x + px, view_y + py, bg_color);
+                }
+            }
             console_keep_scroll();
+            if (glyph_after != 0) {
+                glyph_after();
+            }
         } else if (total_rows_px > lead) {
             uint64_t copy_bytes;
             if (fb.pitch != 0ULL && (total_rows_px - lead) > (~0ULL / fb.pitch)) {

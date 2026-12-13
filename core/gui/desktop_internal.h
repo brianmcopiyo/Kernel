@@ -67,6 +67,7 @@ void sync_terminal_viewport_preserve_text(void);
 void drag_begin(int32_t win_id, int32_t px, int32_t py);
 void drag_update(int32_t px, int32_t py, int32_t min_y, int32_t max_w, int32_t max_h);
 void drag_end(void);
+void input_release_active_action(int32_t px, int32_t py);
 uint32_t current_cursor_accent(void);
 void paint_top_bar(uint64_t sw);
 void paint_window_chrome(uint32_t id, const char *title, uint32_t client);

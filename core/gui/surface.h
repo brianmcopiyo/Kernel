@@ -25,6 +25,7 @@ void gui_note_paint(void);
 int surface_back_read(uint64_t x, uint64_t y, uint32_t *out);
 int surface_back_write(uint64_t x, uint64_t y, uint32_t color);
 int surface_damage(uint64_t x, uint64_t y, uint64_t w, uint64_t h);
+void surface_mark_dirty(int32_t x, int32_t y, int32_t w, int32_t h);
 int damage_add_rect(uint64_t x, uint64_t y, uint64_t w, uint64_t h);
 int damage_add_span(uint64_t x, uint64_t y, uint64_t w);
 void damage_clear(void);

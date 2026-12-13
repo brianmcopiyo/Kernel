@@ -152,6 +152,10 @@ void ps2_mouse_warp(int32_t x, int32_t y) {
     pos_y = y;
 }
 
+void ps2_mouse_set_coords(int32_t x, int32_t y) {
+    ps2_mouse_warp(x, y);
+}
+
 void ps2_mouse_drain(void) {
     while (ev_tail != ev_head) {
         struct mouse_event ev = ev_queue[ev_tail];

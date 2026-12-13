@@ -308,30 +308,47 @@ int compositor_clip_pop(void) {
     return 0;
 }
 
-static int rects_overlap(struct gui_rect a, struct gui_rect b) {
-    struct gui_rect t;
-    return surface_intersect(a, b, &t);
-}
-
-static int rects_mergeable(struct gui_rect a, struct gui_rect b) {
+static int rects_tightly_mergeable(struct gui_rect a, struct gui_rect b) {
     uint64_t ax1;
     uint64_t ay1;
     uint64_t bx1;
     uint64_t by1;
-    if (rects_overlap(a, b)) {
-        return 1;
-    }
-    if (!span_end(a.x, a.w, &ax1) || !span_end(a.y, a.h, &ay1) ||
-        !span_end(b.x, b.w, &bx1) || !span_end(b.y, b.h, &by1)) {
+    uint64_t ux0;
+    uint64_t uy0;
+    uint64_t ux1;
+    uint64_t uy1;
+    uint64_t union_area;
+    uint64_t sum_area;
+    int touch_x;
+    int touch_y;
+    if (!span_end(a.x, a.w, &ax1) || !span_end(a.y, a.h, &ay1) || !span_end(b.x, b.w, &bx1) ||
+        !span_end(b.y, b.h, &by1)) {
         return 0;
     }
-    if (ax1 == b.x || bx1 == a.x) {
-        return (ay1 > b.y && by1 > a.y) ? 1 : 0;
+    touch_x = (ax1 >= b.x && bx1 >= a.x) ? 1 : 0;
+    touch_y = (ay1 >= b.y && by1 >= a.y) ? 1 : 0;
+    if (!touch_x && !touch_y) {
+        return 0;
     }
-    if (ay1 == b.y || by1 == a.y) {
-        return (ax1 > b.x && bx1 > a.x) ? 1 : 0;
+    if (!touch_x || !touch_y) {
+        if (ax1 == b.x || bx1 == a.x) {
+            return (ay1 > b.y && by1 > a.y) ? 1 : 0;
+        }
+        if (ay1 == b.y || by1 == a.y) {
+            return (ax1 > b.x && bx1 > a.x) ? 1 : 0;
+        }
+        return 0;
     }
-    return 0;
+    ux0 = min_u64(a.x, b.x);
+    uy0 = min_u64(a.y, b.y);
+    ux1 = max_u64(ax1, bx1);
+    uy1 = max_u64(ay1, by1);
+    if (ux1 <= ux0 || uy1 <= uy0) {
+        return 0;
+    }
+    union_area = (ux1 - ux0) * (uy1 - uy0);
+    sum_area = a.w * a.h + b.w * b.h;
+    return union_area <= sum_area + (sum_area / 4ULL) + 256ULL ? 1 : 0;
 }
 
 static void merge_into(struct gui_rect *dst, struct gui_rect src) {
@@ -367,7 +384,7 @@ int damage_add_rect(uint64_t x, uint64_t y, uint64_t w, uint64_t h) {
         return -1;
     }
     for (i = 0U; i < dirty_count; i++) {
-        if (rects_mergeable(dirty_list[i], hit)) {
+        if (rects_tightly_mergeable(dirty_list[i], hit)) {
             merge_into(&dirty_list[i], hit);
             last_status = GUI_STATUS_OK;
             return 0;
@@ -384,6 +401,42 @@ int damage_add_rect(uint64_t x, uint64_t y, uint64_t w, uint64_t h) {
     dirty_count = dirty_count + 1U;
     last_status = GUI_STATUS_OK;
     return 0;
+}
+
+void surface_mark_dirty(int32_t x, int32_t y, int32_t w, int32_t h) {
+    uint64_t sw;
+    uint64_t sh;
+    int32_t x0;
+    int32_t y0;
+    int32_t x1;
+    int32_t y1;
+    if (w <= 0 || h <= 0) {
+        return;
+    }
+    surface_extent(&sw, &sh, 0, 0);
+    if (sw == 0ULL || sh == 0ULL) {
+        return;
+    }
+    x0 = x < 0 ? 0 : x;
+    y0 = y < 0 ? 0 : y;
+    x1 = x + w;
+    y1 = y + h;
+    if (x1 < 0 || y1 < 0) {
+        return;
+    }
+    if ((uint64_t)x0 >= sw || (uint64_t)y0 >= sh) {
+        return;
+    }
+    if ((uint64_t)x1 > sw) {
+        x1 = (int32_t)sw;
+    }
+    if ((uint64_t)y1 > sh) {
+        y1 = (int32_t)sh;
+    }
+    if (x1 <= x0 || y1 <= y0) {
+        return;
+    }
+    (void)damage_add_rect((uint64_t)x0, (uint64_t)y0, (uint64_t)(x1 - x0), (uint64_t)(y1 - y0));
 }
 
 int damage_add_span(uint64_t x, uint64_t y, uint64_t w) {
