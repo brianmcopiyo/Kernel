@@ -1,4 +1,5 @@
 #include "bridge.h"
+#include "pointer.h"
 #include "../drivers/gpu/framebuffer.h"
 #include "../core/syscall.h"
 #include "../core/gui/surface.h"
@@ -99,9 +100,15 @@ uint64_t libgui_bridge_syscall_event(uint64_t kind, uint64_t arg0, uint64_t arg1
     ev.y = (int32_t)arg1;
     ev.dx = 0;
     ev.dy = 0;
-    ev.buttons = 0U;
-    ev.scancode = 0U;
-    ev.alt = 0U;
+    ev.buttons = (uint8_t)(kind == LIBGUI_EV_BUTTON ? (arg0 & 0xFFULL) : 0U);
+    ev.scancode = (uint8_t)(kind == LIBGUI_EV_KEY ? (arg0 & 0xFFULL) : 0U);
+    ev.alt = (uint8_t)(kind == LIBGUI_EV_KEY ? (arg1 & 0xFFULL) : 0U);
+    if (kind == LIBGUI_EV_MOTION) {
+        libgui_pointer_warp(ev.x, ev.y);
+    }
+    if (kind == LIBGUI_EV_BUTTON) {
+        libgui_pointer_buttons(ev.buttons);
+    }
     if (libgui_event_post(&ev) != 0) {
         return SYSCALL_ERR_FAULT;
     }
@@ -109,11 +116,16 @@ uint64_t libgui_bridge_syscall_event(uint64_t kind, uint64_t arg0, uint64_t arg1
 }
 
 uint64_t libgui_bridge_syscall_surface(uint64_t op, uint64_t x, uint64_t y, uint64_t w, uint64_t h, uint64_t color) {
+    int rc;
     if (op == LIBGUI_SURF_PUT) {
-        return (uint64_t)libgui_surface_put(x, y, (uint32_t)color);
+        rc = libgui_surface_put(x, y, (uint32_t)color);
+        (void)damage_add_rect(x, y, 1ULL, 1ULL);
+        return (uint64_t)rc;
     }
     if (op == LIBGUI_SURF_FILL) {
-        return (uint64_t)libgui_surface_fill(x, y, w, h, (uint32_t)color);
+        rc = libgui_surface_fill(x, y, w, h, (uint32_t)color);
+        (void)damage_add_rect(x, y, w, h);
+        return (uint64_t)rc;
     }
     if (op == LIBGUI_SURF_GET) {
         return (uint64_t)libgui_surface_get(x, y);

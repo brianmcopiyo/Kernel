@@ -311,6 +311,24 @@ int termout_row_dirty(uint32_t row) {
     return termout_dirty[row] ? 1 : 0;
 }
 
+int termout_copy_row(uint32_t row, char *out, uint32_t max) {
+    uint32_t c;
+    uint32_t n;
+    if (!out || max == 0U || row >= TERMOUT_ROWS) {
+        return -1;
+    }
+    n = max > 1U ? max - 1U : 0U;
+    if (n > TERMOUT_COLS) {
+        n = TERMOUT_COLS;
+    }
+    for (c = 0U; c < n; c++) {
+        uint32_t ch = termout_buf[row * TERMOUT_COLS + c].ch;
+        out[c] = ch == 0U ? ' ' : (char)(ch & 0xFFU);
+    }
+    out[n > 0U ? n : 0U] = '\0';
+    return 0;
+}
+
 uint64_t termout_pixel_offset(uint64_t x, uint64_t y) {
     return textmetric_pixel_offset(x, y);
 }

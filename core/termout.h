@@ -60,6 +60,7 @@ int termout_clear(void);
 int termout_put(uint32_t ch);
 int termout_puts(const char *text);
 int termout_row_dirty(uint32_t row);
+int termout_copy_row(uint32_t row, char *out, uint32_t max);
 uint64_t termout_pixel_offset(uint64_t x, uint64_t y);
 const struct termout_cell *termout_cell(uint32_t row, uint32_t col);
 const struct termout_state *termout_get(void);

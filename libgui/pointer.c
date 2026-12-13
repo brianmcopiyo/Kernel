@@ -57,7 +57,14 @@ int libgui_pointer_apply_delta(int32_t dx, int32_t dy) {
     ptr_x += dx;
     ptr_y += dy;
     clamp_pointer();
+    ps2_mouse_warp(ptr_x, ptr_y);
     return 0;
+}
+
+void libgui_pointer_nudge(int32_t dx, int32_t dy) {
+    (void)libgui_pointer_apply_delta(dx, dy);
+    have_last_draw = 0;
+    libgui_pointer_draw();
 }
 
 void libgui_pointer_buttons(uint8_t buttons) {
@@ -104,19 +111,27 @@ int libgui_pointer_pump(void) {
     if (libgui_surface_size(&sw, &sh) == 0) {
         libgui_pointer_bounds(sw, sh);
     }
-    if (ps2_mouse_x() != ptr_x || ps2_mouse_y() != ptr_y) {
-        ptr_x = ps2_mouse_x();
-        ptr_y = ps2_mouse_y();
-        clamp_pointer();
-        moved = 1;
-    }
-    ptr_buttons = ps2_mouse_buttons();
     while (libgui_event_poll(&ev)) {
-        if (ev.kind == LIBGUI_EV_BUTTON) {
+        if (ev.kind == LIBGUI_EV_MOTION) {
+            ptr_x = ev.x;
+            ptr_y = ev.y;
+            clamp_pointer();
+            ps2_mouse_warp(ptr_x, ptr_y);
+            ptr_buttons = ev.buttons;
+            moved = 1;
+        } else if (ev.kind == LIBGUI_EV_BUTTON) {
             ptr_buttons = ev.buttons;
             moved = 1;
         }
     }
+    if (ps2_mouse_x() != ptr_x || ps2_mouse_y() != ptr_y) {
+        ptr_x = ps2_mouse_x();
+        ptr_y = ps2_mouse_y();
+        clamp_pointer();
+        ps2_mouse_warp(ptr_x, ptr_y);
+        moved = 1;
+    }
+    ptr_buttons = ps2_mouse_buttons();
     libgui_pointer_draw();
     return moved;
 }

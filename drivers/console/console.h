@@ -9,6 +9,7 @@ void console_route_display(void);
 void console_set_framebuffer_output(int enabled);
 int console_framebuffer_output(void);
 void console_set_viewport(uint64_t x, uint64_t y, uint64_t w, uint64_t h);
+void console_replay_viewport(void);
 void console_clear_viewport(void);
 void console_set_palette(uint32_t fg_rgb, uint32_t bg_rgb);
 void console_set_glyph_hooks(void (*before)(void), void (*after)(void));
