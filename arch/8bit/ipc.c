@@ -68,13 +68,15 @@ int ipc8_take(uint8_t *out) {
     if (!ipc8_priv_ok(0U)) {
         return -1;
     }
+    if (!out) {
+        ipc8_last_status = IPC8_STATUS_EMPTY;
+        return -1;
+    }
     if (!ipc8_mail_full) {
         ipc8_last_status = IPC8_STATUS_EMPTY;
         return -1;
     }
-    if (out) {
-        *out = ipc8_mail;
-    }
+    *out = ipc8_mail;
     ipc8_mail_full = 0;
     ipc8_last_status = IPC8_STATUS_OK;
     return 0;

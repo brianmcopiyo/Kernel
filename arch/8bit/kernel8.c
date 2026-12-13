@@ -87,6 +87,16 @@ int auth8_execute(const char *line) {
 }
 
 int store8_execute(const char *line) {
+    size_t n = 0;
+    if (!line) {
+        return -1;
+    }
+    while (line[n]) {
+        n++;
+        if (n >= sizeof(g_line8)) {
+            return -1;
+        }
+    }
     if (eq8(line, "exit") || eq8(line, "quit")) {
         g_store8_session = 0;
         return 0;

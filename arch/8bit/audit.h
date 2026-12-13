@@ -16,6 +16,7 @@
 #define AUDIT8_STATUS_OK 0U
 #define AUDIT8_STATUS_DENIED 1U
 #define AUDIT8_STATUS_BADARG 2U
+#define AUDIT8_DATA_CAP 16U
 
 void audit8_init(void);
 uint8_t pwr8_state(void);

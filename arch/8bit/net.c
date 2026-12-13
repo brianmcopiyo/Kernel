@@ -68,6 +68,10 @@ uint8_t net8_command_count(void) {
     return net8_cmds;
 }
 
+int net8_length_ok(uint8_t length) {
+    return (length > 0U && length <= NET8_FRAME_CAP) ? 1 : 0;
+}
+
 int net8_push_rx(uint8_t value) {
     if (!net8_priv_ok(0U)) {
         return -1;
@@ -80,13 +84,13 @@ int net8_push_rx(uint8_t value) {
     if ((value & 0x80U) != 0U && net8_rx_len == 0U) {
         net8_lsr = (uint8_t)(net8_lsr | NET8_LSR_FE);
         net8_last_status = NET8_STATUS_FRAMING;
-    } else {
-        net8_last_status = NET8_STATUS_OK;
+        return -1;
     }
     net8_rx[net8_rx_len] = value;
     net8_rx_len = variant_add8_sat(net8_rx_len, 1U);
     net8_rx_total = variant_add8_sat(net8_rx_total, 1U);
     net8_lsr = (uint8_t)(net8_lsr | NET8_LSR_DR);
+    net8_last_status = NET8_STATUS_OK;
     return 0;
 }
 
@@ -95,13 +99,16 @@ int net8_pop_rx(uint8_t *out) {
     if (!net8_priv_ok(0U)) {
         return -1;
     }
-    if (net8_rx_len == 0U) {
+    if (!out) {
         net8_last_status = NET8_STATUS_EMPTY;
         return -1;
     }
-    if (out) {
-        *out = net8_rx[0];
+    if (net8_rx_len == 0U || net8_rx_len > NET8_FRAME_CAP) {
+        net8_rx_len = 0;
+        net8_last_status = NET8_STATUS_EMPTY;
+        return -1;
     }
+    *out = net8_rx[0];
     for (i = 1; i < net8_rx_len; i++) {
         net8_rx[i - 1U] = net8_rx[i];
     }
@@ -116,6 +123,9 @@ int net8_pop_rx(uint8_t *out) {
 int net8_push_tx(uint8_t value) {
     if (!net8_priv_ok(1U)) {
         return -1;
+    }
+    if (net8_tx_len > NET8_FRAME_CAP) {
+        net8_tx_len = NET8_FRAME_CAP;
     }
     if (net8_tx_len >= NET8_FRAME_CAP) {
         net8_last_status = NET8_STATUS_FULL;
@@ -168,6 +178,9 @@ int net8_self_test(void) {
         return -1;
     }
     if (net8_command_step() != 0 || net8_command_count() == 0U) {
+        return -1;
+    }
+    if (net8_length_ok(0U) || !net8_length_ok(NET8_FRAME_CAP) || net8_length_ok((uint8_t)(NET8_FRAME_CAP + 1U))) {
         return -1;
     }
     return 0;

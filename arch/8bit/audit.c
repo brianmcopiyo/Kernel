@@ -15,12 +15,16 @@ static int audit8_priv_ok(uint8_t bank) {
 }
 
 int audit8_record(uint8_t event) {
+    if (event > AUDIT8_EVENT_DENY) {
+        audit8_last_status = AUDIT8_STATUS_BADARG;
+        return -1;
+    }
     if (priv8_is_user() && event == AUDIT8_EVENT_DENY) {
         audit8_last_status = AUDIT8_STATUS_DENIED;
         return -1;
     }
     audit8_last = event;
-    audit8_events = (uint8_t)(audit8_events + 1U);
+    audit8_events = variant_add8_sat(audit8_events, 1U);
     audit8_last_status = AUDIT8_STATUS_OK;
     return 0;
 }
@@ -40,6 +44,10 @@ int pwr8_enter_idle(void) {
     if (!audit8_priv_ok(0U)) {
         return -1;
     }
+    if (pwr8_mode != PWR8_ACTIVE && pwr8_mode != PWR8_IDLE) {
+        audit8_last_status = AUDIT8_STATUS_BADARG;
+        return -1;
+    }
     pwr8_mode = PWR8_IDLE;
     (void)audit8_record(AUDIT8_EVENT_POWER);
     audit8_last_status = AUDIT8_STATUS_OK;
@@ -48,6 +56,10 @@ int pwr8_enter_idle(void) {
 
 int pwr8_enter_low(void) {
     if (!audit8_priv_ok(0U)) {
+        return -1;
+    }
+    if (pwr8_mode != PWR8_IDLE && pwr8_mode != PWR8_LOW) {
+        audit8_last_status = AUDIT8_STATUS_BADARG;
         return -1;
     }
     pwr8_mode = PWR8_LOW;
@@ -69,7 +81,7 @@ int pwr8_enter_active(void) {
 uint8_t audit8_checksum(const uint8_t *data, uint8_t len) {
     uint8_t sum = 0;
     uint8_t i;
-    if (!data || len == 0U) {
+    if (!data || len == 0U || len > AUDIT8_DATA_CAP) {
         audit8_last_status = AUDIT8_STATUS_BADARG;
         return 0;
     }
@@ -115,6 +127,9 @@ int audit8_self_test(void) {
         return -1;
     }
     if (audit8_event_count() == 0U) {
+        return -1;
+    }
+    if (audit8_record(0xFFU) == 0) {
         return -1;
     }
     return 0;

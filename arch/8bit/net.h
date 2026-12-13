@@ -27,6 +27,7 @@ uint8_t net8_line_status(void);
 uint8_t net8_status(void);
 uint8_t net8_uptime(void);
 uint8_t net8_command_count(void);
+int net8_length_ok(uint8_t length);
 int net8_push_rx(uint8_t value);
 int net8_pop_rx(uint8_t *out);
 int net8_push_tx(uint8_t value);
