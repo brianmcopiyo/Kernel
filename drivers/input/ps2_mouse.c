@@ -157,12 +157,10 @@ void ps2_mouse_drain(void) {
         struct mouse_event ev = ev_queue[ev_tail];
         struct libgui_event ge;
         ev_tail = (ev_tail + 1U) % 32U;
-        pos_x += ev.dx;
-        pos_y += ev.dy;
         buttons = ev.buttons;
         ge.type = LIBGUI_EV_MOTION;
-        ge.x = pos_x;
-        ge.y = pos_y;
+        ge.x = pos_x + ev.dx;
+        ge.y = pos_y + ev.dy;
         ge.dx = ev.dx;
         ge.dy = ev.dy;
         ge.button_mask = ev.buttons;

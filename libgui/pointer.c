@@ -117,13 +117,18 @@ void libgui_pointer_sync_ps2(void) {
 }
 
 void libgui_pointer_draw(void) {
-    if (have_last_draw && last_draw_x == ptr_x && last_draw_y == ptr_y && !needs_redraw) {
-        if (gui_cursor_visible() == 0U) {
-            (void)gui_cursor_set((uint64_t)ptr_x, (uint64_t)ptr_y);
-        }
+    uint64_t sw = 0;
+    uint64_t sh = 0;
+    const struct gui_palette *pal;
+    if (have_last_draw && last_draw_x == ptr_x && last_draw_y == ptr_y && pointer_overlay_saved() && !needs_redraw) {
         return;
     }
-    (void)gui_cursor_move((uint64_t)ptr_x, (uint64_t)ptr_y);
+    if (libgui_surface_size(&sw, &sh) != 0 || sw == 0ULL || sh == 0ULL) {
+        return;
+    }
+    pal = gui_palette();
+    pointer_overlay_hide_before_paint((int32_t)sw, (int32_t)sh);
+    pointer_overlay_show_after_paint(ptr_x, ptr_y, (int32_t)sw, (int32_t)sh, pal ? pal->accent : GUI_COLOR_ACCENT);
     last_draw_x = ptr_x;
     last_draw_y = ptr_y;
     have_last_draw = 1;
@@ -132,10 +137,13 @@ void libgui_pointer_draw(void) {
 
 void libgui_pointer_pump(void) {
     libgui_event_t ev;
-    int32_t moved = 0;
+    int32_t ox;
+    int32_t oy;
     uint64_t sw = 0;
     uint64_t sh = 0;
     ps2_mouse_drain();
+    ox = ptr_x;
+    oy = ptr_y;
     if (libgui_surface_size(&sw, &sh) == 0) {
         libgui_pointer_bounds(sw, sh);
     }
@@ -143,18 +151,22 @@ void libgui_pointer_pump(void) {
         if (ev.type == LIBGUI_EV_MOTION) {
             libgui_pointer_move_delta(ev.dx, ev.dy);
             ptr_buttons = ev.button_mask;
-            moved = 1;
         } else if (ev.type == LIBGUI_EV_BUTTON) {
             libgui_pointer_set_buttons(ev.button_mask);
         }
     }
     libgui_pointer_sync_ps2();
-    if (moved) {
-        libgui_pointer_invalidate();
-        (void)damage_add_rect((uint64_t)last_draw_x, (uint64_t)last_draw_y, GUI_CURSOR_W, GUI_CURSOR_H);
+    if (ptr_x != ox || ptr_y != oy) {
+        (void)damage_add_rect((uint64_t)ox, (uint64_t)oy, GUI_CURSOR_W, GUI_CURSOR_H);
         (void)damage_add_rect((uint64_t)ptr_x, (uint64_t)ptr_y, GUI_CURSOR_W, GUI_CURSOR_H);
         gui_desktop_present_damage();
+        last_draw_x = ptr_x;
+        last_draw_y = ptr_y;
+        have_last_draw = 1;
+        needs_redraw = 0;
         return;
     }
-    libgui_pointer_draw();
+    if (!pointer_overlay_saved() || needs_redraw) {
+        libgui_pointer_draw();
+    }
 }
