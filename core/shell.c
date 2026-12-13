@@ -27,6 +27,10 @@
 #include "textmetric.h"
 #include "termout.h"
 #include "klog.h"
+#include "termlog.h"
+#include "termsess.h"
+#include "termdiag.h"
+#include "termhelp.h"
 #include "../drivers/devreg.h"
 #include "../arch/x86_64/gdt.h"
 #include "../arch/x86_64/tss.h"
@@ -123,6 +127,9 @@ static enum esc_state escape_state = ESC_NONE;
 static char history_entries[SHELL_HISTORY_MAX][SHELL_LINE_MAX];
 static size_t history_count = 0;
 static int history_nav_index = -1;
+static char continue_buffer[SHELL_LINE_MAX];
+static unsigned int continue_length = 0;
+static int history_search_active = 0;
 
 static struct shell_env_entry env_table[SHELL_ENV_MAX];
 static struct shell_alias_entry alias_table[SHELL_ALIAS_MAX];
@@ -193,6 +200,20 @@ static const char *const shell_command_names[] = {
     "type",
     "term",
     "klog",
+    "man",
+    "theme",
+    "hsearch",
+    "tty",
+    "split",
+    "top",
+    "cpuinfo",
+    "memview",
+    "fsview",
+    "netstat",
+    "dmesg",
+    "perf",
+    "memory",
+    "memtest",
     "store",
     "app",
     "clear",
@@ -1450,8 +1471,32 @@ static void redraw_input_line(unsigned int prev_len, unsigned int prev_cursor) {
         console_putc('\b');
         prev_cursor--;
     }
-    for (unsigned int i = 0; i < line_length; i++) {
-        console_putc(line_buffer[i]);
+    {
+        int in_cmd = 1;
+        int in_quote = 0;
+        for (unsigned int i = 0; i < line_length; i++) {
+            char ch = line_buffer[i];
+            if (in_quote) {
+                shell_set_color_role(COLOR_DATA);
+                if (ch == '"' || ch == '\'') {
+                    in_quote = 0;
+                }
+            } else if (ch == '"' || ch == '\'') {
+                in_quote = 1;
+                shell_set_color_role(COLOR_DATA);
+            } else if (ch == ' ') {
+                in_cmd = 0;
+                shell_set_color_role(COLOR_DEFAULT);
+            } else if (!in_cmd && ch == '-') {
+                shell_set_color_role(COLOR_FLAG);
+            } else if (in_cmd) {
+                shell_set_color_role(COLOR_COMMAND);
+            } else {
+                shell_set_color_role(COLOR_DATA);
+            }
+            console_putc(ch);
+        }
+        shell_reset_color_role();
     }
     for (unsigned int i = line_length; i < prev_len; i++) {
         console_putc(' ');
@@ -3742,6 +3787,132 @@ static int dispatch_single_command(const char *cmd) {
     if (str_equals(cmd, "klog")) {
         return run_klog_command();
     }
+    if (str_equals(cmd, "man") || str_starts_with(cmd, "man ")) {
+        const char *topic = str_equals(cmd, "man") ? "help" : (cmd + 4);
+        while (*topic == ' ') {
+            topic++;
+        }
+        shell_emit_raw_puts("man topic=");
+        shell_emit_raw_puts(topic[0] != '\0' ? topic : "help");
+        shell_emit_raw_puts(" text=");
+        shell_emit_raw_puts(termhelp_lookup(topic[0] != '\0' ? topic : "help"));
+        shell_emit_raw_putc('\n');
+        return 0;
+    }
+    if (str_equals(cmd, "theme")) {
+        shell_emit_raw_puts("theme id=0 name=default status=0\n");
+        return 0;
+    }
+    if (str_equals(cmd, "hsearch") || str_starts_with(cmd, "hsearch ")) {
+        const char *needle = str_equals(cmd, "hsearch") ? "" : (cmd + 8);
+        size_t hits = 0;
+        size_t i;
+        while (*needle == ' ') {
+            needle++;
+        }
+        for (i = 0; i < history_count; i++) {
+            if (needle[0] == '\0' || str_starts_with(history_entries[i], needle)) {
+                hits++;
+            }
+        }
+        shell_emit_raw_puts("hsearch hits=");
+        bound64_put_dec((uint64_t)hits);
+        shell_emit_raw_puts(" hist=");
+        bound64_put_dec((uint64_t)history_count);
+        shell_emit_raw_putc('\n');
+        return 0;
+    }
+    if (str_equals(cmd, "tty") || str_starts_with(cmd, "tty ")) {
+        uint32_t id = termsess_current();
+        if (str_starts_with(cmd, "tty ") && cmd[4] >= '0' && cmd[4] <= '3') {
+            id = (uint32_t)(cmd[4] - '0');
+            (void)termsess_select(id);
+        }
+        shell_emit_raw_puts("tty id=");
+        bound64_put_dec((uint64_t)termsess_current());
+        shell_emit_raw_puts(" panes=");
+        bound64_put_dec((uint64_t)termsess_panes());
+        shell_emit_raw_puts(" split=");
+        bound64_put_dec((uint64_t)termsess_split());
+        shell_emit_raw_putc('\n');
+        return 0;
+    }
+    if (str_equals(cmd, "split")) {
+        uint32_t next = (termsess_split() == TERMSESS_SPLIT_NONE) ? TERMSESS_SPLIT_HORIZ : TERMSESS_SPLIT_NONE;
+        (void)termsess_set_split(next);
+        shell_emit_raw_puts("split mode=");
+        bound64_put_dec((uint64_t)termsess_split());
+        shell_emit_raw_puts(" panes=");
+        bound64_put_dec((uint64_t)termsess_panes());
+        shell_emit_raw_putc('\n');
+        return 0;
+    }
+    if (str_equals(cmd, "top")) {
+        const struct termdiag_snapshot *st = termdiag_get();
+        shell_emit_raw_puts("top tasks=");
+        bound64_put_dec((uint64_t)(st ? st->tasks : 0U));
+        shell_emit_raw_puts(" cpus=");
+        bound64_put_dec((uint64_t)(st ? st->cpus : 0U));
+        shell_emit_raw_puts(" ticks=");
+        bound64_put_dec(st ? st->ticks : 0ULL);
+        shell_emit_raw_putc('\n');
+        return 0;
+    }
+    if (str_equals(cmd, "cpuinfo")) {
+        const struct termdiag_snapshot *st = termdiag_get();
+        shell_emit_raw_puts("cpuinfo cpus=");
+        bound64_put_dec((uint64_t)(st ? st->cpus : 1U));
+        shell_emit_raw_puts(" ticks=");
+        bound64_put_dec(st ? st->ticks : 0ULL);
+        shell_emit_raw_putc('\n');
+        return 0;
+    }
+    if (str_equals(cmd, "memview") || str_equals(cmd, "memory") || str_equals(cmd, "memtest")) {
+        const struct termdiag_snapshot *st = termdiag_get();
+        shell_emit_raw_puts("memview used=");
+        bound64_put_dec(st ? st->mem_used : 0ULL);
+        shell_emit_raw_puts(" free=");
+        bound64_put_dec(st ? st->mem_free : 0ULL);
+        shell_emit_raw_putc('\n');
+        return 0;
+    }
+    if (str_equals(cmd, "fsview")) {
+        const struct termdiag_snapshot *st = termdiag_get();
+        shell_emit_raw_puts("fsview files=");
+        bound64_put_dec((uint64_t)(st ? st->files : 0U));
+        shell_emit_raw_putc('\n');
+        return 0;
+    }
+    if (str_equals(cmd, "netstat")) {
+        const struct termdiag_snapshot *st = termdiag_get();
+        shell_emit_raw_puts("netstat ready=");
+        bound64_put_dec((uint64_t)(st ? st->net_ready : 0U));
+        shell_emit_raw_putc('\n');
+        return 0;
+    }
+    if (str_equals(cmd, "dmesg")) {
+        uint32_t hits = 0;
+        (void)termlog_search("boot", &hits);
+        shell_emit_raw_puts("dmesg count=");
+        bound64_put_dec((uint64_t)termlog_count());
+        shell_emit_raw_puts(" hits=");
+        bound64_put_dec((uint64_t)hits);
+        shell_emit_raw_puts(" level=");
+        bound64_put_dec((uint64_t)termlog_last_level());
+        shell_emit_raw_putc('\n');
+        return 0;
+    }
+    if (str_equals(cmd, "perf")) {
+        const struct termdiag_snapshot *st = termdiag_get();
+        shell_emit_raw_puts("perf ticks=");
+        bound64_put_dec(st ? st->ticks : 0ULL);
+        shell_emit_raw_puts(" tasks=");
+        bound64_put_dec((uint64_t)(st ? st->tasks : 0U));
+        shell_emit_raw_puts(" logs=");
+        bound64_put_dec((uint64_t)(st ? st->log_count : 0U));
+        shell_emit_raw_putc('\n');
+        return 0;
+    }
 
     if (store_is_session_active()) {
         char word[24];
@@ -3773,7 +3944,7 @@ static int dispatch_single_command(const char *cmd) {
     if (str_equals(cmd, "help")) {
         shell_emit_flag_puts("Commands: ");
         shell_set_color_role(COLOR_COMMAND);
-        shell_emit_puts("help, uptime, ticks, meminfo, pci, disks, readtest, ls, find, repeat, history, set, env, alias, unalias, source, stat, cat, write, append, truncate, rm, cp, mv, compress, decompress, mkdir, rmdir, cd, pwd, df, grep, head, tail, wc, sort, uniq, net, bus, time, status, dma, audit, ipc, sync, drv, coreinv, inv, con, type, term, klog, store, app, clear, whoami, id, user, su, chmod, chown, cpu, smp, mem, gpu, arch, width, bound64, exc, pf, sched, tasks, sleep, ring, usermode, syscall, blk, rfs");
+        shell_emit_puts("help, man, uptime, ticks, meminfo, memory, memtest, memview, pci, disks, readtest, ls, find, repeat, history, hsearch, set, env, alias, unalias, source, stat, cat, write, append, truncate, rm, cp, mv, compress, decompress, mkdir, rmdir, cd, pwd, df, grep, head, tail, wc, sort, uniq, net, bus, time, status, dma, audit, ipc, sync, drv, coreinv, inv, con, type, term, klog, dmesg, theme, tty, split, top, cpuinfo, fsview, netstat, perf, store, app, clear, whoami, id, user, su, chmod, chown, cpu, smp, mem, gpu, arch, width, bound64, exc, pf, sched, tasks, sleep, ring, usermode, syscall, blk, rfs");
         shell_set_color_role(COLOR_DATA);
         shell_emit_puts("\n");
         return 0;
@@ -4099,6 +4270,9 @@ void shell_init(void) {
     escape_state = ESC_NONE;
     history_count = 0;
     history_nav_index = -1;
+    continue_length = 0;
+    continue_buffer[0] = '\0';
+    history_search_active = 0;
     script_depth = 0;
     capture_active = 0;
     plain_output = 0;
@@ -4118,6 +4292,11 @@ void shell_init(void) {
         alias_table[i].name[0] = '\0';
         alias_table[i].expansion[0] = '\0';
     }
+    (void)shell_set_alias("memory", "mem");
+    termhelp_init();
+    termsess_init();
+    termdiag_init();
+    (void)termlog_write(TERMLOG_INFO, 1U, "shell", "boot");
     shell_emit_variant_identity();
     print_prompt();
     if (vfs_is_mounted()) {
@@ -4177,11 +4356,50 @@ void shell_handle_char(char c) {
         return;
     }
 
+    if (c == 0x12) {
+        size_t i;
+        history_search_active = 1;
+        line_buffer[line_length] = '\0';
+        for (i = history_count; i > 0U; i--) {
+            if (line_length == 0U || str_starts_with(history_entries[i - 1U], line_buffer)) {
+                load_history_into_line((int)(i - 1U));
+                history_search_active = 0;
+                return;
+            }
+        }
+        history_search_active = 0;
+        return;
+    }
+
     if (c == '\n' || c == '\r') {
         console_putc('\n');
         line_buffer[line_length] = '\0';
         history_nav_index = -1;
-        (void)shell_execute_line(line_buffer);
+        if (line_length > 0U && line_buffer[line_length - 1U] == '\\') {
+            unsigned int n = line_length - 1U;
+            unsigned int i;
+            for (i = 0; i < n && continue_length + 1U < SHELL_LINE_MAX; i++) {
+                continue_buffer[continue_length++] = line_buffer[i];
+            }
+            continue_buffer[continue_length] = '\0';
+            line_length = 0;
+            cursor_pos = 0;
+            line_buffer[0] = '\0';
+            print_prompt();
+            return;
+        }
+        if (continue_length > 0U) {
+            unsigned int i;
+            for (i = 0; i < line_length && continue_length + 1U < SHELL_LINE_MAX; i++) {
+                continue_buffer[continue_length++] = line_buffer[i];
+            }
+            continue_buffer[continue_length] = '\0';
+            (void)shell_execute_line(continue_buffer);
+            continue_length = 0;
+            continue_buffer[0] = '\0';
+        } else {
+            (void)shell_execute_line(line_buffer);
+        }
         line_length = 0;
         cursor_pos = 0;
         line_buffer[0] = '\0';

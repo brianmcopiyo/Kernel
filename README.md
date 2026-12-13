@@ -915,8 +915,8 @@ The ISO layout copies the kernel to `/boot/kernel.elf`, installs Limine BIOS and
 | 32-bit terminal | Dirty-span buffer with ANSI/SGR themes, TRACE/DEBUG/INFO/SUCCESS/WARN/ERROR/FATAL filter, bounded log search, and aligned table/progress helpers with `term32` / `search32` / `theme32` / `filter32` / `table32` only on `32bit` |
 | 64-bit console/GPU diag | Console ergonomics plus GPU pitch/stride/surface telemetry with `con` and existing `gpu` on the canonical and default images |
 | 64-bit typography | Pixel-exact glyph advance filled into full character/line cells, default `char_gap >= 2`, wider word gap, line leading above glyph height, LTRB margins/wrap, and scanline pitch accounting with `type` on the canonical and default images |
-| 64-bit terminal/log | Layered terminal output manager with left/top/right pad insets, dirty spans/scrollback/ANSI, and separate RTC-timestamped kernel log stream with `term` / `klog` on the canonical and default images |
-| 64-bit shell ergonomics | Structured `user@kernel:cwd #` prompt with spaced privilege marker, role colors for commands/errors/warnings/OK, history/tab completion, unknown-command suggestions, and `>` / `>>` / `|` stream separation on the canonical and default images |
+| 64-bit terminal/log | Layered terminal output, TRACE through FATAL structured logs with category search, virtual sessions/panes, and diagnostic views with `term` / `klog` / `dmesg` / `tty` / `split` / `top` / `perf` on the canonical and default images |
+| 64-bit shell ergonomics | Tab completion including `mem` prefixes, `man` topics, history search, multiline continuation, aliases, syntax token colors, and `theme` / `hsearch` / `cpuinfo` / `memview` / `fsview` / `netstat` on the canonical and default images |
 | PIC | Remaps and masks legacy IRQs |
 | PIT | Runs at 100 Hz, supplies `ticks` and `uptime`, and advances the 64-bit scheduler tick and sleep wakeup path |
 | PS/2 keyboard | IRQ-driven scancode set 1 input delivered to the shell |

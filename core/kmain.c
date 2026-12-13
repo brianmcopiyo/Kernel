@@ -36,6 +36,10 @@
 #include "termout.h"
 #include "klog.h"
 #include "textmetric.h"
+#include "termlog.h"
+#include "termsess.h"
+#include "termdiag.h"
+#include "termhelp.h"
 #include "../drivers/devreg.h"
 #include "../arch/variant.h"
 
@@ -192,6 +196,9 @@ void kmain(void) {
     console_refresh_display();
     condiag_init();
     termout_init();
+    termlog_init();
+    termsess_init();
+    termhelp_init();
     uart16550_puts(COM1_BASE_PORT, "DMA, audit, IPC, sync, device registry, core invariants, console diagnostics, text metrics, and terminal output initialized.\n");
 
     mem_init();
@@ -205,6 +212,8 @@ void kmain(void) {
     rtc_init();
     klog_init();
     (void)klog_write(KLOG_LEVEL_INFO, 1U, "boot");
+    (void)termlog_write(TERMLOG_INFO, 1U, "boot", "kmain");
+    termdiag_init();
     uart16550_puts(COM1_BASE_PORT, "Bus, RTC, and kernel log diagnostics initialized.\n");
 
     gpu_init();
