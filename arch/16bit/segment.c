@@ -30,6 +30,26 @@ arch_offset_t variant_offset16_add(arch_offset_t base, arch_offset_t delta) {
     return variant_offset16((uint32_t)base + (uint32_t)delta);
 }
 
+arch_offset_t variant_offset16_add_sat(arch_offset_t base, arch_offset_t delta) {
+    uint32_t sum = (uint32_t)base + (uint32_t)delta;
+    if (sum > ARCH_OFFSET_MASK) {
+        return (arch_offset_t)ARCH_OFFSET_MASK;
+    }
+    return (arch_offset_t)sum;
+}
+
+int variant_segment_fits(arch_segment_t segment, arch_offset_t offset) {
+    uint32_t base = (uint32_t)segment << ARCH_SEGMENT_SHIFT;
+    uint32_t off = (uint32_t)variant_offset16(offset);
+    if (base > ARCH_REAL_LIMIT) {
+        return 0;
+    }
+    if (off > ARCH_REAL_LIMIT - base) {
+        return 0;
+    }
+    return 1;
+}
+
 arch_offset_t variant_align16_up(arch_offset_t offset) {
     arch_offset_t masked = variant_offset16(offset);
     if ((masked & 1U) != 0U) {
@@ -78,6 +98,12 @@ int variant_self_test(void) {
         return -1;
     }
     if (!variant_extent_ok(0x1000ULL, 0x0020ULL) || variant_extent_ok(0xFFF0ULL, 0x0020ULL)) {
+        return -1;
+    }
+    if (variant_offset16_add_sat(0xFFF0U, 0x0020U) != 0xFFFFU) {
+        return -1;
+    }
+    if (variant_segment_fits(0xFFFFU, 0xFFFFU) != 0 || variant_segment_fits(0x07C0U, 0x0100U) != 1) {
         return -1;
     }
     return 0;

@@ -37,6 +37,8 @@ arch_offset_t variant_offset16(uint32_t value);
 arch_offset_t variant_offset16_add(arch_offset_t base, arch_offset_t delta);
 arch_offset_t variant_align16_up(arch_offset_t offset);
 arch_offset_t variant_para_align16(arch_offset_t offset);
+int variant_segment_fits(arch_segment_t segment, arch_offset_t offset);
+arch_offset_t variant_offset16_add_sat(arch_offset_t base, arch_offset_t delta);
 arch_linear_t variant_segment_address(arch_segment_t segment, arch_offset_t offset);
 arch_linear_t variant_cs_ip(arch_segment_t cs, arch_offset_t ip);
 arch_linear_t variant_ds_si(arch_segment_t ds, arch_offset_t si);

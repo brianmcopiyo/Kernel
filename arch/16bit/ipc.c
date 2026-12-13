@@ -70,6 +70,9 @@ int ipc16_range_ok(uint16_t segment, uint16_t offset, uint16_t length) {
     if (length == 0U || length > IPC16_PAYLOAD_MAX) {
         return 0;
     }
+    if (!variant_segment_fits(segment, offset)) {
+        return 0;
+    }
     linear = ((uint32_t)segment << 4) + (uint32_t)offset;
     end = linear + (uint32_t)length;
     if (linear > IPC16_ADDR_LIMIT || end < linear || end - 1U > IPC16_ADDR_LIMIT) {

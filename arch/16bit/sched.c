@@ -310,6 +310,11 @@ int sched16_wait(uint8_t id, uint16_t *code) {
     if (sched16_tasks[id].state == SCHED16_STATE_IDLE) {
         return -1;
     }
+    if (sched16_tasks[id].waiter < SCHED16_TASK_COUNT &&
+        sched16_tasks[id].waiter != sched16_current_id &&
+        sched16_tasks[sched16_tasks[id].waiter].state == SCHED16_STATE_BLOCKED) {
+        return -1;
+    }
     sched16_tasks[id].waiter = sched16_current_id;
     return sched16_block();
 }

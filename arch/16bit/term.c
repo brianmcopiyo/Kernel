@@ -21,7 +21,14 @@ static int term16_priv_ok(void) {
 }
 
 static void term16_mark(uint16_t row, uint16_t col, uint16_t ch, uint16_t attr) {
-    uint16_t idx = (uint16_t)(row * TERM16_COLS + col);
+    uint16_t idx;
+    if (row >= TERM16_ROWS || col >= TERM16_COLS) {
+        return;
+    }
+    idx = (uint16_t)(row * TERM16_COLS + col);
+    if (idx >= TERM16_CELLS) {
+        return;
+    }
     term16_buf[idx].ch = ch;
     term16_buf[idx].attr = attr;
 }

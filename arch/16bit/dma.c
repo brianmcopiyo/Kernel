@@ -10,7 +10,9 @@ static uint16_t audit16_last = AUDIT16_EVENT_NONE;
 
 int audit16_record(uint16_t event) {
     audit16_last = event;
-    audit16_events = (uint16_t)(audit16_events + 1U);
+    if (audit16_events < 0xFFFFU) {
+        audit16_events = (uint16_t)(audit16_events + 1U);
+    }
     return 0;
 }
 
@@ -46,6 +48,9 @@ int dma16_range_ok(uint16_t segment, uint16_t offset, uint16_t count) {
     uint32_t linear;
     uint32_t end;
     if (count == 0U) {
+        return 0;
+    }
+    if (!variant_segment_fits(segment, offset)) {
         return 0;
     }
     linear = ((uint32_t)segment << 4) + (uint32_t)offset;
@@ -105,8 +110,17 @@ int dma16_start(uint8_t channel) {
         dma16_last_status = DMA16_STATUS_BUSY;
         return -1;
     }
+    if (!dma16_range_ok(dma16_channels[channel].segment,
+                       dma16_channels[channel].offset,
+                       dma16_channels[channel].count)) {
+        dma16_channels[channel].active = 0;
+        dma16_last_status = DMA16_STATUS_RANGE;
+        return -1;
+    }
     dma16_channels[channel].active = 1;
-    dma16_transfers = (uint16_t)(dma16_transfers + 1U);
+    if (dma16_transfers < 0xFFFFU) {
+        dma16_transfers = (uint16_t)(dma16_transfers + 1U);
+    }
     dma16_channels[channel].active = 0;
     dma16_channels[channel].status = DMA16_STATUS_OK;
     dma16_last_status = DMA16_STATUS_OK;

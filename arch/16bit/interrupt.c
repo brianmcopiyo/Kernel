@@ -34,8 +34,10 @@ int interrupt16_linear_ok(uint32_t linear) {
 }
 
 int interrupt16_segment_limit_ok(uint16_t segment, uint16_t offset) {
-    uint32_t linear = variant_segment_address(segment, offset);
-    return interrupt16_linear_ok(linear);
+    if (!variant_segment_fits(segment, offset)) {
+        return 0;
+    }
+    return interrupt16_linear_ok(variant_segment_address(segment, offset));
 }
 
 void interrupt16_init(void) {
