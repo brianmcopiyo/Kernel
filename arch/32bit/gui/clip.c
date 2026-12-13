@@ -236,7 +236,7 @@ void restore_cursor(void) {
         for (col = 0U; col < GUI32_CURSOR_W; col++) {
             uint32_t x = saved_px + col;
             uint32_t y = saved_py + row;
-            (void)cursor_off[i];
+            (void)fb32_pixel_offset(x, y);
             (void)fb32_put_pixel(x, y, cursor_color[i]);
             i++;
         }

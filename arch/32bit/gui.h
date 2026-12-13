@@ -63,6 +63,7 @@ struct gui32_window {
     uint32_t used;
     uint32_t focused;
     uint32_t minimized;
+    uint32_t maximized;
     uint32_t z;
     uint32_t x;
     uint32_t y;

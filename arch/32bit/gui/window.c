@@ -31,6 +31,7 @@ int ui32_window_open(uint32_t x, uint32_t y, uint32_t w, uint32_t h) {
         if (windows[i].used == 0U) {
             windows[i].used = 1U;
             windows[i].minimized = 0U;
+            windows[i].maximized = 0U;
             windows[i].x = hit.x;
             windows[i].y = hit.y;
             windows[i].w = hit.w;
@@ -208,34 +209,24 @@ uint32_t ui32_hit_test(uint32_t x, uint32_t y, uint32_t *out_id) {
         uint32_t max_x;
         uint32_t min_x;
         uint32_t y1 = wy + window_height(&windows[best]);
-        if (ww > 18U) {
-            close_x = wx + ww - 18U;
-        } else {
-            close_x = wx;
-        }
-        if (ww > 32U) {
-            max_x = wx + ww - 32U;
-        } else {
-            max_x = wx;
-        }
-        if (ww > 46U) {
-            min_x = wx + ww - 46U;
-        } else {
-            min_x = wx;
-        }
+        close_x = ww > 17U ? wx + ww - 1U - 16U : wx;
+        max_x = close_x > 14U ? close_x - 14U : wx;
+        min_x = max_x > 14U ? max_x - 14U : wx;
         if (windows[best].minimized == 0U && y >= y1 - 8U && x >= wx + ww - 8U) {
             return UI32_HIT_RESIZE;
         }
-        if (y < wy + GUI32_TITLE_PX) {
-            if (x >= close_x) {
+        if (y >= wy + 8U && y < wy + 18U) {
+            if (x >= close_x && x < close_x + 10U) {
                 return UI32_HIT_CLOSE;
             }
-            if (x >= max_x) {
+            if (x >= max_x && x < max_x + 10U) {
                 return UI32_HIT_MAXIMIZE;
             }
-            if (x >= min_x) {
+            if (x >= min_x && x < min_x + 10U) {
                 return UI32_HIT_MINIMIZE;
             }
+        }
+        if (y < wy + GUI32_TITLE_PX) {
             return UI32_HIT_TITLE;
         }
         if (windows[best].minimized) {

@@ -47,6 +47,7 @@ void gui32_init(void) {
         windows[i].used = 0U;
         windows[i].focused = 0U;
         windows[i].minimized = 0U;
+        windows[i].maximized = 0U;
         windows[i].z = 0U;
         windows[i].x = 0U;
         windows[i].y = 0U;

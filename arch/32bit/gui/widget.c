@@ -170,6 +170,11 @@ int gui32_desktop_present(void) {
     (void)gui32_fill(16U, 40U, 1U, term_h, line);
     (void)gui32_fill(16U + term_w - 1U, 40U, 1U, term_h, line);
     desktop32_text(26U, 48U, "Terminal", text, panel);
+    if (term_w > 48U) {
+        (void)gui32_fill(16U + term_w - 1U - 16U, 48U, 10U, 10U, 0x00EF4444U);
+        (void)gui32_fill(16U + term_w - 1U - 30U, 48U, 10U, 10U, 0x0022C55EU);
+        (void)gui32_fill(16U + term_w - 1U - 44U, 48U, 10U, 10U, 0x00EAB308U);
+    }
     (void)gui32_fill(16U + term_w + 12U, 40U, sys_w, term_h, panel);
     (void)gui32_fill(16U + term_w + 12U, 40U, sys_w, 26U, 0x001E293BU);
     desktop32_text(16U + term_w + 22U, 48U, "System Monitor", text, 0x001E293BU);
