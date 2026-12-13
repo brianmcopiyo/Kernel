@@ -205,20 +205,33 @@ uint32_t ui32_hit_test(uint32_t x, uint32_t y, uint32_t *out_id) {
         uint32_t wy = windows[best].y;
         uint32_t ww = windows[best].w;
         uint32_t close_x;
+        uint32_t max_x;
         uint32_t min_x;
-        if (ww > GUI32_CHROME_PX) {
-            close_x = wx + ww - GUI32_CHROME_PX;
+        uint32_t y1 = wy + window_height(&windows[best]);
+        if (ww > 18U) {
+            close_x = wx + ww - 18U;
         } else {
             close_x = wx;
         }
-        if (ww > (GUI32_CHROME_PX * 2U)) {
-            min_x = wx + ww - (GUI32_CHROME_PX * 2U);
+        if (ww > 32U) {
+            max_x = wx + ww - 32U;
+        } else {
+            max_x = wx;
+        }
+        if (ww > 46U) {
+            min_x = wx + ww - 46U;
         } else {
             min_x = wx;
+        }
+        if (windows[best].minimized == 0U && y >= y1 - 8U && x >= wx + ww - 8U) {
+            return UI32_HIT_RESIZE;
         }
         if (y < wy + GUI32_TITLE_PX) {
             if (x >= close_x) {
                 return UI32_HIT_CLOSE;
+            }
+            if (x >= max_x) {
+                return UI32_HIT_MAXIMIZE;
             }
             if (x >= min_x) {
                 return UI32_HIT_MINIMIZE;
