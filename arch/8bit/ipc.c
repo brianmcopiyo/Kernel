@@ -1,5 +1,6 @@
 #include "ipc.h"
 #include "priv.h"
+#include "sched.h"
 
 static uint8_t ipc8_mail = 0;
 static uint8_t ipc8_mail_full = 0;
@@ -11,6 +12,8 @@ static uint8_t sync8_lock_contend = 0;
 static uint8_t con8_echo_mode = CON8_ECHO_ON;
 static uint8_t con8_verb = CON8_VERB_NORMAL;
 static uint8_t con8_line = 0;
+static uint8_t ipc8_wait_id = 0xFFU;
+static uint8_t sync8_wait_id = 0xFFU;
 
 static int ipc8_priv_ok(uint8_t bank) {
     if (priv8_is_user() && !priv8_bank_allowed(bank)) {
@@ -31,6 +34,8 @@ void ipc8_init(void) {
     con8_echo_mode = CON8_ECHO_ON;
     con8_verb = CON8_VERB_NORMAL;
     con8_line = 0;
+    ipc8_wait_id = 0xFFU;
+    sync8_wait_id = 0xFFU;
 }
 
 uint8_t ipc8_mailbox(void) {
@@ -80,8 +85,29 @@ int ipc8_signal_raise(void) {
         return -1;
     }
     ipc8_sig = 1;
+    if (ipc8_wait_id < SCHED8_SLOT_COUNT) {
+        (void)sched8_unblock(ipc8_wait_id);
+        ipc8_wait_id = 0xFFU;
+    }
     ipc8_last_status = IPC8_STATUS_OK;
     return 0;
+}
+
+int ipc8_wait(void) {
+    if (!ipc8_priv_ok(1U)) {
+        return -1;
+    }
+    if (ipc8_sig) {
+        ipc8_last_status = IPC8_STATUS_OK;
+        return 0;
+    }
+    ipc8_wait_id = sched8_current();
+    ipc8_last_status = IPC8_STATUS_EMPTY;
+    return sched8_block();
+}
+
+uint8_t ipc8_waiter(void) {
+    return ipc8_wait_id;
 }
 
 int ipc8_signal_clear(void) {
@@ -130,8 +156,29 @@ int sync8_unlock(uint8_t owner) {
     }
     sync8_lock_held = SYNC8_FREE;
     sync8_lock_owner = 0;
+    if (sync8_wait_id < SCHED8_SLOT_COUNT) {
+        uint8_t waiter = sync8_wait_id;
+        sync8_wait_id = 0xFFU;
+        (void)sched8_unblock(waiter);
+    }
     ipc8_last_status = IPC8_STATUS_OK;
     return 0;
+}
+
+int sync8_wait_lock(uint8_t owner) {
+    if (sync8_try_lock(owner) == 0) {
+        return 0;
+    }
+    if (sync8_wait_id < SCHED8_SLOT_COUNT) {
+        ipc8_last_status = IPC8_STATUS_HELD;
+        return -1;
+    }
+    sync8_wait_id = sched8_current();
+    return sched8_block();
+}
+
+uint8_t sync8_waiter(void) {
+    return sync8_wait_id;
 }
 
 uint8_t con8_echo(void) {

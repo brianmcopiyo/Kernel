@@ -160,7 +160,7 @@ static int parse8_u16(const char *s, uint16_t *out) {
 
 static int builtin8_dispatch(const char *line) {
     if (eq8(line, "help")) {
-        console_puts("arch width regs8 load8 add8 sat8 bank8 bound8 irq8 sched8 tick8 sleep8 priv8 syscall8 blk8 store8 net8 io8 pwr8 audit8 ipc8 sync8 con8 core8 inv8 vid8 glyph8 type8 term8 hint8 filter8 hist8 store\n");
+        console_puts("arch width regs8 load8 add8 sat8 bank8 bound8 irq8 sched8 tick8 sleep8 bg8 jobs8 wait8 priv8 syscall8 blk8 store8 net8 io8 pwr8 audit8 ipc8 sync8 con8 core8 inv8 vid8 glyph8 type8 term8 hint8 filter8 hist8 store\n");
         return 0;
     }
     (void)line;
@@ -346,6 +346,48 @@ int shell_execute_line(const char *line) {
         emit8_u8(sched8_preemptions());
         console_puts(" slots=");
         emit8_u8(SCHED8_SLOT_COUNT);
+        console_puts(" bg=");
+        emit8_u8(sched8_background(sched8_current()));
+        console_putc('\n');
+        return 0;
+    }
+    if (eq8(line, "bg8")) {
+        int id = sched8_spawn_bg(2U);
+        console_puts("bg8 id=");
+        emit8_u8(id < 0 ? 255u : (uint8_t)id);
+        console_puts(" flag=");
+        emit8_u8(id < 0 ? 0u : sched8_background((uint8_t)id));
+        console_puts(" run=");
+        emit8_u8(sched8_runnable_count());
+        console_putc('\n');
+        return 0;
+    }
+    if (eq8(line, "jobs8")) {
+        console_puts("jobs8 run=");
+        emit8_u8(sched8_runnable_count());
+        console_puts(" sleep=");
+        emit8_u8(sched8_sleeping_count());
+        console_puts(" blocked=");
+        emit8_u8(sched8_blocked_count());
+        console_puts(" exited=");
+        emit8_u8(sched8_exited_count());
+        console_putc('\n');
+        return 0;
+    }
+    if (eq8(line, "wait8")) {
+        int id = sched8_spawn(2U);
+        uint8_t code = 0;
+        if (id >= 1) {
+            (void)sched8_exit_slot((uint8_t)id, 3U);
+            (void)sched8_wait((uint8_t)id, &code);
+            (void)sched8_reap((uint8_t)id);
+        }
+        console_puts("wait8 code=");
+        emit8_u8(code);
+        console_puts(" exited=");
+        emit8_u8(sched8_exited_count());
+        console_puts(" blocked=");
+        emit8_u8(sched8_blocked_count());
         console_putc('\n');
         return 0;
     }

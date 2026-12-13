@@ -16,7 +16,8 @@ static int core8_state_valid(uint8_t state) {
             state == SCHED8_STATE_READY ||
             state == SCHED8_STATE_RUNNING ||
             state == SCHED8_STATE_SLEEPING ||
-            state == SCHED8_STATE_DONE) ? 1 : 0;
+            state == SCHED8_STATE_DONE ||
+            state == SCHED8_STATE_BLOCKED) ? 1 : 0;
 }
 
 void core8_init(void) {
