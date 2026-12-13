@@ -43,14 +43,17 @@ static void clamp_pointer(void) {
 }
 
 void pointer_owner_set_pos(int32_t nx, int32_t ny, int32_t fb_w, int32_t fb_h) {
+    int32_t ox = g_ptr_owner.x;
+    int32_t oy = g_ptr_owner.y;
     int32_t cx = ptr_clamp_bound(nx, 0, fb_w > 0 ? fb_w - 1 : 0);
     int32_t cy = ptr_clamp_bound(ny, 0, fb_h > 0 ? fb_h - 1 : 0);
-    if (cx != g_ptr_owner.x || cy != g_ptr_owner.y) {
+    if (cx != ox || cy != oy) {
         g_ptr_owner.x = cx;
         g_ptr_owner.y = cy;
         g_ptr_owner.dirty = 1;
         needs_redraw = 1;
         ps2_mouse_set_coords(cx, cy);
+        surface_mark_dirty(ox - 1, oy - 1, 10, 10);
         surface_mark_dirty(cx - 1, cy - 1, 10, 10);
     }
 }

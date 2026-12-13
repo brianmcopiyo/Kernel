@@ -77,13 +77,21 @@ void drag_end(void) {
 void input_release_active_action(int32_t px, int32_t py) {
     (void)px;
     (void)py;
-    if (g_drag_session.active || dragging) {
+    if (g_drag_session.active || dragging || g_ptr_act.mode == PTR_ACT_MOVE) {
         drag_end();
     }
     dragging = 0U;
     resizing = 0U;
+    drag_id = 0U;
+    resize_id = 0U;
     g_ptr_act.mode = PTR_ACT_NONE;
     g_ptr_act.win_id = -1;
+    g_ptr_act.start_px = 0;
+    g_ptr_act.start_py = 0;
+    g_ptr_act.orig_x = 0;
+    g_ptr_act.orig_y = 0;
+    g_ptr_act.orig_w = 0;
+    g_ptr_act.orig_h = 0;
 }
 
 static void resize_begin(int32_t win_id, int32_t px, int32_t py) {
@@ -244,11 +252,11 @@ void gui_desktop_input_mouse(int32_t x, int32_t y, uint8_t buttons) {
             }
         }
     }
-    if (dragging && (buttons & 1U) != 0U) {
+    if ((dragging || g_ptr_act.mode == PTR_ACT_MOVE) && (buttons & 1U) != 0U) {
         drag_update(x, y, (int32_t)DESKTOP_BAR_H, (int32_t)fb.width, (int32_t)fb.height);
         gui_desktop_present_damage();
     }
-    if (resizing && (buttons & 1U) != 0U) {
+    if ((resizing || g_ptr_act.mode == PTR_ACT_RESIZE) && (buttons & 1U) != 0U) {
         resize_window_step(x, y, (int32_t)fb.width, (int32_t)fb.height, (int32_t)DESKTOP_DOCK_H);
         gui_desktop_present_damage();
     }
@@ -261,6 +269,10 @@ void gui_desktop_input_mouse(int32_t x, int32_t y, uint8_t buttons) {
 int gui_desktop_scancode(uint8_t scancode, uint8_t alt) {
     if (!desktop_on) {
         return 0;
+    }
+    if (scancode == 0x01U) {
+        input_release_active_action(libgui_pointer_x(), libgui_pointer_y());
+        return 1;
     }
     if (scancode == 0x3BU) {
         (void)gui_desktop_theme_set(GUI_THEME_DARK);

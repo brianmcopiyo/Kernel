@@ -148,6 +148,12 @@ void __attribute__((no_caller_saved_registers)) ps2_mouse_handle_interrupt(void)
 }
 
 void ps2_mouse_warp(int32_t x, int32_t y) {
+    if (x < 0) {
+        x = 0;
+    }
+    if (y < 0) {
+        y = 0;
+    }
     pos_x = x;
     pos_y = y;
 }

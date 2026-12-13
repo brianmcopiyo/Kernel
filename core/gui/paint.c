@@ -1128,7 +1128,7 @@ void paint_window_occluded(int32_t win_id, int32_t dx, int32_t dy, int32_t dw, i
     paint_win_ctx = prev_ctx;
 }
 
-void paint_damage_span(int32_t dx, int32_t dy, int32_t dw, int32_t dh) {
+void paint_damage_span_ex(int32_t dx, int32_t dy, int32_t dw, int32_t dh, int32_t force_full) {
     struct framebuffer_info fb = framebuffer_get_info();
     if (!fb.ready || dw <= 0 || dh <= 0) {
         return;
@@ -1138,8 +1138,12 @@ void paint_damage_span(int32_t dx, int32_t dy, int32_t dw, int32_t dh) {
     clip_y = dy;
     clip_w = dw;
     clip_h = dh;
-    paint_scene_damage_front_to_back(dx, dy, dw, dh, 0);
+    paint_scene_damage_front_to_back(dx, dy, dw, dh, force_full);
     clip_on = 0;
+}
+
+void paint_damage_span(int32_t dx, int32_t dy, int32_t dw, int32_t dh) {
+    paint_damage_span_ex(dx, dy, dw, dh, 0);
 }
 
 void layout_windows(uint64_t sw, uint64_t sh) {

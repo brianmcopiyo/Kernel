@@ -257,15 +257,20 @@ int damage_get_rect(int32_t index, int32_t *dx, int32_t *dy, int32_t *dw, int32_
 }
 
 int damage_consume_rect(int32_t index) {
-    uint32_t i;
-    if (index < 0 || (uint32_t)index >= dirty_count) {
+    int32_t count = damage_rect_count();
+    int32_t i;
+    if (index < 0 || index >= count) {
         return 0;
     }
-    for (i = (uint32_t)index + 1U; i < dirty_count; i++) {
-        dirty_list[i - 1U] = dirty_list[i];
+    for (i = index; i + 1 < count; i++) {
+        dirty_list[i] = dirty_list[i + 1];
     }
     dirty_count -= 1U;
     return 1;
+}
+
+int damage_get_rect_struct(int32_t index, int32_t *dx, int32_t *dy, int32_t *dw, int32_t *dh) {
+    return damage_get_rect(index, dx, dy, dw, dh);
 }
 
 uint32_t compositor_clip_depth(void) {

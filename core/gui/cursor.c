@@ -117,6 +117,10 @@ void cursor_begin_paint(int32_t fb_w, int32_t fb_h) {
     cursor_restore_before_draw(fb_w, fb_h);
 }
 
+void cursor_ensure_visible(void) {
+    g_cur.visible = 1;
+}
+
 void cursor_end_paint(int32_t x, int32_t y, int32_t fb_w, int32_t fb_h, uint32_t accent) {
     g_cur.visible = 1;
     cursor_save_and_draw(x, y, fb_w, fb_h, accent);

@@ -75,6 +75,7 @@ int damage_intersects(uint64_t x, uint64_t y, uint64_t w, uint64_t h);
 int32_t damage_rect_count(void);
 int32_t damage_is_full(void);
 int damage_get_rect(int32_t index, int32_t *dx, int32_t *dy, int32_t *dw, int32_t *dh);
+int damage_consume_rect(int32_t index);
 int compositor_flush(void);
 int compositor_present(void);
 int surface_in_bounds(uint64_t x, uint64_t y);

@@ -59,6 +59,7 @@ const char *theme_name(void);
 void paint_wallpaper(uint64_t sw, uint64_t sh);
 void paint_wallpaper_damage(uint64_t sw, uint64_t sh);
 void paint_damage_span(int32_t dx, int32_t dy, int32_t dw, int32_t dh);
+void paint_damage_span_ex(int32_t dx, int32_t dy, int32_t dw, int32_t dh, int32_t force_full);
 void paint_span_unoccluded(int32_t win_id, int32_t rx, int32_t ry, int32_t rw, int32_t rh, int32_t dx, int32_t dy,
                            int32_t dw, int32_t dh, uint32_t color);
 int box_intersects_top_occluder(int32_t win_id, int32_t x0, int32_t y0, int32_t x1, int32_t y1);
