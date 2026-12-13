@@ -909,7 +909,7 @@ The ISO layout copies the kernel to `/boot/kernel.elf`, installs Limine BIOS and
 | 8-bit terminal | Byte text-cell buffer with pad insets, wrap/scroll, compact INFO/WARN/ERROR tags, prefix hint lookup, level filter, and a 4-slot command history with `term8` / `hint8` / `filter8` / `hist8` only on `8bit` |
 | 16-bit video/mode | Segmented CGA/VGA text window, page/cursor, and mode state with `vid16` / `mode16` only on `16bit` |
 | 16-bit typography | Segmented glyph width/height with default `char_gap16 >= 2`, wider word advance, line leading above glyph height, left/top margins inset from the origin, and 20-bit range-safe setters with `type16` only on `16bit` |
-| 16-bit terminal | Segmented text/cell buffer with left/top/right pad insets, cursor/backspace/tab control, wrap/scroll, and INFO/DEBUG/WARN/ERROR formatting with `term16` only on `16bit` |
+| 16-bit terminal | Segmented text/cell buffer with pad insets, TRACE/DEBUG/INFO/WARN/ERROR filter, prefix completion, 8-slot history, and fixed-column table padding with `term16` / `hint16` / `filter16` / `hist16` / `table16` only on `16bit` |
 | 32-bit framebuffer | Linear surface descriptor, clip/blit bounds, and display cursor/color with `fb32` / `gpu32` only on `32bit` |
 | 32-bit typography | Per-pixel address (`y * pitch + x * bpp`), glyph bitmask blit into full character-advance/line-leading cells, default `char_gap >= 2` with wider word gap and line leading, margin insets, and wrap with `type32` only on `32bit` |
 | 32-bit terminal | Dirty-span text buffer with left/top/right pad insets, ANSI color attributes, wrap/scroll, and separate INFO/DEBUG/WARN/ERROR log ring with `term32` only on `32bit` |

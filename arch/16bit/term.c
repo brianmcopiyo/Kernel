@@ -5,6 +5,12 @@
 
 static struct term16_cell term16_buf[TERM16_CELLS];
 static struct term16_state term16_st;
+static uint16_t term16_min_level = TERM16_LEVEL_INFO;
+static uint16_t term16_hist[TERM16_HIST_CAP];
+static uint16_t term16_hist_len = 0;
+static const uint16_t term16_catalog[TERM16_HINT_CAP] = {
+    's', 't', 'b', 'v', 'p', 'n', 'd', 'a', 'i', 'c', 'm', 'h', 'w', 'e', 'r', 'l'
+};
 
 static int term16_priv_ok(void) {
     if (priv16_is_user() && !priv16_segment_allowed(0xB800U, 0U)) {
@@ -86,6 +92,8 @@ void term16_init(void) {
     term16_st.wraps = 0;
     term16_st.scrolls = 0;
     term16_st.status = TERM16_STATUS_OK;
+    term16_min_level = TERM16_LEVEL_INFO;
+    term16_hist_len = 0;
     term16_home();
 }
 
@@ -146,7 +154,7 @@ int term16_set_level(uint16_t level) {
     if (!term16_priv_ok()) {
         return -1;
     }
-    if (level > TERM16_LEVEL_ERROR) {
+    if (level > TERM16_LEVEL_TRACE) {
         term16_st.status = TERM16_STATUS_RANGE;
         return -1;
     }
@@ -251,25 +259,114 @@ int term16_put(uint16_t ch) {
     return 0;
 }
 
+uint16_t term16_tag(uint16_t level) {
+    if (level == TERM16_LEVEL_INFO) {
+        return 'I';
+    }
+    if (level == TERM16_LEVEL_DEBUG) {
+        return 'D';
+    }
+    if (level == TERM16_LEVEL_WARN) {
+        return 'W';
+    }
+    if (level == TERM16_LEVEL_ERROR) {
+        return 'E';
+    }
+    if (level == TERM16_LEVEL_TRACE) {
+        return 'T';
+    }
+    return '?';
+}
+
+int term16_set_filter(uint16_t min_level) {
+    if (!term16_priv_ok()) {
+        return -1;
+    }
+    if (min_level > TERM16_LEVEL_TRACE) {
+        term16_st.status = TERM16_STATUS_RANGE;
+        return -1;
+    }
+    term16_min_level = min_level;
+    term16_st.status = TERM16_STATUS_OK;
+    return 0;
+}
+
+uint16_t term16_filter(void) {
+    return term16_min_level;
+}
+
+int term16_complete(uint16_t prefix, uint16_t *hits) {
+    uint16_t i;
+    uint16_t count = 0;
+    if (!term16_priv_ok()) {
+        return -1;
+    }
+    for (i = 0; i < TERM16_HINT_CAP; i++) {
+        if (term16_catalog[i] == prefix) {
+            count = (uint16_t)(count + 1U);
+        }
+    }
+    if (hits) {
+        *hits = count;
+    }
+    term16_st.status = TERM16_STATUS_OK;
+    return 0;
+}
+
+int term16_hist_push(uint16_t code) {
+    if (!term16_priv_ok()) {
+        return -1;
+    }
+    if (term16_hist_len < TERM16_HIST_CAP) {
+        term16_hist[term16_hist_len] = code;
+        term16_hist_len = (uint16_t)(term16_hist_len + 1U);
+    } else {
+        uint16_t i;
+        for (i = 0; i + 1U < TERM16_HIST_CAP; i++) {
+            term16_hist[i] = term16_hist[i + 1U];
+        }
+        term16_hist[TERM16_HIST_CAP - 1U] = code;
+    }
+    term16_st.status = TERM16_STATUS_OK;
+    return 0;
+}
+
+uint16_t term16_hist_count(void) {
+    return term16_hist_len;
+}
+
+uint16_t term16_hist_last(void) {
+    if (term16_hist_len == 0U) {
+        return 0;
+    }
+    return term16_hist[term16_hist_len - 1U];
+}
+
+uint16_t term16_table_pad(uint16_t width) {
+    if (width == 0U) {
+        return TERM16_TABLE_WIDTH;
+    }
+    if (width > TERM16_COLS) {
+        return TERM16_COLS;
+    }
+    return width;
+}
+
 int term16_log(uint16_t level, uint16_t code) {
     uint16_t prefix;
     if (!term16_priv_ok()) {
         return -1;
     }
-    if (level > TERM16_LEVEL_ERROR) {
+    if (level > TERM16_LEVEL_TRACE) {
         term16_st.status = TERM16_STATUS_RANGE;
         return -1;
     }
-    term16_st.level = level;
-    if (level == TERM16_LEVEL_INFO) {
-        prefix = 'I';
-    } else if (level == TERM16_LEVEL_DEBUG) {
-        prefix = 'D';
-    } else if (level == TERM16_LEVEL_WARN) {
-        prefix = 'W';
-    } else {
-        prefix = 'E';
+    if (level < term16_min_level) {
+        term16_st.status = TERM16_STATUS_OK;
+        return 0;
     }
+    term16_st.level = level;
+    prefix = term16_tag(level);
     if (term16_put(prefix) != 0) {
         return -1;
     }
@@ -322,6 +419,21 @@ int term16_self_test(void) {
     }
     if (term16_set_cursor(TERM16_ROWS, 0U) == 0) {
         return -1;
+    }
+    {
+        uint16_t hits = 0;
+        if (term16_complete('t', &hits) != 0 || hits == 0U) {
+            return -1;
+        }
+        if (term16_hist_push(hits) != 0 || term16_hist_count() == 0U) {
+            return -1;
+        }
+        if (term16_table_pad(0U) != TERM16_TABLE_WIDTH) {
+            return -1;
+        }
+        if (term16_set_filter(TERM16_LEVEL_INFO) != 0 || term16_tag(TERM16_LEVEL_TRACE) != 'T') {
+            return -1;
+        }
     }
     return 0;
 }

@@ -16,6 +16,10 @@
 #define TERM16_LEVEL_DEBUG 1U
 #define TERM16_LEVEL_WARN 2U
 #define TERM16_LEVEL_ERROR 3U
+#define TERM16_LEVEL_TRACE 4U
+#define TERM16_HINT_CAP 16U
+#define TERM16_HIST_CAP 8U
+#define TERM16_TABLE_WIDTH 12U
 
 #define TERM16_FLAG_WRAP 1U
 #define TERM16_FLAG_SCROLL 2U
@@ -61,6 +65,14 @@ int term16_set_cursor(uint16_t row, uint16_t col);
 int term16_clear(void);
 int term16_put(uint16_t ch);
 int term16_log(uint16_t level, uint16_t code);
+uint16_t term16_tag(uint16_t level);
+int term16_set_filter(uint16_t min_level);
+uint16_t term16_filter(void);
+int term16_complete(uint16_t prefix, uint16_t *hits);
+int term16_hist_push(uint16_t code);
+uint16_t term16_hist_count(void);
+uint16_t term16_hist_last(void);
+uint16_t term16_table_pad(uint16_t width);
 const struct term16_cell *term16_cell(uint16_t row, uint16_t col);
 const struct term16_state *term16_get(void);
 int term16_self_test(void);

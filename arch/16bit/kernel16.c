@@ -156,7 +156,7 @@ static int parse16_u32(const char *s, uint32_t *out) {
 
 static int builtin16_dispatch(const char *line) {
     if (eq16(line, "help")) {
-        console_puts("arch width segs16 step16 bound16 vec16 trap16 sched16 tick16 sleep16 priv16 syscall16 blk16 sect16 net16 time16 dma16 audit16 ipc16 sync16 tty16 core16 inv16 vid16 mode16 type16 term16 store\n");
+        console_puts("arch width segs16 step16 bound16 vec16 trap16 sched16 tick16 sleep16 priv16 syscall16 blk16 sect16 net16 time16 dma16 audit16 ipc16 sync16 tty16 core16 inv16 vid16 mode16 type16 term16 hint16 filter16 hist16 table16 store\n");
         return 0;
     }
     (void)line;
@@ -706,6 +706,54 @@ int shell_execute_line(const char *line) {
         console_put_dec(term16_segment());
         console_puts(" ch=");
         console_put_dec(term16_cell(TERM16_PAD_Y, TERM16_PAD_X)->ch);
+        console_puts(" status=");
+        console_put_dec(term16_status());
+        console_putc('\n');
+        return 0;
+    }
+    if (eq16(line, "hint16") || starts16(line, "hint16 ")) {
+        uint16_t hits = 0;
+        uint16_t prefix = 't';
+        if (starts16(line, "hint16 ") && line[7] != '\0') {
+            prefix = (uint16_t)(uint8_t)line[7];
+        }
+        (void)term16_complete(prefix, &hits);
+        (void)term16_hist_push(prefix);
+        console_puts("hint16 hits=");
+        console_put_dec(hits);
+        console_puts(" tag=");
+        console_putc((char)term16_tag(term16_level()));
+        console_puts(" filter=");
+        console_put_dec(term16_filter());
+        console_puts(" status=");
+        console_put_dec(term16_status());
+        console_putc('\n');
+        return 0;
+    }
+    if (eq16(line, "filter16")) {
+        (void)term16_set_filter(TERM16_LEVEL_INFO);
+        console_puts("filter16 min=");
+        console_put_dec(term16_filter());
+        console_puts(" tags=IDWET status=");
+        console_put_dec(term16_status());
+        console_putc('\n');
+        return 0;
+    }
+    if (eq16(line, "hist16")) {
+        console_puts("hist16 count=");
+        console_put_dec(term16_hist_count());
+        console_puts(" last=");
+        console_put_dec(term16_hist_last());
+        console_puts(" status=");
+        console_put_dec(term16_status());
+        console_putc('\n');
+        return 0;
+    }
+    if (eq16(line, "table16")) {
+        console_puts("table16 pad=");
+        console_put_dec(term16_table_pad(0u));
+        console_puts(" cols=");
+        console_put_dec(term16_cols());
         console_puts(" status=");
         console_put_dec(term16_status());
         console_putc('\n');
