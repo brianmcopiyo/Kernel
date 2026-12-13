@@ -6,6 +6,7 @@
 #include "net.h"
 #include "dma.h"
 #include "ipc.h"
+#include "coreinv.h"
 #include "../variant.h"
 
 extern char variant_profile_width;
@@ -47,13 +48,15 @@ void variant_boot_init(void) {
     net32_init();
     dma32_init();
     ipc32_init();
+    core32_init();
     (void)variant_extent_ok(ARCH_KERNEL_BASE, (uint64_t)ARCH_PAGE_SIZE);
     (void)variant_descriptor_sample;
     (void)ARCH_DESCRIPTOR_PRESENT;
     variant_check_state = (variant_self_test() == 0 && interrupt32_self_test() == 0 &&
                            sched32_self_test() == 0 && priv32_self_test() == 0 &&
                            blk32_self_test() == 0 && net32_self_test() == 0 &&
-                           dma32_self_test() == 0 && ipc32_self_test() == 0) ? 1 : 0;
+                           dma32_self_test() == 0 && ipc32_self_test() == 0 &&
+                           core32_self_test() == 0) ? 1 : 0;
 }
 
 int variant_self_check_ok(void) {

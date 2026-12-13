@@ -147,7 +147,10 @@ uint32_t sched32_preemptions(void) {
 }
 
 const struct sched32_task *sched32_task(uint8_t id) {
-    return &sched32_tasks[id % SCHED32_TASK_COUNT];
+    if (id >= SCHED32_TASK_COUNT) {
+        return 0;
+    }
+    return &sched32_tasks[id];
 }
 
 int sched32_spawn(uint32_t eip, uint32_t esp, uint32_t cr3, uint8_t priority, uint32_t quantum) {

@@ -6,6 +6,7 @@
 #include "net.h"
 #include "dma.h"
 #include "ipc.h"
+#include "coreinv.h"
 #include "../variant.h"
 #include "../../core/shell.h"
 #include "../../drivers/serial/uart16550.h"
@@ -92,6 +93,7 @@ static void init32_state(void) {
     net32_init();
     dma32_init();
     ipc32_init();
+    core32_init();
 }
 
 static int auth32_execute(const char *line) {
@@ -160,7 +162,7 @@ static int parse32_u32(const char *s, uint32_t *out) {
 
 static int builtin32_dispatch(const char *line) {
     if (eq32(line, "help")) {
-        console_puts("arch width page32 map32 bound32 exc32 pf32 sched32 tick32 sleep32 ring32 syscall32 blk32 fs32 net32 bus32 dma32 audit32 ipc32 sync32 drv32 store\n");
+        console_puts("arch width page32 map32 bound32 exc32 pf32 sched32 tick32 sleep32 ring32 syscall32 blk32 fs32 net32 bus32 dma32 audit32 ipc32 sync32 drv32 core32 inv32 store\n");
         return 0;
     }
     (void)line;
@@ -634,6 +636,34 @@ int shell_execute_line(const char *line) {
         console_put_dec(drv32_get(0)->opens);
         console_puts(" status=");
         console_put_dec(ipc32_status());
+        console_putc('\n');
+        return 0;
+    }
+    if (eq32(line, "core32")) {
+        priv32_enter_kernel();
+        (void)core32_check();
+        console_puts("core32 ok=");
+        console_put_dec(core32_ok());
+        console_puts(" faults=");
+        console_put_dec(core32_faults());
+        console_puts(" mask=");
+        console_put_dec(core32_mask());
+        console_puts(" tasks=");
+        console_put_dec(SCHED32_TASK_COUNT);
+        console_puts(" status=");
+        console_put_dec(core32_status());
+        console_putc('\n');
+        return 0;
+    }
+    if (eq32(line, "inv32")) {
+        priv32_enter_kernel();
+        (void)inv32_run();
+        console_puts("inv32 ok=");
+        console_put_dec(core32_ok());
+        console_puts(" faults=");
+        console_put_dec(core32_faults());
+        console_puts(" status=");
+        console_put_dec(core32_status());
         console_putc('\n');
         return 0;
     }
