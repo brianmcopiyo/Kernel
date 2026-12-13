@@ -139,6 +139,10 @@ FORBIDDEN_8BIT = COMMON_FORBIDDEN + [
     "ps2_mouse_init",
     "gpu_fb_ready",
     "gui32_desktop_present",
+    "libgui_init",
+    "libgui_pointer_pump",
+    "libgui_desktop_paint",
+    "libgui_event_post",
 ]
 
 FORBIDDEN_16BIT = COMMON_FORBIDDEN + [
@@ -276,6 +280,10 @@ FORBIDDEN_16BIT = COMMON_FORBIDDEN + [
     "ps2_mouse_init",
     "gpu_fb_ready",
     "gui32_desktop_present",
+    "libgui_init",
+    "libgui_pointer_pump",
+    "libgui_desktop_paint",
+    "libgui_event_post",
 ]
 
 FORBIDDEN_32BIT = COMMON_FORBIDDEN + [
@@ -406,5 +414,9 @@ FORBIDDEN_32BIT = COMMON_FORBIDDEN + [
     "gui_desktop_active",
     "ps2_mouse_init",
     "gpu_fb_ready",
+    "libgui_init",
+    "libgui_pointer_pump",
+    "libgui_desktop_paint",
+    "libgui_event_post",
 ]
 

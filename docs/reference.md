@@ -333,23 +333,24 @@ The ISO layout copies the kernel to `/boot/kernel.elf`, installs Limine BIOS and
 | 8-bit video/glyph | Glyph/attribute character cell buffer, palette index, and cursor with `vid8` / `glyph8` only on `8bit` |
 | 8-bit typography | Byte glyph cell dimensions with default `char_gap8 >= 2`, wider `word_gap8`, `line_step8` above glyph height, non-zero origin margins, and cell/stride index with `type8` only on `8bit` |
 | 8-bit terminal | Byte text-cell buffer with pad insets, wrap/scroll, compact INFO/WARN/ERROR tags, prefix hint lookup, level filter, and a 4-slot command history with `term8` / `hint8` / `filter8` / `hist8` only on `8bit` |
-| 8-bit display isolation | Character-cell `vid8` / `glyph8` / `type8` / `term8` / `con8` only; no pixel compositor, window z-order, cursor save-under, theme tokens, or multi-KB framebuffer GUI, and no 32/64-bit GUI symbols |
+| 8-bit display isolation | Character-cell `vid8` / `glyph8` / `type8` / `term8` / `con8` only; no pixel compositor, `libgui`, window z-order, cursor save-under, theme tokens, or multi-KB framebuffer GUI, and no 32/64-bit GUI symbols |
 | 16-bit video/mode | Segmented CGA/VGA text window, page/cursor, and mode state with `vid16` / `mode16` only on `16bit` |
 | 16-bit typography | Segmented glyph width/height with default `char_gap16 >= 2`, wider word advance, line leading above glyph height, left/top margins inset from the origin, and 20-bit range-safe setters with `type16` only on `16bit` |
 | 16-bit terminal | Segmented text/cell buffer with pad insets, TRACE/DEBUG/INFO/WARN/ERROR filter, prefix completion, 8-slot history, and fixed-column table padding with `term16` / `hint16` / `filter16` / `hist16` / `table16` only on `16bit` |
-| 16-bit display isolation | Segmented `vid16` / `mode16` / `tty16` / `type16` / `term16` with 20-bit fit checks only; no linear framebuffer compositor, window stacking, cursor save-under, or 32/64-bit GUI symbols |
+| 16-bit display isolation | Segmented `vid16` / `mode16` / `tty16` / `type16` / `term16` with 20-bit fit checks only; no linear framebuffer compositor, `libgui`, window stacking, cursor save-under, or 32/64-bit GUI symbols |
 | 32-bit framebuffer | Linear surface descriptor, clip/blit bounds, and display cursor/color with `fb32` / `gpu32` only on `32bit` |
 | 32-bit typography | Per-pixel address (`y * pitch + x * bpp`), glyph bitmask blit into full character-advance/line-leading cells, default `char_gap >= 2` with wider word gap and line leading, margin insets, and wrap with `type32` only on `32bit` |
 | 32-bit terminal | Dirty-span buffer with ANSI/SGR themes, TRACE/DEBUG/INFO/SUCCESS/WARN/ERROR/FATAL filter, bounded log search, and aligned table/progress helpers with `term32` / `search32` / `theme32` / `filter32` / `table32` only on `32bit` |
 | 32-bit pixel GUI | Pixel desktop with top bar, framed Terminal and System Monitor panels, dock, and cursor save-under on `fb32` / `type32` with `gui32` / `ui32` only on `32bit` |
 | 64-bit console/GPU diag | Console ergonomics plus GPU pitch/stride/surface telemetry with `con` and existing `gpu` on the canonical and default images |
-| 64-bit pixel GUI | Boot-time Limine framebuffer desktop with top bar, Terminal viewport, System Monitor, dock, cursor save-under, mouse and keyboard chrome, and `gui` desktop/theme/open/focus commands on the canonical and default images |
+| 64-bit pixel GUI | Boot-time Limine framebuffer desktop via `libgui` desktop, taskbar, and base-form modules, Terminal viewport, System Monitor, pointer save-under, mouse and keyboard chrome, and `gui` desktop/theme/open/focus commands on the canonical and default images |
 | 64-bit typography | Pixel-exact glyph advance filled into full character/line cells, default `char_gap >= 2`, wider word gap, line leading above glyph height, LTRB margins/wrap, and scanline pitch accounting with `type` on the canonical and default images |
 | 64-bit terminal/log | Layered terminal output, TRACE through FATAL structured logs with category search, virtual sessions/panes, and diagnostic views with `term` / `klog` / `dmesg` / `tty` / `split` / `top` / `perf` on the canonical and default images |
 | 64-bit shell ergonomics | Tab completion including `mem` prefixes, `man` topics, history search, multiline continuation, aliases, syntax token colors, and `theme` / `hsearch` / `cpuinfo` / `memview` / `fsview` / `netstat` on the canonical and default images |
 | PIC | Remaps and masks legacy IRQs |
 | PIT | Runs at 100 Hz, supplies `ticks` and `uptime`, and advances the 64-bit scheduler tick and sleep wakeup path |
 | PS/2 keyboard | IRQ-driven scancode set 1 input delivered to the shell |
+| PS/2 mouse | IRQ12 packets with signed deltas, PIC slave cascade unmask, and `libgui` pointer clamp/save-under |
 
 The idle loop enables interrupts and halts until the next event.
 

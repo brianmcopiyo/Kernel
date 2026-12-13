@@ -1,0 +1,94 @@
+#include "bridge.h"
+#include "../drivers/gpu/framebuffer.h"
+#include "../core/syscall.h"
+
+#define LIBGUI_EVENT_CAP 64U
+
+static struct libgui_event ev_ring[LIBGUI_EVENT_CAP];
+static uint32_t ev_head;
+static uint32_t ev_tail;
+
+void libgui_bridge_init(void) {
+    ev_head = 0U;
+    ev_tail = 0U;
+}
+
+int libgui_event_post(const struct libgui_event *event) {
+    uint32_t next;
+    if (!event) {
+        return -1;
+    }
+    next = (ev_head + 1U) % LIBGUI_EVENT_CAP;
+    if (next == ev_tail) {
+        return -1;
+    }
+    ev_ring[ev_head] = *event;
+    ev_head = next;
+    return 0;
+}
+
+int libgui_event_poll(struct libgui_event *out) {
+    if (!out || ev_tail == ev_head) {
+        return 0;
+    }
+    *out = ev_ring[ev_tail];
+    ev_tail = (ev_tail + 1U) % LIBGUI_EVENT_CAP;
+    return 1;
+}
+
+int libgui_surface_put(uint64_t x, uint64_t y, uint32_t color) {
+    framebuffer_put_pixel(x, y, color);
+    return 0;
+}
+
+uint32_t libgui_surface_get(uint64_t x, uint64_t y) {
+    return framebuffer_get_pixel(x, y);
+}
+
+int libgui_surface_fill(uint64_t x, uint64_t y, uint64_t w, uint64_t h, uint32_t color) {
+    framebuffer_fill_rect(x, y, w, h, color);
+    return 0;
+}
+
+int libgui_surface_size(uint64_t *width, uint64_t *height) {
+    struct framebuffer_info fb = framebuffer_get_info();
+    if (!fb.ready) {
+        return -1;
+    }
+    if (width) {
+        *width = fb.width;
+    }
+    if (height) {
+        *height = fb.height;
+    }
+    return 0;
+}
+
+uint64_t libgui_bridge_syscall_event(uint64_t kind, uint64_t arg0, uint64_t arg1) {
+    struct libgui_event ev;
+    ev.kind = (uint32_t)kind;
+    ev.x = (int32_t)arg0;
+    ev.y = (int32_t)arg1;
+    ev.dx = 0;
+    ev.dy = 0;
+    ev.buttons = 0U;
+    ev.scancode = 0U;
+    ev.alt = 0U;
+    if (libgui_event_post(&ev) != 0) {
+        return SYSCALL_ERR_FAULT;
+    }
+    return SYSCALL_OK;
+}
+
+uint64_t libgui_bridge_syscall_surface(uint64_t op, uint64_t x, uint64_t y, uint64_t w, uint64_t h, uint64_t color) {
+    if (op == LIBGUI_SURF_PUT) {
+        return (uint64_t)libgui_surface_put(x, y, (uint32_t)color);
+    }
+    if (op == LIBGUI_SURF_FILL) {
+        return (uint64_t)libgui_surface_fill(x, y, w, h, (uint32_t)color);
+    }
+    if (op == LIBGUI_SURF_GET) {
+        return (uint64_t)libgui_surface_get(x, y);
+    }
+    return SYSCALL_ERR_BADNUM;
+}

@@ -133,6 +133,12 @@ BIT64_SUBSYSTEM_SRCS := \
 	core/gui/desktop.c \
 	core/gui/paint.c \
 	core/gui/input.c \
+	libgui/libgui.c \
+	libgui/bridge.c \
+	libgui/desktop.c \
+	libgui/taskbar.c \
+	libgui/form.c \
+	libgui/pointer.c \
 	arch/64bit/boot.c \
 	arch/64bit/longmode.c \
 	arch/64bit/kernel64.c

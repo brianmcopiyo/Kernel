@@ -242,4 +242,8 @@ REQUIRED_64BIT = [
     "gui_desktop_active",
     "ps2_mouse_init",
     "gpu_fb_ready",
+    "libgui_init",
+    "libgui_pointer_pump",
+    "libgui_desktop_paint",
+    "libgui_event_post",
 ]

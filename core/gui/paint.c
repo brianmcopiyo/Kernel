@@ -1,4 +1,5 @@
 #include "desktop_internal.h"
+#include "../../libgui/libgui.h"
 
 uint32_t rgb(uint8_t r, uint8_t g, uint8_t b) {
     return framebuffer_pack_rgb(r, g, b);
@@ -131,21 +132,7 @@ const char *theme_name(void) {
 }
 
 void paint_wallpaper(uint64_t sw, uint64_t sh) {
-    uint64_t x;
-    uint64_t y;
-    uint32_t bg = col_desktop();
-    uint32_t grid = rgb(30, 41, 59);
-    framebuffer_fill_rect(0ULL, 0ULL, sw, sh, bg);
-    for (x = 0ULL; x < sw; x += 32ULL) {
-        framebuffer_fill_rect(x, 0ULL, 1ULL, sh, grid);
-    }
-    for (y = 0ULL; y < sh; y += 32ULL) {
-        framebuffer_fill_rect(0ULL, y, sw, 1ULL, grid);
-    }
-    framebuffer_fill_rect(0ULL, 0ULL, sw, 1ULL, col_line());
-    framebuffer_fill_rect(0ULL, sh > 0ULL ? sh - 1ULL : 0ULL, sw, 1ULL, col_line());
-    framebuffer_fill_rect(0ULL, 0ULL, 1ULL, sh, col_line());
-    framebuffer_fill_rect(sw > 0ULL ? sw - 1ULL : 0ULL, 0ULL, 1ULL, sh, col_line());
+    libgui_desktop_paint(sw, sh, col_desktop(), rgb(30, 41, 59), col_line());
 }
 
 void paint_top_bar(uint64_t sw) {
@@ -188,16 +175,17 @@ void paint_window_chrome(uint32_t id, const char *title, uint32_t client) {
         title_c = focused ? rgb(203, 213, 225) : rgb(226, 232, 240);
     }
     frame = focused ? col_accent() : col_line();
-    framebuffer_fill_rect(x, y, w, h, client);
-    framebuffer_fill_rect(x, y, w, GUI_TITLE_PX, title_c);
-    framebuffer_fill_rect(x, y, w, 1ULL, frame);
-    framebuffer_fill_rect(x, y + h - 1ULL, w, 1ULL, frame);
-    framebuffer_fill_rect(x, y, 1ULL, h, frame);
-    framebuffer_fill_rect(x + w - 1ULL, y, 1ULL, h, frame);
+    {
+        struct libgui_form form;
+        form.x = x;
+        form.y = y;
+        form.w = w;
+        form.h = h;
+        form.focused = focused;
+        form.minimized = 0U;
+        libgui_form_draw(&form, client, title_c, frame);
+    }
     draw_str(x + 10ULL, y + 8ULL, title, col_text(), title_c);
-    framebuffer_fill_rect(x + w - 18ULL, y + 8ULL, 10ULL, 10ULL, rgb(248, 113, 113));
-    framebuffer_fill_rect(x + w - 32ULL, y + 8ULL, 10ULL, 10ULL, rgb(250, 204, 21));
-    framebuffer_fill_rect(x + w - 46ULL, y + 8ULL, 10ULL, 10ULL, rgb(74, 222, 128));
 }
 
 void paint_sysmon(uint64_t sw, uint64_t sh) {
@@ -270,22 +258,17 @@ void paint_about(void) {
 }
 
 void paint_dock(uint64_t sw, uint64_t sh) {
-    uint64_t dock_w = sw > 80ULL ? sw - 80ULL : sw;
-    uint64_t dock_x = sw > dock_w ? (sw - dock_w) / 2ULL : 0ULL;
-    uint64_t dock_y = sh > DESKTOP_DOCK_H + 8ULL ? sh - DESKTOP_DOCK_H - 8ULL : 0ULL;
-    uint32_t bar = col_panel();
+    struct libgui_taskbar bar;
     uint32_t fg = col_text();
-    framebuffer_fill_rect(dock_x, dock_y, dock_w, DESKTOP_DOCK_H, bar);
-    framebuffer_fill_rect(dock_x, dock_y, dock_w, 1ULL, col_line());
-    framebuffer_fill_rect(dock_x, dock_y + DESKTOP_DOCK_H - 1ULL, dock_w, 1ULL, col_line());
-    framebuffer_fill_rect(dock_x + 16ULL, dock_y + 8ULL, 88ULL, 20ULL,
-                          widget_focus() == term_id ? col_accent() : col_line());
-    draw_str(dock_x + 24ULL, dock_y + 12ULL, "Terminal", fg, widget_focus() == term_id ? col_accent() : bar);
-    framebuffer_fill_rect(dock_x + 116ULL, dock_y + 8ULL, 120ULL, 20ULL,
-                          widget_focus() == sys_id ? col_accent() : col_line());
-    draw_str(dock_x + 124ULL, dock_y + 12ULL, "System Monitor", fg, widget_focus() == sys_id ? col_accent() : bar);
-    draw_str(dock_x + 250ULL, dock_y + 12ULL, theme_name(), fg, bar);
-    draw_str(dock_x + 310ULL, dock_y + 12ULL, "Tab: Focus | F1-F3: Theme | Mouse: Click/Drag", col_muted(), bar);
+    uint32_t fill = col_panel();
+    libgui_taskbar_layout(&bar, sw, sh, DESKTOP_DOCK_H);
+    bar.focus_term = widget_focus() == term_id ? 1U : 0U;
+    bar.focus_sys = widget_focus() == sys_id ? 1U : 0U;
+    libgui_taskbar_paint(&bar, fill, col_line(), col_accent());
+    draw_str(bar.x + 24ULL, bar.y + 12ULL, "Terminal", fg, widget_focus() == term_id ? col_accent() : fill);
+    draw_str(bar.x + 124ULL, bar.y + 12ULL, "System Monitor", fg, widget_focus() == sys_id ? col_accent() : fill);
+    draw_str(bar.x + 250ULL, bar.y + 12ULL, theme_name(), fg, fill);
+    draw_str(bar.x + 310ULL, bar.y + 12ULL, "Tab: Focus | F1-F3: Theme | Mouse: Click/Drag", col_muted(), fill);
 }
 
 void bind_terminal(void) {

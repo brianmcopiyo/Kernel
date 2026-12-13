@@ -1,0 +1,36 @@
+#ifndef LIBGUI_BRIDGE_H
+#define LIBGUI_BRIDGE_H
+
+#include <stdint.h>
+
+#define LIBGUI_EV_NONE 0U
+#define LIBGUI_EV_MOTION 1U
+#define LIBGUI_EV_BUTTON 2U
+#define LIBGUI_EV_KEY 3U
+
+#define LIBGUI_SURF_PUT 0ULL
+#define LIBGUI_SURF_FILL 1ULL
+#define LIBGUI_SURF_GET 2ULL
+
+struct libgui_event {
+    uint32_t kind;
+    int32_t x;
+    int32_t y;
+    int32_t dx;
+    int32_t dy;
+    uint8_t buttons;
+    uint8_t scancode;
+    uint8_t alt;
+};
+
+void libgui_bridge_init(void);
+int libgui_event_post(const struct libgui_event *event);
+int libgui_event_poll(struct libgui_event *out);
+int libgui_surface_put(uint64_t x, uint64_t y, uint32_t color);
+uint32_t libgui_surface_get(uint64_t x, uint64_t y);
+int libgui_surface_fill(uint64_t x, uint64_t y, uint64_t w, uint64_t h, uint32_t color);
+int libgui_surface_size(uint64_t *width, uint64_t *height);
+uint64_t libgui_bridge_syscall_event(uint64_t kind, uint64_t arg0, uint64_t arg1);
+uint64_t libgui_bridge_syscall_surface(uint64_t op, uint64_t x, uint64_t y, uint64_t w, uint64_t h, uint64_t color);
+
+#endif
