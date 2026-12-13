@@ -265,10 +265,7 @@ void kmain(void) {
 
     for (;;) {
         if (gui_desktop_active()) {
-            libgui_pointer_pump();
-            gui_desktop_input_mouse(libgui_pointer_x(), libgui_pointer_y(), libgui_pointer_buttons_get());
-            gui_desktop_tick();
-            gui_desktop_frame_step(pit_get_ticks(), (uint64_t)pit_get_frequency());
+            gui_desktop_idle_step();
         } else {
             ps2_mouse_drain();
         }

@@ -54,6 +54,14 @@ void libgui_taskbar_set_occlude(int enable) {
     taskbar_occlude_enable = enable ? 1 : 0;
 }
 
+static void tb_span_sink(const surface_span_cmd_t *cmd, void *user_ctx) {
+    (void)user_ctx;
+    if (!cmd) {
+        return;
+    }
+    (void)libgui_surface_fill((uint64_t)cmd->x, (uint64_t)cmd->y, (uint64_t)cmd->w, (uint64_t)cmd->h, cmd->color);
+}
+
 static void tb_fill_clipped(int32_t rx, int32_t ry, int32_t rw, int32_t rh, int32_t dx, int32_t dy, int32_t dw,
                             int32_t dh, uint32_t color) {
     if (taskbar_occlude_enable) {
@@ -66,7 +74,7 @@ static void tb_fill_clipped(int32_t rx, int32_t ry, int32_t rw, int32_t rh, int3
         int32_t x1 = tb_min_i32(rx + rw, dx + dw);
         int32_t y1 = tb_min_i32(ry + rh, dy + dh);
         if (x1 > x0 && y1 > y0) {
-            (void)libgui_surface_fill((uint64_t)x0, (uint64_t)y0, (uint64_t)(x1 - x0), (uint64_t)(y1 - y0), color);
+            libgui_surface_emit_rect(x0, y0, x1 - x0, y1 - y0, color, tb_span_sink, 0);
         }
     }
 }

@@ -3,9 +3,32 @@
 
 #include <stdint.h>
 
+enum {
+    TERMOUT_MAX_ROWS = 48,
+    TERMOUT_MAX_COLS = 80
+};
+
 #define TERMOUT_ROWS 48U
 #define TERMOUT_COLS 80U
 #define TERMOUT_CELLS (TERMOUT_ROWS * TERMOUT_COLS)
+
+typedef struct {
+    int32_t x;
+    int32_t y;
+    int32_t w;
+    int32_t h;
+} term_rect_t;
+
+typedef struct {
+    int32_t col;
+    int32_t row;
+    int32_t visible_cols;
+    int32_t visible_rows;
+} term_viewport_metrics_t;
+
+void term_compute_viewport_metrics(term_rect_t vp, int32_t raw_col, int32_t raw_row, term_viewport_metrics_t *out);
+void termout_write_cell_aligned(int32_t col, int32_t row, uint8_t ch, uint32_t fg, uint32_t bg, term_rect_t vp,
+                                term_rect_t clip);
 #define TERMOUT_SCROLLBACK 64U
 #define TERMOUT_TAB 8U
 #define TERMOUT_PAD_X 1U

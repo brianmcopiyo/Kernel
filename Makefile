@@ -14,6 +14,9 @@ WIDTH_NEUTRAL_SRCS := \
 	drivers/gpu/framebuffer.c \
 	drivers/gpu/font.c \
 	drivers/console/console.c \
+	drivers/console/state.c \
+	drivers/console/view.c \
+	drivers/console/draw.c \
 	mm/runtime.c
 
 ARCH_X86_64_SRCS := \
@@ -123,6 +126,7 @@ BIT64_SUBSYSTEM_SRCS := \
 	core/gpu/cmd.c \
 	core/gui.c \
 	core/gui/surface.c \
+	core/gui/surface_draw.c \
 	core/gui/widget.c \
 	core/gui/controls.c \
 	core/gui/winops.c \
@@ -132,6 +136,9 @@ BIT64_SUBSYSTEM_SRCS := \
 	core/gui/cmd.c \
 	core/gui/desktop.c \
 	core/gui/paint.c \
+	core/gui/paint_occ.c \
+	core/gui/paint_draw.c \
+	core/gui/paint_chrome.c \
 	core/gui/input.c \
 	libgui/libgui.c \
 	libgui/bridge.c \

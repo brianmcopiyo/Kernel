@@ -167,17 +167,26 @@ void gui_desktop_present_budgeted(libgui_frame_pace_t *pace) {
     gui_desktop_flush_frame(pace);
 }
 
+void gui_desktop_flush_budgeted(uint64_t frame_start_tick, uint64_t frame_budget_ticks, uint32_t active) {
+    g_frame_pace.frame_start_tick = frame_start_tick;
+    g_frame_pace.frame_budget_ticks = frame_budget_ticks;
+    libgui_frame_pace_set_active_components(&g_frame_pace, active);
+    gui_desktop_flush_frame(&g_frame_pace);
+}
+
 void gui_desktop_frame_step(uint64_t now_tick, uint64_t pit_hz) {
     int32_t has_damage;
     int32_t ptr_moved;
     uint32_t left;
+    uint32_t active;
     if (!desktop_is_active()) {
         return;
     }
-    if (g_frame_pace.frame_period_ticks == 0ULL) {
+    if (!g_frame_pace.initialized || g_frame_pace.frame_period_ticks == 0ULL) {
         libgui_frame_pace_init(&g_frame_pace, pit_hz, 60ULL);
     }
-    libgui_frame_pace_set_active_components(&g_frame_pace, count_active_ui_components());
+    active = count_active_ui_components();
+    libgui_frame_pace_set_active_components(&g_frame_pace, active);
     has_damage = damage_is_full() || damage_rect_count() > 0;
     ptr_moved = libgui_pointer_needs_redraw();
     if (!has_damage && !ptr_moved) {
@@ -191,13 +200,71 @@ void gui_desktop_frame_step(uint64_t now_tick, uint64_t pit_hz) {
         return;
     }
     libgui_frame_pace_begin(&g_frame_pace, now_tick);
-    gui_desktop_present_budgeted(&g_frame_pace);
+    gui_desktop_flush_budgeted(g_frame_pace.frame_start_tick, g_frame_pace.frame_budget_ticks, active);
     left = damage_is_full() ? 1U : (uint32_t)damage_rect_count();
     libgui_frame_pace_end(&g_frame_pace, pit_get_ticks(), left);
 }
 
 void gui_desktop_present_damage(void) {
     gui_desktop_frame_step(pit_get_ticks(), (uint64_t)pit_get_frequency());
+}
+
+void gui_desktop_tick_periodic(uint64_t now_tick) {
+    struct framebuffer_info fb;
+    uint64_t x;
+    uint64_t y;
+    uint64_t w;
+    uint64_t h;
+    if (!desktop_on) {
+        return;
+    }
+    if (now_tick - last_tick_paint < 100ULL) {
+        return;
+    }
+    last_tick_paint = now_tick;
+    fb = framebuffer_get_info();
+    (void)damage_add_rect(fb.width > 160ULL ? fb.width - 160ULL : 0ULL, 4ULL, 150ULL, 16ULL);
+    if (widget_window_rect(sys_id, &x, &y, &w, &h) == 0) {
+        uint64_t lead = font_line_leading();
+        if (lead == 0ULL) {
+            lead = 14ULL;
+        }
+        (void)damage_add_rect(x + DESKTOP_PAD, y + GUI_TITLE_PX + 8ULL + lead * 2ULL, w > 24ULL ? w - 24ULL : w, lead);
+    }
+}
+
+void gui_desktop_idle_step(void) {
+    uint64_t now;
+    uint64_t hz;
+    uint32_t active;
+    if (!desktop_is_active()) {
+        return;
+    }
+    now = pit_get_ticks();
+    hz = (uint64_t)pit_get_frequency();
+    if (!g_frame_pace.initialized) {
+        libgui_frame_pace_init(&g_frame_pace, hz, 60ULL);
+    }
+    libgui_pointer_pump();
+    gui_desktop_input_mouse(libgui_pointer_x(), libgui_pointer_y(), libgui_pointer_buttons_get());
+    gui_desktop_tick_periodic(now);
+    if (libgui_frame_pace_due(&g_frame_pace, now)) {
+        int32_t has_damage = damage_is_full() || damage_rect_count() > 0;
+        int32_t ptr_moved = libgui_pointer_needs_redraw();
+        if (!has_damage && ptr_moved) {
+            libgui_pointer_draw();
+            libgui_frame_pace_end(&g_frame_pace, pit_get_ticks(), 0U);
+            return;
+        }
+        if (has_damage) {
+            active = count_active_ui_components();
+            libgui_frame_pace_set_active_components(&g_frame_pace, active);
+            libgui_frame_pace_begin(&g_frame_pace, pit_get_ticks());
+            gui_desktop_flush_budgeted(g_frame_pace.frame_start_tick, g_frame_pace.frame_budget_ticks, active);
+            libgui_frame_pace_end(&g_frame_pace, pit_get_ticks(),
+                                  damage_is_full() ? 1U : (uint32_t)damage_rect_count());
+        }
+    }
 }
 
 void desktop_glyph_before(void) {
@@ -326,27 +393,10 @@ int gui_desktop_focus(uint32_t id) {
 
 void gui_desktop_tick(void) {
     uint64_t now;
-    struct framebuffer_info fb;
-    uint64_t x;
-    uint64_t y;
-    uint64_t w;
-    uint64_t h;
     if (!desktop_on) {
         return;
     }
     now = pit_get_ticks();
-    if (now - last_tick_paint < 100ULL) {
-        return;
-    }
-    last_tick_paint = now;
-    fb = framebuffer_get_info();
-    (void)damage_add_rect(fb.width > 160ULL ? fb.width - 160ULL : 0ULL, 4ULL, 150ULL, 16ULL);
-    if (widget_window_rect(sys_id, &x, &y, &w, &h) == 0) {
-        uint64_t lead = font_line_leading();
-        if (lead == 0ULL) {
-            lead = 14ULL;
-        }
-        (void)damage_add_rect(x + DESKTOP_PAD, y + GUI_TITLE_PX + 8ULL + lead * 2ULL, w > 24ULL ? w - 24ULL : w, lead);
-    }
+    gui_desktop_tick_periodic(now);
     gui_desktop_frame_step(now, (uint64_t)pit_get_frequency());
 }

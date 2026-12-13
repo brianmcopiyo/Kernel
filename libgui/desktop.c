@@ -9,6 +9,14 @@ static int32_t clip_max_i32(int32_t a, int32_t b) {
     return a > b ? a : b;
 }
 
+static void desk_span_sink(const surface_span_cmd_t *cmd, void *user_ctx) {
+    (void)user_ctx;
+    if (!cmd) {
+        return;
+    }
+    (void)libgui_surface_fill((uint64_t)cmd->x, (uint64_t)cmd->y, (uint64_t)cmd->w, (uint64_t)cmd->h, cmd->color);
+}
+
 void libgui_desktop_init(libgui_desktop_t *desk, int32_t x, int32_t y, int32_t w, int32_t h) {
     if (!desk) {
         return;
@@ -55,18 +63,18 @@ void libgui_desktop_paint_damaged(const libgui_desktop_t *desk, int32_t dx, int3
     if (x1 <= x0 || y1 <= y0) {
         return;
     }
-    (void)libgui_surface_fill((uint64_t)x0, (uint64_t)y0, (uint64_t)(x1 - x0), (uint64_t)(y1 - y0), desk->base_color);
+    libgui_surface_emit_rect(x0, y0, x1 - x0, y1 - y0, desk->base_color, desk_span_sink, 0);
     step = desk->grid_step > 0 ? desk->grid_step : 32;
     gx_start = desk->x + ((x0 - desk->x) / step) * step;
     for (gx = gx_start; gx < x1; gx += step) {
         if (gx >= x0) {
-            (void)libgui_surface_fill((uint64_t)gx, (uint64_t)y0, 1ULL, (uint64_t)(y1 - y0), desk->grid_color);
+            libgui_surface_emit_rect(gx, y0, 1, y1 - y0, desk->grid_color, desk_span_sink, 0);
         }
     }
     gy_start = desk->y + ((y0 - desk->y) / step) * step;
     for (gy = gy_start; gy < y1; gy += step) {
         if (gy >= y0) {
-            (void)libgui_surface_fill((uint64_t)x0, (uint64_t)gy, (uint64_t)(x1 - x0), 1ULL, desk->grid_color);
+            libgui_surface_emit_rect(x0, gy, x1 - x0, 1, desk->grid_color, desk_span_sink, 0);
         }
     }
 }

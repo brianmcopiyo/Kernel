@@ -1,5 +1,27 @@
 #include "internal.h"
 
+static void gui32_fill_hit_u32(struct gui32_rect hit, uint32_t color) {
+    struct framebuffer_info fb;
+    fb32_rect_t rect;
+    uint32_t pitch_pixels;
+    fb = framebuffer_get_info();
+    if (!fb.ready || !fb.address || fb.bpp != 32 || fb.pitch < 4ULL) {
+        framebuffer_fill_rect((uint64_t)hit.x, (uint64_t)hit.y, (uint64_t)hit.w, (uint64_t)hit.h, color);
+        return;
+    }
+    pitch_pixels = (uint32_t)(fb.pitch / 4ULL);
+    if (pitch_pixels == 0U) {
+        framebuffer_fill_rect((uint64_t)hit.x, (uint64_t)hit.y, (uint64_t)hit.w, (uint64_t)hit.h, color);
+        return;
+    }
+    rect.x = hit.x;
+    rect.y = hit.y;
+    rect.w = hit.w;
+    rect.h = hit.h;
+    rect.color = color;
+    fb32_fill_rect_u32(fb.address, pitch_pixels, (uint32_t)fb.width, (uint32_t)fb.height, rect);
+}
+
 int gui32_fill(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t color) {
     struct gui32_rect req;
     struct gui32_rect hit;
@@ -21,8 +43,7 @@ int gui32_fill(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t color) {
         for (i = 0U; i < dirty_count; i++) {
             if (intersect_rect(hit, dirty_list[i], &slice)) {
                 (void)fb32_fill(slice.x, slice.y, slice.w, slice.h, color);
-                framebuffer_fill_rect((uint64_t)slice.x, (uint64_t)slice.y, (uint64_t)slice.w, (uint64_t)slice.h,
-                                      color);
+                gui32_fill_hit_u32(slice, color);
                 any = 1U;
             }
         }
@@ -40,7 +61,7 @@ int gui32_fill(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t color) {
         last_status = GUI32_STATUS_CLIP;
         return -1;
     }
-    framebuffer_fill_rect((uint64_t)hit.x, (uint64_t)hit.y, (uint64_t)hit.w, (uint64_t)hit.h, color);
+    gui32_fill_hit_u32(hit, color);
     (void)gui32_dirty_mark(hit.x, hit.y, hit.w, hit.h);
     if (paint_count < 0xFFFFFFFFU) {
         paint_count = paint_count + 1U;

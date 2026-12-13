@@ -33,9 +33,21 @@ void libgui_bridge_init(void);
 int libgui_event_post(const struct libgui_event *event);
 int libgui_event_poll(struct libgui_event *out);
 int libgui_bridge_poll_event(libgui_event_t *out);
+typedef struct {
+    int32_t x;
+    int32_t y;
+    int32_t w;
+    int32_t h;
+    uint32_t color;
+} surface_span_cmd_t;
+
+typedef void (*surface_span_sink_fn)(const surface_span_cmd_t *cmd, void *user_ctx);
+
 int libgui_surface_put(uint64_t x, uint64_t y, uint32_t color);
 uint32_t libgui_surface_get(uint64_t x, uint64_t y);
 int libgui_surface_fill(uint64_t x, uint64_t y, uint64_t w, uint64_t h, uint32_t color);
+void libgui_surface_emit_rect(int32_t x, int32_t y, int32_t w, int32_t h, uint32_t color,
+                              surface_span_sink_fn sink, void *user_ctx);
 int libgui_surface_size(uint64_t *width, uint64_t *height);
 uint64_t libgui_bridge_syscall_event(uint64_t kind, uint64_t arg0, uint64_t arg1, uint64_t arg2);
 uint64_t libgui_bridge_syscall_surface(uint64_t op, uint64_t x, uint64_t y, uint64_t w, uint64_t h, uint64_t color);

@@ -239,6 +239,33 @@ int fb32_clear(uint32_t color) {
     return 0;
 }
 
+void fb32_fill_rect_u32(uint32_t *fb32, uint32_t pitch_pixels, uint32_t fb_w, uint32_t fb_h, fb32_rect_t r) {
+    uint32_t x1;
+    uint32_t y1;
+    uint32_t py;
+    uint32_t px;
+    if (!fb32 || pitch_pixels == 0U || r.w == 0U || r.h == 0U) {
+        return;
+    }
+    if (r.x >= fb_w || r.y >= fb_h) {
+        return;
+    }
+    x1 = r.x + r.w;
+    y1 = r.y + r.h;
+    if (x1 > fb_w || x1 < r.x) {
+        x1 = fb_w;
+    }
+    if (y1 > fb_h || y1 < r.y) {
+        y1 = fb_h;
+    }
+    for (py = r.y; py < y1; py++) {
+        uint32_t *row = fb32 + py * pitch_pixels;
+        for (px = r.x; px < x1; px++) {
+            row[px] = r.color;
+        }
+    }
+}
+
 int fb32_fill(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t color) {
     if (!fb32_priv_ok()) {
         return -1;

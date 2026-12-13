@@ -78,8 +78,17 @@ uint32_t fb32_faults(void);
 uint32_t fb32_pixel_offset(uint32_t x, uint32_t y);
 int fb32_set_mode(uint32_t width, uint32_t height, uint32_t format);
 int fb32_set_clip(uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1);
+typedef struct {
+    uint32_t x;
+    uint32_t y;
+    uint32_t w;
+    uint32_t h;
+    uint32_t color;
+} fb32_rect_t;
+
 int fb32_clear(uint32_t color);
 int fb32_fill(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t color);
+void fb32_fill_rect_u32(uint32_t *fb32, uint32_t pitch_pixels, uint32_t fb_w, uint32_t fb_h, fb32_rect_t r);
 int fb32_blit(uint32_t dx, uint32_t dy, uint32_t sx, uint32_t sy, uint32_t w, uint32_t h);
 int fb32_put_pixel(uint32_t x, uint32_t y, uint32_t color);
 uint32_t fb32_get_pixel(uint32_t x, uint32_t y);

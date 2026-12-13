@@ -2,6 +2,7 @@
 #define DRIVERS_CONSOLE_CONSOLE_H
 
 #include <stdint.h>
+#include "../../core/termout.h"
 
 void console_init(uint32_t fg_rgb, uint32_t bg_rgb);
 void console_refresh_display(void);
@@ -13,6 +14,8 @@ void console_replay_viewport(void);
 void console_replay_clipped(uint64_t x, uint64_t y, uint64_t w, uint64_t h);
 void console_draw_glyph_clipped(int32_t gx, int32_t gy, int32_t gw, int32_t gh, int32_t vx, int32_t vy, int32_t vw,
                                 int32_t vh, uint32_t fg, uint32_t bg, const uint8_t *rows, int32_t row_count);
+void console_draw_cell_rect(int32_t col, int32_t row, uint8_t ch, uint32_t fg, uint32_t bg, term_rect_t vp,
+                            term_rect_t clip);
 void console_set_glyph_occlude(int (*fn)(int32_t win_id, int32_t x0, int32_t y0, int32_t x1, int32_t y1));
 void console_clear_viewport(void);
 void console_set_palette(uint32_t fg_rgb, uint32_t bg_rgb);
