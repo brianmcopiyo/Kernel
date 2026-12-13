@@ -7,6 +7,7 @@
 #include "dma.h"
 #include "ipc.h"
 #include "coreinv.h"
+#include "video.h"
 #include "../variant.h"
 #include "../../core/shell.h"
 #include "../../drivers/serial/uart16550.h"
@@ -85,6 +86,7 @@ static void init16_state(void) {
     dma16_init();
     ipc16_init();
     core16_init();
+    vid16_init();
 }
 
 static int auth16_execute(const char *line) {
@@ -153,7 +155,7 @@ static int parse16_u32(const char *s, uint32_t *out) {
 
 static int builtin16_dispatch(const char *line) {
     if (eq16(line, "help")) {
-        console_puts("arch width segs16 step16 bound16 vec16 trap16 sched16 tick16 sleep16 priv16 syscall16 blk16 sect16 net16 time16 dma16 audit16 ipc16 sync16 tty16 core16 inv16 store\n");
+        console_puts("arch width segs16 step16 bound16 vec16 trap16 sched16 tick16 sleep16 priv16 syscall16 blk16 sect16 net16 time16 dma16 audit16 ipc16 sync16 tty16 core16 inv16 vid16 mode16 store\n");
         return 0;
     }
     (void)line;
@@ -606,6 +608,42 @@ int shell_execute_line(const char *line) {
         console_put_dec(core16_faults());
         console_puts(" status=");
         console_put_dec(core16_status());
+        console_putc('\n');
+        return 0;
+    }
+    if (eq16(line, "vid16")) {
+        (void)vid16_set_mode(VID16_MODE_TEXT80);
+        (void)vid16_set_page(0u);
+        (void)vid16_set_cursor(2u, 4u);
+        (void)vid16_set_attribute(0x1Fu);
+        (void)vid16_write_char('V');
+        console_puts("vid16 mode=");
+        console_put_dec(vid16_mode());
+        console_puts(" rows=");
+        console_put_dec(vid16_rows());
+        console_puts(" cols=");
+        console_put_dec(vid16_cols());
+        console_puts(" page=");
+        console_put_dec(vid16_page());
+        console_puts(" cursor=");
+        console_put_dec(vid16_cursor_row());
+        console_puts(",");
+        console_put_dec(vid16_cursor_col());
+        console_puts(" range-ok=");
+        console_puts(vid16_range_ok(0xB800u, 0x0000u, 160u) ? "1" : "0");
+        console_puts(" status=");
+        console_put_dec(vid16_status());
+        console_putc('\n');
+        return 0;
+    }
+    if (eq16(line, "mode16")) {
+        (void)mode16_set(VID16_MODE_TEXT40);
+        console_puts("mode16 mode=");
+        console_put_dec(mode16_get());
+        console_puts(" cols=");
+        console_put_dec(vid16_cols());
+        console_puts(" status=");
+        console_put_dec(vid16_status());
         console_putc('\n');
         return 0;
     }

@@ -7,6 +7,7 @@
 #include "dma.h"
 #include "ipc.h"
 #include "coreinv.h"
+#include "video.h"
 #include "../variant.h"
 
 extern char variant_profile_width;
@@ -46,11 +47,12 @@ void variant_boot_init(void) {
     dma16_init();
     ipc16_init();
     core16_init();
+    vid16_init();
     variant_check_state = (variant_self_test() == 0 && interrupt16_self_test() == 0 &&
                            sched16_self_test() == 0 && priv16_self_test() == 0 &&
                            blk16_self_test() == 0 && net16_self_test() == 0 &&
                            dma16_self_test() == 0 && ipc16_self_test() == 0 &&
-                           core16_self_test() == 0) ? 1 : 0;
+                           core16_self_test() == 0 && vid16_self_test() == 0) ? 1 : 0;
 }
 
 int variant_self_check_ok(void) {
