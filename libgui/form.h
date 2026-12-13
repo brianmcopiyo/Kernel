@@ -3,33 +3,41 @@
 
 #include <stdint.h>
 
-#define LIBGUI_FORM_TITLE 26ULL
-#define LIBGUI_FORM_PAD 12ULL
-#define LIBGUI_FORM_BTN 10ULL
-#define LIBGUI_FORM_BTN_GAP 4ULL
-#define LIBGUI_FORM_RESIZE 8ULL
-
-#define LIBGUI_FORM_HIT_NONE 0U
-#define LIBGUI_FORM_HIT_TITLE 1U
-#define LIBGUI_FORM_HIT_CLIENT 2U
-#define LIBGUI_FORM_HIT_CLOSE 3U
-#define LIBGUI_FORM_HIT_MINIMIZE 4U
-#define LIBGUI_FORM_HIT_MAXIMIZE 5U
-#define LIBGUI_FORM_HIT_RESIZE 6U
-
-struct libgui_form {
-    uint64_t x;
-    uint64_t y;
-    uint64_t w;
-    uint64_t h;
-    uint32_t focused;
-    uint32_t minimized;
-    uint32_t maximized;
+enum {
+    LIBGUI_FORM_HIT_NONE = 0,
+    LIBGUI_FORM_HIT_CLIENT = 1,
+    LIBGUI_FORM_HIT_TITLE = 2,
+    LIBGUI_FORM_HIT_CLOSE = 3,
+    LIBGUI_FORM_HIT_MAX = 4,
+    LIBGUI_FORM_HIT_MIN = 5,
+    LIBGUI_FORM_HIT_RESIZE = 6
 };
 
-void libgui_form_draw(const struct libgui_form *form, uint32_t client, uint32_t title, uint32_t frame);
-void libgui_form_client(const struct libgui_form *form, uint64_t *x, uint64_t *y, uint64_t *w, uint64_t *h);
-uint64_t libgui_form_height(const struct libgui_form *form);
-uint32_t libgui_form_chrome_hit(const struct libgui_form *form, uint64_t x, uint64_t y);
+#define LIBGUI_FORM_HIT_MAXIMIZE LIBGUI_FORM_HIT_MAX
+#define LIBGUI_FORM_HIT_MINIMIZE LIBGUI_FORM_HIT_MIN
+
+typedef struct {
+    int32_t x;
+    int32_t y;
+    int32_t w;
+    int32_t h;
+    int32_t title_h;
+    int32_t border_px;
+    int32_t resize_px;
+    int32_t focused;
+    int32_t minimized;
+    int32_t maximized;
+    uint32_t title_color;
+    uint32_t border_color;
+    uint32_t client_color;
+    uint32_t close_color;
+    uint32_t max_color;
+    uint32_t min_color;
+} libgui_form_t;
+
+void libgui_form_init(libgui_form_t *form, int32_t x, int32_t y, int32_t w, int32_t h, int32_t title_h);
+void libgui_form_paint_damaged(const libgui_form_t *form, int32_t dx, int32_t dy, int32_t dw, int32_t dh);
+int libgui_form_hit(const libgui_form_t *form, int32_t px, int32_t py);
+void libgui_form_client_rect(const libgui_form_t *form, int32_t *out_x, int32_t *out_y, int32_t *out_w, int32_t *out_h);
 
 #endif

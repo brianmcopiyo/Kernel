@@ -1,67 +1,85 @@
 #include "desktop.h"
 #include "bridge.h"
 
-void libgui_desktop_paint_rect(uint64_t x, uint64_t y, uint64_t w, uint64_t h, uint32_t backdrop, uint32_t grid,
-                               uint32_t frame) {
-    uint64_t gx;
-    uint64_t gy;
-    uint64_t x1;
-    uint64_t y1;
-    if (w == 0ULL || h == 0ULL) {
+static int32_t clip_min_i32(int32_t a, int32_t b) {
+    return a < b ? a : b;
+}
+
+static int32_t clip_max_i32(int32_t a, int32_t b) {
+    return a > b ? a : b;
+}
+
+void libgui_desktop_init(libgui_desktop_t *desk, int32_t x, int32_t y, int32_t w, int32_t h) {
+    if (!desk) {
         return;
     }
-    (void)libgui_surface_fill(x, y, w, h, backdrop);
-    x1 = x + w;
-    y1 = y + h;
-    gx = x - (x % 32ULL);
-    for (; gx < x1; gx += 32ULL) {
-        if (gx >= x) {
-            (void)libgui_surface_fill(gx, y, 1ULL, h, grid);
-        }
-    }
-    gy = y - (y % 32ULL);
-    for (; gy < y1; gy += 32ULL) {
-        if (gy >= y) {
-            (void)libgui_surface_fill(x, gy, w, 1ULL, grid);
-        }
-    }
-    (void)frame;
+    desk->x = x;
+    desk->y = y;
+    desk->w = w > 0 ? w : 0;
+    desk->h = h > 0 ? h : 0;
+    desk->base_color = 0x0f172aU;
+    desk->grid_color = 0x1e293bU;
+    desk->accent_color = 0x38bdf8U;
+    desk->grid_step = 32;
+    desk->selected_x = 0;
+    desk->selected_y = 0;
+    desk->has_selection = 0;
 }
 
-void libgui_desktop_paint(uint64_t width, uint64_t height, uint32_t backdrop, uint32_t grid, uint32_t frame) {
-    uint64_t x;
-    uint64_t y;
-    (void)libgui_surface_fill(0ULL, 0ULL, width, height, backdrop);
-    for (x = 0ULL; x < width; x += 32ULL) {
-        if (!damage_clip_active() || damage_overflow() != 0U || damage_intersects(x, 0ULL, 1ULL, height)) {
-            (void)libgui_surface_fill(x, 0ULL, 1ULL, height, grid);
+void libgui_desktop_set_palette(libgui_desktop_t *desk, uint32_t base_color, uint32_t grid_color, uint32_t accent_color) {
+    if (!desk) {
+        return;
+    }
+    desk->base_color = base_color;
+    desk->grid_color = grid_color;
+    desk->accent_color = accent_color;
+}
+
+void libgui_desktop_paint_damaged(const libgui_desktop_t *desk, int32_t dx, int32_t dy, int32_t dw, int32_t dh) {
+    int32_t x0;
+    int32_t y0;
+    int32_t x1;
+    int32_t y1;
+    int32_t step;
+    int32_t gx;
+    int32_t gy;
+    int32_t gx_start;
+    int32_t gy_start;
+    if (!desk || desk->w <= 0 || desk->h <= 0 || dw <= 0 || dh <= 0) {
+        return;
+    }
+    x0 = clip_max_i32(desk->x, dx);
+    y0 = clip_max_i32(desk->y, dy);
+    x1 = clip_min_i32(desk->x + desk->w, dx + dw);
+    y1 = clip_min_i32(desk->y + desk->h, dy + dh);
+    if (x1 <= x0 || y1 <= y0) {
+        return;
+    }
+    (void)libgui_surface_fill((uint64_t)x0, (uint64_t)y0, (uint64_t)(x1 - x0), (uint64_t)(y1 - y0), desk->base_color);
+    step = desk->grid_step > 0 ? desk->grid_step : 32;
+    gx_start = desk->x + ((x0 - desk->x) / step) * step;
+    for (gx = gx_start; gx < x1; gx += step) {
+        if (gx >= x0) {
+            (void)libgui_surface_fill((uint64_t)gx, (uint64_t)y0, 1ULL, (uint64_t)(y1 - y0), desk->grid_color);
         }
     }
-    for (y = 0ULL; y < height; y += 32ULL) {
-        if (!damage_clip_active() || damage_overflow() != 0U || damage_intersects(0ULL, y, width, 1ULL)) {
-            (void)libgui_surface_fill(0ULL, y, width, 1ULL, grid);
+    gy_start = desk->y + ((y0 - desk->y) / step) * step;
+    for (gy = gy_start; gy < y1; gy += step) {
+        if (gy >= y0) {
+            (void)libgui_surface_fill((uint64_t)x0, (uint64_t)gy, (uint64_t)(x1 - x0), 1ULL, desk->grid_color);
         }
-    }
-    (void)libgui_surface_fill(0ULL, 0ULL, width, 1ULL, frame);
-    if (height > 0ULL) {
-        (void)libgui_surface_fill(0ULL, height - 1ULL, width, 1ULL, frame);
-    }
-    (void)libgui_surface_fill(0ULL, 0ULL, 1ULL, height, frame);
-    if (width > 0ULL) {
-        (void)libgui_surface_fill(width - 1ULL, 0ULL, 1ULL, height, frame);
     }
 }
 
-uint32_t libgui_desktop_hit(uint64_t x, uint64_t y, uint64_t width, uint64_t height, uint64_t bar_h, uint64_t dock_h) {
-    uint64_t dock_y;
-    (void)width;
-    if (y < bar_h) {
-        return LIBGUI_HIT_BAR;
+int libgui_desktop_hit(libgui_desktop_t *desk, int32_t px, int32_t py) {
+    if (!desk) {
+        return 0;
     }
-    dock_y = height > dock_h + 8ULL ? height - dock_h - 8ULL : 0ULL;
-    if (y >= dock_y) {
-        return LIBGUI_HIT_DOCK;
+    if (px < desk->x || py < desk->y || px >= desk->x + desk->w || py >= desk->y + desk->h) {
+        return 0;
     }
-    (void)x;
-    return LIBGUI_HIT_CLIENT;
+    desk->selected_x = px;
+    desk->selected_y = py;
+    desk->has_selection = 1;
+    return 1;
 }

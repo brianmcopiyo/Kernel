@@ -3,14 +3,23 @@
 
 #include <stdint.h>
 
-#define LIBGUI_HIT_WALL 0U
-#define LIBGUI_HIT_BAR 1U
-#define LIBGUI_HIT_DOCK 2U
-#define LIBGUI_HIT_CLIENT 3U
+typedef struct {
+    int32_t x;
+    int32_t y;
+    int32_t w;
+    int32_t h;
+    uint32_t base_color;
+    uint32_t grid_color;
+    uint32_t accent_color;
+    int32_t grid_step;
+    int32_t selected_x;
+    int32_t selected_y;
+    int32_t has_selection;
+} libgui_desktop_t;
 
-void libgui_desktop_paint(uint64_t width, uint64_t height, uint32_t backdrop, uint32_t grid, uint32_t frame);
-void libgui_desktop_paint_rect(uint64_t x, uint64_t y, uint64_t w, uint64_t h, uint32_t backdrop, uint32_t grid,
-                               uint32_t frame);
-uint32_t libgui_desktop_hit(uint64_t x, uint64_t y, uint64_t width, uint64_t height, uint64_t bar_h, uint64_t dock_h);
+void libgui_desktop_init(libgui_desktop_t *desk, int32_t x, int32_t y, int32_t w, int32_t h);
+void libgui_desktop_set_palette(libgui_desktop_t *desk, uint32_t base_color, uint32_t grid_color, uint32_t accent_color);
+void libgui_desktop_paint_damaged(const libgui_desktop_t *desk, int32_t dx, int32_t dy, int32_t dw, int32_t dh);
+int libgui_desktop_hit(libgui_desktop_t *desk, int32_t px, int32_t py);
 
 #endif

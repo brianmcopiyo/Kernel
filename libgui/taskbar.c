@@ -1,83 +1,125 @@
 #include "taskbar.h"
 #include "bridge.h"
-#include "../drivers/gpu/font.h"
 
-static void taskbar_text(uint64_t x, uint64_t y, const char *text, uint32_t fg, uint32_t bg) {
-    uint64_t adv = font_char_advance();
-    uint64_t lead = font_line_leading();
-    if (adv == 0ULL) {
-        adv = 10ULL;
+static int32_t tb_min_i32(int32_t a, int32_t b) {
+    return a < b ? a : b;
+}
+
+static int32_t tb_max_i32(int32_t a, int32_t b) {
+    return a > b ? a : b;
+}
+
+static void tb_fill_clipped(int32_t rx, int32_t ry, int32_t rw, int32_t rh, int32_t dx, int32_t dy, int32_t dw,
+                            int32_t dh, uint32_t color) {
+    int32_t x0 = tb_max_i32(rx, dx);
+    int32_t y0 = tb_max_i32(ry, dy);
+    int32_t x1 = tb_min_i32(rx + rw, dx + dw);
+    int32_t y1 = tb_min_i32(ry + rh, dy + dh);
+    if (x1 > x0 && y1 > y0) {
+        (void)libgui_surface_fill((uint64_t)x0, (uint64_t)y0, (uint64_t)(x1 - x0), (uint64_t)(y1 - y0), color);
     }
-    if (lead == 0ULL) {
-        lead = 14ULL;
-    }
-    if (!text) {
+}
+
+void libgui_taskbar_layout(libgui_taskbar_t *bar, int32_t screen_w, int32_t screen_h, int32_t bar_h, int32_t margin_x,
+                           int32_t margin_bottom) {
+    int32_t w;
+    int32_t cur_x;
+    if (!bar) {
         return;
     }
-    while (*text != '\0') {
-        if (!damage_clip_active() || damage_overflow() != 0U || damage_intersects(x, y, adv, lead)) {
-            font_draw_glyph(x, y, *text, fg, bg);
+    w = screen_w - margin_x * 2;
+    if (w < 120) {
+        w = screen_w;
+        margin_x = 0;
+    }
+    bar->x = margin_x;
+    bar->w = w;
+    bar->h = bar_h > 0 ? bar_h : 36;
+    bar->y = screen_h - bar->h - margin_bottom;
+    if (bar->y < 0) {
+        bar->y = 0;
+    }
+    bar->bg_color = 0x111827U;
+    bar->border_color = 0x334155U;
+    bar->active_color = 0xd97706U;
+    bar->inactive_color = 0x1e293bU;
+    bar->text_color = 0xf8fafcU;
+    cur_x = bar->x + 12;
+    bar->term_x = cur_x;
+    bar->term_w = 104;
+    cur_x += bar->term_w + 8;
+    bar->sysmon_x = cur_x;
+    bar->sysmon_w = 132;
+    cur_x += bar->sysmon_w + 8;
+    bar->about_x = cur_x;
+    bar->about_w = 88;
+    cur_x += bar->about_w + 12;
+    bar->theme_x = cur_x;
+    bar->theme_w = 84;
+}
+
+void libgui_taskbar_set_palette(libgui_taskbar_t *bar, uint32_t bg, uint32_t border, uint32_t active, uint32_t inactive,
+                                uint32_t text) {
+    if (!bar) {
+        return;
+    }
+    bar->bg_color = bg;
+    bar->border_color = border;
+    bar->active_color = active;
+    bar->inactive_color = inactive;
+    bar->text_color = text;
+}
+
+void libgui_taskbar_paint_damaged(const libgui_taskbar_t *bar, int32_t dx, int32_t dy, int32_t dw, int32_t dh,
+                                  int32_t active_slot) {
+    int32_t pill_y;
+    int32_t pill_h;
+    uint32_t c_term;
+    uint32_t c_sys;
+    uint32_t c_abt;
+    if (!bar || bar->w <= 0 || bar->h <= 0 || dw <= 0 || dh <= 0) {
+        return;
+    }
+    tb_fill_clipped(bar->x, bar->y, bar->w, bar->h, dx, dy, dw, dh, bar->bg_color);
+    tb_fill_clipped(bar->x, bar->y, bar->w, 1, dx, dy, dw, dh, bar->border_color);
+    tb_fill_clipped(bar->x, bar->y + bar->h - 1, bar->w, 1, dx, dy, dw, dh, bar->border_color);
+    tb_fill_clipped(bar->x, bar->y, 1, bar->h, dx, dy, dw, dh, bar->border_color);
+    tb_fill_clipped(bar->x + bar->w - 1, bar->y, 1, bar->h, dx, dy, dw, dh, bar->border_color);
+    pill_y = bar->y + 6;
+    pill_h = bar->h - 12 > 8 ? bar->h - 12 : 8;
+    c_term = active_slot == 0 ? bar->active_color : bar->inactive_color;
+    c_sys = active_slot == 1 ? bar->active_color : bar->inactive_color;
+    c_abt = active_slot == 2 ? bar->active_color : bar->inactive_color;
+    tb_fill_clipped(bar->term_x, pill_y, bar->term_w, pill_h, dx, dy, dw, dh, c_term);
+    tb_fill_clipped(bar->sysmon_x, pill_y, bar->sysmon_w, pill_h, dx, dy, dw, dh, c_sys);
+    tb_fill_clipped(bar->about_x, pill_y, bar->about_w, pill_h, dx, dy, dw, dh, c_abt);
+    tb_fill_clipped(bar->theme_x, pill_y, bar->theme_w, pill_h, dx, dy, dw, dh, bar->inactive_color);
+}
+
+int libgui_taskbar_hit(const libgui_taskbar_t *bar, int32_t px, int32_t py) {
+    int32_t pill_y;
+    int32_t pill_h;
+    if (!bar) {
+        return LIBGUI_TASKBAR_HIT_NONE;
+    }
+    if (px < bar->x || py < bar->y || px >= bar->x + bar->w || py >= bar->y + bar->h) {
+        return LIBGUI_TASKBAR_HIT_NONE;
+    }
+    pill_y = bar->y + 6;
+    pill_h = bar->h - 12 > 8 ? bar->h - 12 : 8;
+    if (py >= pill_y && py < pill_y + pill_h) {
+        if (px >= bar->term_x && px < bar->term_x + bar->term_w) {
+            return LIBGUI_TASKBAR_HIT_TERM;
         }
-        x += adv;
-        text++;
+        if (px >= bar->sysmon_x && px < bar->sysmon_x + bar->sysmon_w) {
+            return LIBGUI_TASKBAR_HIT_SYSMON;
+        }
+        if (px >= bar->about_x && px < bar->about_x + bar->about_w) {
+            return LIBGUI_TASKBAR_HIT_ABOUT;
+        }
+        if (px >= bar->theme_x && px < bar->theme_x + bar->theme_w) {
+            return LIBGUI_TASKBAR_HIT_THEME;
+        }
     }
-}
-
-void libgui_taskbar_layout(struct libgui_taskbar *bar, uint64_t screen_w, uint64_t screen_h, uint64_t height) {
-    if (!bar) {
-        return;
-    }
-    bar->h = height == 0ULL ? LIBGUI_TASKBAR_HEIGHT : height;
-    bar->w = screen_w > 80ULL ? screen_w - 80ULL : screen_w;
-    bar->x = screen_w > bar->w ? (screen_w - bar->w) / 2ULL : 0ULL;
-    bar->y = screen_h > bar->h + 8ULL ? screen_h - bar->h - 8ULL : 0ULL;
-    bar->pill_y = bar->y + 8ULL;
-    bar->pill_h = 20ULL;
-    bar->pill_term_x = bar->x + 16ULL;
-    bar->pill_term_w = 88ULL;
-    bar->pill_sys_x = bar->x + 116ULL;
-    bar->pill_sys_w = 120ULL;
-    bar->pill_theme_x = bar->x + 250ULL;
-    bar->pill_theme_w = 50ULL;
-}
-
-void libgui_taskbar_paint(const struct libgui_taskbar *bar, uint32_t fill, uint32_t line, uint32_t accent, uint32_t fg,
-                          uint32_t muted, const char *theme) {
-    uint32_t term;
-    uint32_t sys;
-    if (!bar) {
-        return;
-    }
-    if (damage_clip_active() && damage_overflow() == 0U && !damage_intersects(bar->x, bar->y, bar->w, bar->h)) {
-        return;
-    }
-    term = bar->focus_term ? accent : line;
-    sys = bar->focus_sys ? accent : line;
-    (void)libgui_surface_fill(bar->x, bar->y, bar->w, bar->h, fill);
-    (void)libgui_surface_fill(bar->x, bar->y, bar->w, 1ULL, line);
-    if (bar->h > 0ULL) {
-        (void)libgui_surface_fill(bar->x, bar->y + bar->h - 1ULL, bar->w, 1ULL, line);
-    }
-    (void)libgui_surface_fill(bar->pill_term_x, bar->pill_y, bar->pill_term_w, bar->pill_h, term);
-    (void)libgui_surface_fill(bar->pill_sys_x, bar->pill_y, bar->pill_sys_w, bar->pill_h, sys);
-    taskbar_text(bar->pill_term_x + 8ULL, bar->pill_y + 4ULL, "Terminal", fg, term);
-    taskbar_text(bar->pill_sys_x + 8ULL, bar->pill_y + 4ULL, "System Monitor", fg, sys);
-    taskbar_text(bar->pill_theme_x, bar->pill_y + 4ULL, theme ? theme : "Dark", fg, fill);
-    taskbar_text(bar->x + 310ULL, bar->pill_y + 4ULL, "Tab: Focus | F1-F3: Theme | Mouse: Click/Drag", muted, fill);
-}
-
-uint32_t libgui_taskbar_hit(const struct libgui_taskbar *bar, uint64_t x, uint64_t y) {
-    if (!bar || y < bar->y || y >= bar->y + bar->h || x < bar->x || x >= bar->x + bar->w) {
-        return LIBGUI_TASKBAR_NONE;
-    }
-    if (x >= bar->pill_term_x && x < bar->pill_term_x + bar->pill_term_w) {
-        return LIBGUI_TASKBAR_TERM;
-    }
-    if (x >= bar->pill_sys_x && x < bar->pill_sys_x + bar->pill_sys_w) {
-        return LIBGUI_TASKBAR_SYS;
-    }
-    if (x >= bar->pill_theme_x && x < bar->pill_theme_x + bar->pill_theme_w) {
-        return LIBGUI_TASKBAR_THEME;
-    }
-    return LIBGUI_TASKBAR_BAR;
+    return LIBGUI_TASKBAR_HIT_BAR;
 }
