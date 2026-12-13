@@ -910,7 +910,7 @@ The ISO layout copies the kernel to `/boot/kernel.elf`, installs Limine BIOS and
 | 8-bit video/glyph | Glyph/attribute character cell buffer, palette index, and cursor with `vid8` / `glyph8` only on `8bit` |
 | 8-bit typography | Byte glyph cell dimensions with default `char_gap8 >= 2`, wider `word_gap8`, `line_step8` above glyph height, non-zero origin margins, and cell/stride index with `type8` only on `8bit` |
 | 8-bit terminal | Byte text-cell buffer with pad insets, wrap/scroll, compact INFO/WARN/ERROR tags, prefix hint lookup, level filter, and a 4-slot command history with `term8` / `hint8` / `filter8` / `hist8` only on `8bit` |
-| 8-bit display isolation | Character-cell `vid8` / `glyph8` / `type8` / `term8` / `con8` only; no pixel compositor, no multi-KB framebuffer GUI, and no 32/64-bit GUI symbols |
+| 8-bit display isolation | Character-cell `vid8` / `glyph8` / `type8` / `term8` / `con8` only; no pixel compositor, window z-order, cursor save-under, theme tokens, or multi-KB framebuffer GUI, and no 32/64-bit GUI symbols |
 | 16-bit video/mode | Segmented CGA/VGA text window, page/cursor, and mode state with `vid16` / `mode16` only on `16bit` |
 | 16-bit typography | Segmented glyph width/height with default `char_gap16 >= 2`, wider word advance, line leading above glyph height, left/top margins inset from the origin, and 20-bit range-safe setters with `type16` only on `16bit` |
 | 16-bit terminal | Segmented text/cell buffer with pad insets, TRACE/DEBUG/INFO/WARN/ERROR filter, prefix completion, 8-slot history, and fixed-column table padding with `term16` / `hint16` / `filter16` / `hist16` / `table16` only on `16bit` |
