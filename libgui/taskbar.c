@@ -35,15 +35,24 @@ static void tb_fill_clipped(int32_t rx, int32_t ry, int32_t rw, int32_t rh, int3
     }
 }
 
+static int pill_hit(const libgui_pill_t *pill, int32_t px, int32_t py) {
+    if (!pill) {
+        return 0;
+    }
+    return px >= pill->x && px < pill->x + pill->w && py >= pill->y && py < pill->y + pill->h;
+}
+
 void libgui_taskbar_layout(libgui_taskbar_t *bar, int32_t screen_w, int32_t screen_h, int32_t bar_h, int32_t margin_x,
                            int32_t margin_bottom) {
     int32_t w;
-    int32_t cur_x;
+    int32_t py;
+    int32_t ph;
+    int32_t cx;
     if (!bar) {
         return;
     }
     w = screen_w - margin_x * 2;
-    if (w < 120) {
+    if (w < 240) {
         w = screen_w;
         margin_x = 0;
     }
@@ -59,18 +68,28 @@ void libgui_taskbar_layout(libgui_taskbar_t *bar, int32_t screen_w, int32_t scre
     bar->active_color = 0xd97706U;
     bar->inactive_color = 0x1e293bU;
     bar->text_color = 0xf8fafcU;
-    cur_x = bar->x + 12;
-    bar->term_x = cur_x;
-    bar->term_w = 104;
-    cur_x += bar->term_w + 8;
-    bar->sysmon_x = cur_x;
-    bar->sysmon_w = 132;
-    cur_x += bar->sysmon_w + 8;
-    bar->about_x = cur_x;
-    bar->about_w = 88;
-    cur_x += bar->about_w + 12;
-    bar->theme_x = cur_x;
-    bar->theme_w = 84;
+    py = bar->y + 6;
+    ph = bar->h - 12 > 10 ? bar->h - 12 : 10;
+    cx = bar->x + 12;
+    bar->term_box.x = cx;
+    bar->term_box.y = py;
+    bar->term_box.w = 96;
+    bar->term_box.h = ph;
+    cx += bar->term_box.w + 12;
+    bar->sysmon_box.x = cx;
+    bar->sysmon_box.y = py;
+    bar->sysmon_box.w = 136;
+    bar->sysmon_box.h = ph;
+    cx += bar->sysmon_box.w + 12;
+    bar->about_box.x = cx;
+    bar->about_box.y = py;
+    bar->about_box.w = 76;
+    bar->about_box.h = ph;
+    cx += bar->about_box.w + 14;
+    bar->theme_box.x = cx;
+    bar->theme_box.y = py;
+    bar->theme_box.w = 80;
+    bar->theme_box.h = ph;
 }
 
 void libgui_taskbar_set_palette(libgui_taskbar_t *bar, uint32_t bg, uint32_t border, uint32_t active, uint32_t inactive,
@@ -87,8 +106,6 @@ void libgui_taskbar_set_palette(libgui_taskbar_t *bar, uint32_t bg, uint32_t bor
 
 void libgui_taskbar_paint_damaged(const libgui_taskbar_t *bar, int32_t dx, int32_t dy, int32_t dw, int32_t dh,
                                   int32_t active_slot) {
-    int32_t pill_y;
-    int32_t pill_h;
     uint32_t c_term;
     uint32_t c_sys;
     uint32_t c_abt;
@@ -100,41 +117,34 @@ void libgui_taskbar_paint_damaged(const libgui_taskbar_t *bar, int32_t dx, int32
     tb_fill_clipped(bar->x, bar->y + bar->h - 1, bar->w, 1, dx, dy, dw, dh, bar->border_color);
     tb_fill_clipped(bar->x, bar->y, 1, bar->h, dx, dy, dw, dh, bar->border_color);
     tb_fill_clipped(bar->x + bar->w - 1, bar->y, 1, bar->h, dx, dy, dw, dh, bar->border_color);
-    pill_y = bar->y + 6;
-    pill_h = bar->h - 12 > 8 ? bar->h - 12 : 8;
     c_term = active_slot == 0 ? bar->active_color : bar->inactive_color;
     c_sys = active_slot == 1 ? bar->active_color : bar->inactive_color;
     c_abt = active_slot == 2 ? bar->active_color : bar->inactive_color;
-    tb_fill_clipped(bar->term_x, pill_y, bar->term_w, pill_h, dx, dy, dw, dh, c_term);
-    tb_fill_clipped(bar->sysmon_x, pill_y, bar->sysmon_w, pill_h, dx, dy, dw, dh, c_sys);
-    tb_fill_clipped(bar->about_x, pill_y, bar->about_w, pill_h, dx, dy, dw, dh, c_abt);
-    tb_fill_clipped(bar->theme_x, pill_y, bar->theme_w, pill_h, dx, dy, dw, dh, bar->inactive_color);
+    tb_fill_clipped(bar->term_box.x, bar->term_box.y, bar->term_box.w, bar->term_box.h, dx, dy, dw, dh, c_term);
+    tb_fill_clipped(bar->sysmon_box.x, bar->sysmon_box.y, bar->sysmon_box.w, bar->sysmon_box.h, dx, dy, dw, dh, c_sys);
+    tb_fill_clipped(bar->about_box.x, bar->about_box.y, bar->about_box.w, bar->about_box.h, dx, dy, dw, dh, c_abt);
+    tb_fill_clipped(bar->theme_box.x, bar->theme_box.y, bar->theme_box.w, bar->theme_box.h, dx, dy, dw, dh,
+                    bar->inactive_color);
 }
 
 int libgui_taskbar_hit(const libgui_taskbar_t *bar, int32_t px, int32_t py) {
-    int32_t pill_y;
-    int32_t pill_h;
     if (!bar) {
         return LIBGUI_TASKBAR_HIT_NONE;
     }
     if (px < bar->x || py < bar->y || px >= bar->x + bar->w || py >= bar->y + bar->h) {
         return LIBGUI_TASKBAR_HIT_NONE;
     }
-    pill_y = bar->y + 6;
-    pill_h = bar->h - 12 > 8 ? bar->h - 12 : 8;
-    if (py >= pill_y && py < pill_y + pill_h) {
-        if (px >= bar->term_x && px < bar->term_x + bar->term_w) {
-            return LIBGUI_TASKBAR_HIT_TERM;
-        }
-        if (px >= bar->sysmon_x && px < bar->sysmon_x + bar->sysmon_w) {
-            return LIBGUI_TASKBAR_HIT_SYSMON;
-        }
-        if (px >= bar->about_x && px < bar->about_x + bar->about_w) {
-            return LIBGUI_TASKBAR_HIT_ABOUT;
-        }
-        if (px >= bar->theme_x && px < bar->theme_x + bar->theme_w) {
-            return LIBGUI_TASKBAR_HIT_THEME;
-        }
+    if (pill_hit(&bar->term_box, px, py)) {
+        return LIBGUI_TASKBAR_HIT_TERM;
+    }
+    if (pill_hit(&bar->sysmon_box, px, py)) {
+        return LIBGUI_TASKBAR_HIT_SYSMON;
+    }
+    if (pill_hit(&bar->about_box, px, py)) {
+        return LIBGUI_TASKBAR_HIT_ABOUT;
+    }
+    if (pill_hit(&bar->theme_box, px, py)) {
+        return LIBGUI_TASKBAR_HIT_THEME;
     }
     return LIBGUI_TASKBAR_HIT_BAR;
 }

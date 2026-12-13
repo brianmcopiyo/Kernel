@@ -1,5 +1,6 @@
 #include "desktop_internal.h"
 #include "widget_internal.h"
+#include "paint.h"
 
 static int clip_on;
 static int32_t clip_x;
@@ -8,41 +9,44 @@ static int32_t clip_w;
 static int32_t clip_h;
 static int32_t paint_win_ctx = -1;
 
-typedef struct {
-    int32_t x;
-    int32_t y;
-    int32_t w;
-    int32_t h;
-} fb_rect_t;
-
-typedef struct {
-    int32_t win_id;
-    uint32_t z;
-} z_entry_t;
-
-typedef fb_rect_t rect_i32_t;
+typedef ui_rect_t fb_rect_t;
+typedef ui_z_node_t z_entry_t;
+typedef ui_rect_t rect_i32_t;
 
 static z_entry_t g_f2b_order[GUI_WINDOW_MAX];
 static int32_t g_f2b_front_limit;
 static int g_f2b_active;
 
-static int32_t f2b_min_i32(int32_t a, int32_t b) {
+static int32_t ui_min_i32(int32_t a, int32_t b) {
     return a < b ? a : b;
 }
 
-static int32_t f2b_max_i32(int32_t a, int32_t b) {
+static int32_t ui_max_i32(int32_t a, int32_t b) {
     return a > b ? a : b;
 }
 
+int32_t paint_clamp_i32(int32_t v, int32_t lo, int32_t hi) {
+    if (hi < lo) {
+        return lo;
+    }
+    if (v < lo) {
+        return lo;
+    }
+    if (v > hi) {
+        return hi;
+    }
+    return v;
+}
+
 static int32_t i32_min_val(int32_t a, int32_t b) {
-    return f2b_min_i32(a, b);
+    return ui_min_i32(a, b);
 }
 
 static int32_t i32_max_val(int32_t a, int32_t b) {
-    return f2b_max_i32(a, b);
+    return ui_max_i32(a, b);
 }
 
-static int f2b_rect_intersects(fb_rect_t a, fb_rect_t b) {
+static int ui_rect_overlap(ui_rect_t a, ui_rect_t b) {
     if (a.w <= 0 || a.h <= 0 || b.w <= 0 || b.h <= 0) {
         return 0;
     }
@@ -56,8 +60,8 @@ static int f2b_rect_intersects(fb_rect_t a, fb_rect_t b) {
 }
 
 static int span_hits(int32_t x, int32_t y, int32_t w, int32_t h, int32_t dx, int32_t dy, int32_t dw, int32_t dh) {
-    fb_rect_t a;
-    fb_rect_t b;
+    ui_rect_t a;
+    ui_rect_t b;
     a.x = x;
     a.y = y;
     a.w = w;
@@ -66,7 +70,7 @@ static int span_hits(int32_t x, int32_t y, int32_t w, int32_t h, int32_t dx, int
     b.y = dy;
     b.w = dw;
     b.h = dh;
-    return f2b_rect_intersects(a, b);
+    return ui_rect_overlap(a, b);
 }
 
 static int build_front_to_back_order(z_entry_t *out_list, int32_t max_entries) {
@@ -117,35 +121,59 @@ static int pixel_covered_by_painted_fronts(const z_entry_t *order, int32_t front
     return 0;
 }
 
-static int pixel_occluded_now(int32_t win_id, int32_t px, int32_t py) {
-    if (g_f2b_active) {
-        return pixel_covered_by_painted_fronts(g_f2b_order, g_f2b_front_limit, px, py);
+static int collect_higher_occluders(int32_t win_id, ui_rect_t clip, ui_rect_t *out_occ, int32_t max_occ) {
+    struct gui_window *self = win_id >= 0 ? window_slot_active(win_id) : 0;
+    uint32_t self_z = self ? self->z : 0U;
+    int32_t n = 0;
+    int32_t i;
+    for (i = 0; i < (int32_t)GUI_WINDOW_MAX && n < max_occ; i++) {
+        struct gui_window *top;
+        ui_rect_t r;
+        if (i == win_id) {
+            continue;
+        }
+        top = window_slot_active(i);
+        if (!top || top->minimized) {
+            continue;
+        }
+        if (win_id >= 0 && top->z <= self_z) {
+            continue;
+        }
+        r.x = (int32_t)top->x;
+        r.y = (int32_t)top->y;
+        r.w = (int32_t)top->w;
+        r.h = window_current_height(top);
+        if (ui_rect_overlap(r, clip)) {
+            out_occ[n] = r;
+            n += 1;
+        }
     }
-    {
-        struct gui_window *self = win_id >= 0 ? window_slot_active(win_id) : 0;
-        uint32_t self_z = self ? self->z : 0U;
-        int32_t i;
-        for (i = 0; i < (int32_t)GUI_WINDOW_MAX; i++) {
-            struct gui_window *top;
-            int32_t th;
-            if (i == win_id) {
-                continue;
-            }
-            top = window_slot_active(i);
-            if (!top || top->minimized) {
-                continue;
-            }
-            if (win_id >= 0 && top->z <= self_z) {
-                continue;
-            }
-            th = window_current_height(top);
-            if (px >= (int32_t)top->x && px < (int32_t)top->x + (int32_t)top->w && py >= (int32_t)top->y &&
-                py < (int32_t)top->y + th) {
-                return 1;
-            }
+    return n;
+}
+
+static int occ_list_contains(const ui_rect_t *occ, int32_t occ_n, int32_t px, int32_t py) {
+    int32_t i;
+    for (i = 0; i < occ_n; i++) {
+        if (px >= occ[i].x && px < occ[i].x + occ[i].w && py >= occ[i].y && py < occ[i].y + occ[i].h) {
+            return 1;
         }
     }
     return 0;
+}
+
+static int pixel_occluded_now(int32_t win_id, int32_t px, int32_t py) {
+    ui_rect_t pt;
+    ui_rect_t occ[GUI_WINDOW_MAX];
+    int32_t occ_n;
+    if (g_f2b_active) {
+        return pixel_covered_by_painted_fronts(g_f2b_order, g_f2b_front_limit, px, py);
+    }
+    pt.x = px;
+    pt.y = py;
+    pt.w = 1;
+    pt.h = 1;
+    occ_n = collect_higher_occluders(win_id, pt, occ, (int32_t)GUI_WINDOW_MAX);
+    return occ_list_contains(occ, occ_n, px, py);
 }
 
 int point_occluded_by_higher_window(int32_t win_id, int32_t px, int32_t py) {
@@ -181,10 +209,10 @@ static void fill_span_front_priority(const z_entry_t *order, int32_t front_limit
     if (rw <= 0 || rh <= 0 || clip.w <= 0 || clip.h <= 0) {
         return;
     }
-    x0 = f2b_max_i32(rx, clip.x);
-    y0 = f2b_max_i32(ry, clip.y);
-    x1 = f2b_min_i32(rx + rw, clip.x + clip.w);
-    y1 = f2b_min_i32(ry + rh, clip.y + clip.h);
+    x0 = ui_max_i32(rx, clip.x);
+    y0 = ui_max_i32(ry, clip.y);
+    x1 = ui_min_i32(rx + rw, clip.x + clip.w);
+    y1 = ui_min_i32(ry + rh, clip.y + clip.h);
     if (x1 <= x0 || y1 <= y0) {
         return;
     }
@@ -206,57 +234,71 @@ static void fill_span_front_priority(const z_entry_t *order, int32_t front_limit
     }
 }
 
-void paint_rect_for_window(int32_t win_id, int32_t rx, int32_t ry, int32_t rw, int32_t rh, rect_i32_t clip,
-                           uint32_t color) {
+void paint_span_filtered(int32_t win_id, int32_t rx, int32_t ry, int32_t rw, int32_t rh, ui_rect_t clip,
+                         uint32_t color) {
+    int32_t x0;
+    int32_t y0;
+    int32_t x1;
+    int32_t y1;
+    int32_t py;
+    ui_rect_t sub;
+    ui_rect_t occ[GUI_WINDOW_MAX];
+    int32_t occ_n;
+    if (rw <= 0 || rh <= 0 || clip.w <= 0 || clip.h <= 0) {
+        return;
+    }
     if (g_f2b_active) {
         fill_span_front_priority(g_f2b_order, g_f2b_front_limit, rx, ry, rw, rh, clip, color);
         (void)win_id;
         return;
     }
-    {
-        int32_t x0;
-        int32_t y0;
-        int32_t x1;
-        int32_t y1;
-        int32_t py;
-        if (rw <= 0 || rh <= 0 || clip.w <= 0 || clip.h <= 0) {
-            return;
-        }
-        x0 = i32_max_val(rx, clip.x);
-        y0 = i32_max_val(ry, clip.y);
-        x1 = i32_min_val(rx + rw, clip.x + clip.w);
-        y1 = i32_min_val(ry + rh, clip.y + clip.h);
-        if (x1 <= x0 || y1 <= y0) {
-            return;
-        }
-        for (py = y0; py < y1; py++) {
-            int32_t span_start = -1;
-            int32_t px;
-            for (px = x0; px < x1; px++) {
-                int32_t occ = pixel_occluded_now(win_id, px, py);
-                if (!occ && span_start < 0) {
-                    span_start = px;
-                } else if (occ && span_start >= 0) {
-                    (void)libgui_surface_fill((uint64_t)span_start, (uint64_t)py, (uint64_t)(px - span_start), 1ULL,
-                                              color);
-                    span_start = -1;
-                }
+    x0 = ui_max_i32(rx, clip.x);
+    y0 = ui_max_i32(ry, clip.y);
+    x1 = ui_min_i32(rx + rw, clip.x + clip.w);
+    y1 = ui_min_i32(ry + rh, clip.y + clip.h);
+    if (x1 <= x0 || y1 <= y0) {
+        return;
+    }
+    sub.x = x0;
+    sub.y = y0;
+    sub.w = x1 - x0;
+    sub.h = y1 - y0;
+    occ_n = collect_higher_occluders(win_id, sub, occ, (int32_t)GUI_WINDOW_MAX);
+    if (occ_n == 0) {
+        (void)libgui_surface_fill((uint64_t)x0, (uint64_t)y0, (uint64_t)(x1 - x0), (uint64_t)(y1 - y0), color);
+        return;
+    }
+    for (py = y0; py < y1; py++) {
+        int32_t run_start = -1;
+        int32_t px;
+        for (px = x0; px < x1; px++) {
+            int32_t hidden = occ_list_contains(occ, occ_n, px, py);
+            if (!hidden && run_start < 0) {
+                run_start = px;
+            } else if (hidden && run_start >= 0) {
+                (void)libgui_surface_fill((uint64_t)run_start, (uint64_t)py, (uint64_t)(px - run_start), 1ULL, color);
+                run_start = -1;
             }
-            if (span_start >= 0) {
-                (void)libgui_surface_fill((uint64_t)span_start, (uint64_t)py, (uint64_t)(x1 - span_start), 1ULL, color);
-            }
+        }
+        if (run_start >= 0) {
+            (void)libgui_surface_fill((uint64_t)run_start, (uint64_t)py, (uint64_t)(x1 - run_start), 1ULL, color);
         }
     }
 }
 
+void paint_rect_for_window(int32_t win_id, int32_t rx, int32_t ry, int32_t rw, int32_t rh, rect_i32_t clip,
+                           uint32_t color) {
+    paint_span_filtered(win_id, rx, ry, rw, rh, clip, color);
+}
+
 void paint_span_unoccluded(int32_t win_id, int32_t rx, int32_t ry, int32_t rw, int32_t rh, int32_t dx, int32_t dy,
                            int32_t dw, int32_t dh, uint32_t color) {
-    rect_i32_t clip;
+    ui_rect_t clip;
     clip.x = dx;
     clip.y = dy;
     clip.w = dw;
     clip.h = dh;
-    paint_rect_for_window(win_id, rx, ry, rw, rh, clip, color);
+    paint_span_filtered(win_id, rx, ry, rw, rh, clip, color);
 }
 
 void paint_clipped_fill(int32_t rx, int32_t ry, int32_t rw, int32_t rh, int32_t dx, int32_t dy, int32_t dw, int32_t dh,
@@ -418,6 +460,26 @@ void draw_str(uint64_t x, uint64_t y, const char *text, uint32_t fg, uint32_t bg
         x += adv;
         text++;
     }
+}
+
+void draw_str_clipped(int32_t x, int32_t y, const char *text, uint32_t fg, uint32_t bg, int32_t cx, int32_t cy,
+                      int32_t cw, int32_t ch) {
+    int prev_clip = clip_on;
+    int32_t prev_x = clip_x;
+    int32_t prev_y = clip_y;
+    int32_t prev_w = clip_w;
+    int32_t prev_h = clip_h;
+    clip_on = 1;
+    clip_x = cx;
+    clip_y = cy;
+    clip_w = cw;
+    clip_h = ch;
+    draw_str((uint64_t)x, (uint64_t)y, text, fg, bg);
+    clip_on = prev_clip;
+    clip_x = prev_x;
+    clip_y = prev_y;
+    clip_w = prev_w;
+    clip_h = prev_h;
 }
 
 static void draw_glyph_checked(uint64_t x, uint64_t y, char ch, uint32_t fg, uint32_t bg) {
@@ -709,39 +771,90 @@ void paint_about(void) {
     (void)h;
 }
 
+static int32_t active_focused_dock_slot(void) {
+    int32_t best_id = -1;
+    uint32_t best_z = 0U;
+    int32_t i;
+    for (i = 0; i < (int32_t)GUI_WINDOW_MAX; i++) {
+        struct gui_window *w = window_slot_active(i);
+        if (!w || w->minimized) {
+            continue;
+        }
+        if (w->focused || best_id < 0 || w->z > best_z) {
+            best_id = i;
+            best_z = w->z;
+        }
+    }
+    if (best_id >= 0 && (uint32_t)best_id == term_id) {
+        return 0;
+    }
+    if (best_id >= 0 && (uint32_t)best_id == sys_id) {
+        return 1;
+    }
+    if (best_id >= 0 && about_id != 0xFFFFFFFFU && (uint32_t)best_id == about_id) {
+        return 2;
+    }
+    return -1;
+}
+
+static void dock_draw_pill_label(libgui_pill_t box, ui_rect_t clip, uint32_t fill_col, uint32_t text_col,
+                                 const char *label) {
+    int32_t len = 0;
+    int32_t text_w;
+    int32_t tx;
+    int32_t ty;
+    int32_t adv;
+    while (label && label[len] != '\0') {
+        len += 1;
+    }
+    adv = (int32_t)font_char_advance();
+    if (adv <= 0) {
+        adv = 8;
+    }
+    text_w = len * adv;
+    tx = box.x + (box.w - text_w) / 2;
+    if (tx < box.x + 4) {
+        tx = box.x + 4;
+    }
+    ty = box.y + (box.h - 8) / 2;
+    if (!span_hits(box.x, box.y, box.w, box.h, clip.x, clip.y, clip.w, clip.h)) {
+        return;
+    }
+    draw_str_clipped(tx, ty, label, text_col, fill_col, clip.x, clip.y, clip.w, clip.h);
+}
+
 void paint_dock(uint64_t sw, uint64_t sh) {
     libgui_taskbar_t bar;
     int32_t slot;
-    int32_t pill_y;
+    ui_rect_t clip;
+    uint32_t fill_term;
+    uint32_t fill_sys;
+    uint32_t fill_abt;
+    uint32_t fill_theme;
     libgui_taskbar_layout(&bar, (int32_t)sw, (int32_t)sh, (int32_t)DESKTOP_DOCK_H, 40, 8);
     libgui_taskbar_set_palette(&bar, col_panel(), col_line(), col_accent(), rgb(30, 41, 59), col_text());
-    slot = 0;
-    if (widget_focus() == sys_id) {
-        slot = 1;
-    } else if (about_id != 0xFFFFFFFFU && widget_focus() == about_id) {
-        slot = 2;
-    }
+    slot = active_focused_dock_slot();
     if (clip_on) {
+        clip.x = clip_x;
+        clip.y = clip_y;
+        clip.w = clip_w;
+        clip.h = clip_h;
         libgui_taskbar_paint_damaged(&bar, clip_x, clip_y, clip_w, clip_h, slot);
     } else {
+        clip.x = bar.x;
+        clip.y = bar.y;
+        clip.w = bar.w;
+        clip.h = bar.h;
         libgui_taskbar_paint_damaged(&bar, bar.x, bar.y, bar.w, bar.h, slot);
     }
-    pill_y = bar.y + 8;
-    if (!clip_on || span_hits(bar.term_x, pill_y, bar.term_w, 16, clip_x, clip_y, clip_w, clip_h)) {
-        draw_str((uint64_t)bar.term_x + 8ULL, (uint64_t)pill_y, "Terminal", col_text(),
-                 slot == 0 ? col_accent() : rgb(30, 41, 59));
-    }
-    if (!clip_on || span_hits(bar.sysmon_x, pill_y, bar.sysmon_w, 16, clip_x, clip_y, clip_w, clip_h)) {
-        draw_str((uint64_t)bar.sysmon_x + 8ULL, (uint64_t)pill_y, "System Monitor", col_text(),
-                 slot == 1 ? col_accent() : rgb(30, 41, 59));
-    }
-    if (!clip_on || span_hits(bar.about_x, pill_y, bar.about_w, 16, clip_x, clip_y, clip_w, clip_h)) {
-        draw_str((uint64_t)bar.about_x + 8ULL, (uint64_t)pill_y, "About", col_text(),
-                 slot == 2 ? col_accent() : rgb(30, 41, 59));
-    }
-    if (!clip_on || span_hits(bar.theme_x, pill_y, bar.theme_w, 16, clip_x, clip_y, clip_w, clip_h)) {
-        draw_str((uint64_t)bar.theme_x + 8ULL, (uint64_t)pill_y, theme_name(), col_text(), rgb(30, 41, 59));
-    }
+    fill_term = slot == 0 ? col_accent() : rgb(30, 41, 59);
+    fill_sys = slot == 1 ? col_accent() : rgb(30, 41, 59);
+    fill_abt = slot == 2 ? col_accent() : rgb(30, 41, 59);
+    fill_theme = rgb(30, 41, 59);
+    dock_draw_pill_label(bar.term_box, clip, fill_term, col_text(), "Terminal");
+    dock_draw_pill_label(bar.sysmon_box, clip, fill_sys, col_text(), "System Monitor");
+    dock_draw_pill_label(bar.about_box, clip, fill_abt, col_text(), "About");
+    dock_draw_pill_label(bar.theme_box, clip, fill_theme, col_text(), theme_name());
 }
 
 void sync_terminal_viewport_preserve_text(void) {
@@ -947,7 +1060,7 @@ void paint_scene_damage_front_to_back(int32_t dx, int32_t dy, int32_t dw, int32_
         wrect.y = (int32_t)w->y;
         wrect.w = (int32_t)w->w;
         wrect.h = wh;
-        if (!f2b_rect_intersects(wrect, clip)) {
+        if (!ui_rect_overlap(wrect, clip)) {
             continue;
         }
         paint_window_chrome_front_priority(wid, w, g_f2b_order, idx, clip);

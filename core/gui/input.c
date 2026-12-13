@@ -1,5 +1,6 @@
 #include "desktop_internal.h"
 #include "widget_internal.h"
+#include "paint.h"
 #include "../../libgui/libgui.h"
 
 typedef struct {
@@ -11,7 +12,25 @@ typedef struct {
     int32_t last_y;
 } drag_session_t;
 
+enum {
+    PTR_ACT_NONE = 0,
+    PTR_ACT_MOVE = 1,
+    PTR_ACT_RESIZE = 2
+};
+
+typedef struct {
+    int32_t mode;
+    int32_t win_id;
+    int32_t start_px;
+    int32_t start_py;
+    int32_t orig_x;
+    int32_t orig_y;
+    int32_t orig_w;
+    int32_t orig_h;
+} pointer_action_t;
+
 static drag_session_t g_drag_session;
+static pointer_action_t g_ptr_act;
 
 void drag_begin(int32_t win_id, int32_t px, int32_t py) {
     struct gui_window *w = window_slot_active(win_id);
@@ -24,6 +43,8 @@ void drag_begin(int32_t win_id, int32_t px, int32_t py) {
     g_drag_session.grab_dy = py - (int32_t)w->y;
     g_drag_session.last_x = (int32_t)w->x;
     g_drag_session.last_y = (int32_t)w->y;
+    g_ptr_act.mode = PTR_ACT_MOVE;
+    g_ptr_act.win_id = win_id;
 }
 
 void drag_update(int32_t px, int32_t py, int32_t min_y, int32_t max_w, int32_t max_h) {
@@ -48,6 +69,76 @@ void drag_update(int32_t px, int32_t py, int32_t min_y, int32_t max_w, int32_t m
 void drag_end(void) {
     g_drag_session.active = 0;
     g_drag_session.win_id = -1;
+    if (g_ptr_act.mode == PTR_ACT_MOVE) {
+        g_ptr_act.mode = PTR_ACT_NONE;
+    }
+}
+
+static void resize_begin(int32_t win_id, int32_t px, int32_t py) {
+    struct gui_window *w = window_slot_active(win_id);
+    if (!w || w->minimized) {
+        return;
+    }
+    g_ptr_act.mode = PTR_ACT_RESIZE;
+    g_ptr_act.win_id = win_id;
+    g_ptr_act.start_px = px;
+    g_ptr_act.start_py = py;
+    g_ptr_act.orig_x = (int32_t)w->x;
+    g_ptr_act.orig_y = (int32_t)w->y;
+    g_ptr_act.orig_w = (int32_t)w->w;
+    g_ptr_act.orig_h = (int32_t)w->h;
+    resizing = 1U;
+    resize_id = (uint32_t)win_id;
+}
+
+static void resize_window_step(int32_t px, int32_t py, int32_t scr_w, int32_t scr_h, int32_t dock_h) {
+    struct gui_window *w;
+    int32_t old_x;
+    int32_t old_y;
+    int32_t old_w;
+    int32_t old_h;
+    int32_t nw;
+    int32_t nh;
+    int32_t max_w;
+    int32_t max_h;
+    if (g_ptr_act.mode != PTR_ACT_RESIZE) {
+        return;
+    }
+    w = window_slot_active(g_ptr_act.win_id);
+    if (!w || w->minimized) {
+        return;
+    }
+    old_x = (int32_t)w->x;
+    old_y = (int32_t)w->y;
+    old_w = (int32_t)w->w;
+    old_h = window_current_height(w);
+    nw = g_ptr_act.orig_w + (px - g_ptr_act.start_px);
+    nh = g_ptr_act.orig_h + (py - g_ptr_act.start_py);
+    max_w = scr_w - (int32_t)w->x - 4;
+    max_h = scr_h - dock_h - 8 - (int32_t)w->y;
+    nw = paint_clamp_i32(nw, 160, max_w > 160 ? max_w : 160);
+    nh = paint_clamp_i32(nh, 96, max_h > 96 ? max_h : 96);
+    if (nw == (int32_t)w->w && nh == (int32_t)w->h) {
+        return;
+    }
+    w->w = (uint64_t)nw;
+    w->h = (uint64_t)nh;
+    w->maximized = 0U;
+    (void)surface_damage((uint64_t)old_x, (uint64_t)old_y, (uint64_t)old_w, (uint64_t)old_h);
+    (void)surface_damage(w->x, w->y, w->w, (uint64_t)window_current_height(w));
+    if ((uint32_t)g_ptr_act.win_id == term_id) {
+        sync_terminal_viewport_preserve_text();
+    }
+}
+
+static void dock_activate_window(uint32_t id) {
+    struct gui_window *w = window_slot_active((int32_t)id);
+    if (w && w->minimized) {
+        (void)gui_window_minimize(id);
+    }
+    (void)widget_focus_set(id);
+    (void)widget_raise(id);
+    gui_desktop_present_damage();
 }
 
 void gui_desktop_input_mouse(int32_t x, int32_t y, uint8_t buttons) {
@@ -84,13 +175,9 @@ void gui_desktop_input_mouse(int32_t x, int32_t y, uint8_t buttons) {
         dock_hit = libgui_taskbar_hit(&bar, x, y);
         if (dock_hit != LIBGUI_TASKBAR_HIT_NONE) {
             if (dock_hit == LIBGUI_TASKBAR_HIT_TERM) {
-                (void)widget_focus_set(term_id);
-                (void)widget_raise(term_id);
-                gui_desktop_present_damage();
+                dock_activate_window(term_id);
             } else if (dock_hit == LIBGUI_TASKBAR_HIT_SYSMON) {
-                (void)widget_focus_set(sys_id);
-                (void)widget_raise(sys_id);
-                gui_desktop_present_damage();
+                dock_activate_window(sys_id);
             } else if (dock_hit == LIBGUI_TASKBAR_HIT_ABOUT) {
                 (void)gui_desktop_open("about");
             } else if (dock_hit == LIBGUI_TASKBAR_HIT_THEME) {
@@ -118,10 +205,7 @@ void gui_desktop_input_mouse(int32_t x, int32_t y, uint8_t buttons) {
                     drag_id = id;
                     drag_begin((int32_t)id, x, y);
                 } else if (hit == GUI_HIT_RESIZE) {
-                    resizing = 1U;
-                    resize_id = id;
-                    resize_mx = x;
-                    resize_my = y;
+                    resize_begin((int32_t)id, x, y);
                 }
                 gui_desktop_present_damage();
             } else {
@@ -137,26 +221,8 @@ void gui_desktop_input_mouse(int32_t x, int32_t y, uint8_t buttons) {
         gui_desktop_present_damage();
     }
     if (resizing && (buttons & 1U) != 0U) {
-        int32_t dw = x - resize_mx;
-        int32_t dh = y - resize_my;
-        uint64_t wx;
-        uint64_t wy;
-        uint64_t ww;
-        uint64_t wh;
-        if (widget_window_rect(resize_id, &wx, &wy, &ww, &wh) == 0) {
-            int32_t nw = (int32_t)ww + dw;
-            int32_t nh = (int32_t)wh + dh;
-            if (nw < 80) {
-                nw = 80;
-            }
-            if (nh < 48) {
-                nh = 48;
-            }
-            (void)gui_window_resize(resize_id, (uint64_t)nw, (uint64_t)nh);
-            resize_mx = x;
-            resize_my = y;
-            gui_desktop_present_damage();
-        }
+        resize_window_step(x, y, (int32_t)fb.width, (int32_t)fb.height, (int32_t)DESKTOP_DOCK_H);
+        gui_desktop_present_damage();
     }
     if (released) {
         if (dragging) {
@@ -164,6 +230,7 @@ void gui_desktop_input_mouse(int32_t x, int32_t y, uint8_t buttons) {
         }
         dragging = 0U;
         resizing = 0U;
+        g_ptr_act.mode = PTR_ACT_NONE;
     }
     last_buttons = buttons;
 }

@@ -17,19 +17,22 @@ typedef struct {
     int32_t y;
     int32_t w;
     int32_t h;
+} libgui_pill_t;
+
+typedef struct {
+    int32_t x;
+    int32_t y;
+    int32_t w;
+    int32_t h;
     uint32_t bg_color;
     uint32_t border_color;
     uint32_t active_color;
     uint32_t inactive_color;
     uint32_t text_color;
-    int32_t term_x;
-    int32_t term_w;
-    int32_t sysmon_x;
-    int32_t sysmon_w;
-    int32_t about_x;
-    int32_t about_w;
-    int32_t theme_x;
-    int32_t theme_w;
+    libgui_pill_t term_box;
+    libgui_pill_t sysmon_box;
+    libgui_pill_t about_box;
+    libgui_pill_t theme_box;
 } libgui_taskbar_t;
 
 void libgui_taskbar_layout(libgui_taskbar_t *bar, int32_t screen_w, int32_t screen_h, int32_t bar_h, int32_t margin_x,

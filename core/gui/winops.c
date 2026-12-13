@@ -1,8 +1,15 @@
 #include "widget_internal.h"
+#include "desktop_internal.h"
 #include "../../libgui/form.h"
 
-extern uint32_t term_id;
 void sync_terminal_viewport_preserve_text(void);
+
+static void mark_window_footprint_dirty(const struct gui_window *w) {
+    if (!w) {
+        return;
+    }
+    (void)surface_damage(w->x, w->y, w->w, (uint64_t)window_current_height(w));
+}
 
 int widget_raise(uint32_t id) {
     if (id >= GUI_WINDOW_MAX || windows[id].used == 0U) {
@@ -229,11 +236,20 @@ int widget_window_resize(uint32_t id, uint64_t w, uint64_t h) {
 }
 
 int widget_window_minimize(uint32_t id) {
+    int32_t prev_h;
+    int32_t next_h;
+    int32_t max_h;
+    uint64_t wx;
+    uint64_t wy;
+    uint64_t ww;
     if (id >= GUI_WINDOW_MAX || windows[id].used == 0U) {
         gui_set_status(GUI_STATUS_RANGE);
         return -1;
     }
-    (void)surface_damage(windows[id].x, windows[id].y, windows[id].w, window_height(&windows[id]));
+    prev_h = window_current_height(&windows[id]);
+    wx = windows[id].x;
+    wy = windows[id].y;
+    ww = windows[id].w;
     if (windows[id].minimized == 0U) {
         windows[id].rest_x = windows[id].x;
         windows[id].rest_y = windows[id].y;
@@ -247,8 +263,15 @@ int widget_window_minimize(uint32_t id) {
         windows[id].w = windows[id].rest_w;
         windows[id].h = windows[id].rest_h;
         windows[id].minimized = 0U;
+        (void)widget_raise(id);
     }
-    (void)surface_damage(windows[id].x, windows[id].y, windows[id].w, window_height(&windows[id]));
+    next_h = window_current_height(&windows[id]);
+    max_h = prev_h > next_h ? prev_h : next_h;
+    (void)surface_damage(wx, wy, ww, (uint64_t)max_h);
+    (void)surface_damage(windows[id].x, windows[id].y, windows[id].w, (uint64_t)next_h);
+    if (id == term_id && windows[id].minimized == 0U) {
+        sync_terminal_viewport_preserve_text();
+    }
     gui_set_status(GUI_STATUS_OK);
     return 0;
 }
@@ -256,21 +279,28 @@ int widget_window_minimize(uint32_t id) {
 int widget_window_toggle_max(uint32_t id) {
     uint64_t sw;
     uint64_t sh;
+    int32_t bar_h = (int32_t)DESKTOP_BAR_H;
+    int32_t dock_h = (int32_t)DESKTOP_DOCK_H;
+    int32_t avail_h;
     if (id >= GUI_WINDOW_MAX || windows[id].used == 0U) {
         gui_set_status(GUI_STATUS_RANGE);
         return -1;
     }
-    (void)surface_damage(windows[id].x, windows[id].y, windows[id].w, window_height(&windows[id]));
+    mark_window_footprint_dirty(&windows[id]);
     surface_extent(&sw, &sh, 0, 0);
     if (windows[id].maximized == 0U) {
         windows[id].rest_x = windows[id].x;
         windows[id].rest_y = windows[id].y;
         windows[id].rest_w = windows[id].w;
         windows[id].rest_h = windows[id].h;
-        windows[id].x = 0ULL;
-        windows[id].y = 0ULL;
-        windows[id].w = sw;
-        windows[id].h = sh;
+        windows[id].x = 8ULL;
+        windows[id].y = (uint64_t)bar_h + 4ULL;
+        windows[id].w = sw > 16ULL ? sw - 16ULL : windows[id].w;
+        if (windows[id].w < 160ULL) {
+            windows[id].w = 160ULL;
+        }
+        avail_h = (int32_t)sh - (bar_h + 4) - (dock_h + 12);
+        windows[id].h = avail_h > 120 ? (uint64_t)avail_h : windows[id].h;
         windows[id].maximized = 1U;
         windows[id].minimized = 0U;
     } else {
@@ -280,7 +310,11 @@ int widget_window_toggle_max(uint32_t id) {
         windows[id].h = windows[id].rest_h;
         windows[id].maximized = 0U;
     }
-    (void)surface_damage(windows[id].x, windows[id].y, windows[id].w, window_height(&windows[id]));
+    (void)widget_raise(id);
+    mark_window_footprint_dirty(&windows[id]);
+    if (id == term_id) {
+        sync_terminal_viewport_preserve_text();
+    }
     gui_set_status(GUI_STATUS_OK);
     return 0;
 }

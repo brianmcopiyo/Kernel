@@ -118,10 +118,10 @@ static uint32_t count_active_ui_components(void) {
     return count;
 }
 
-void gui_desktop_present_budgeted(libgui_frame_pace_t *pace) {
+void gui_desktop_flush_frame(libgui_frame_pace_t *pace) {
     int32_t fb_w;
     int32_t fb_h;
-    uint32_t units;
+    uint32_t done_units;
     if (!desktop_is_active() || present_busy) {
         return;
     }
@@ -134,27 +134,25 @@ void gui_desktop_present_budgeted(libgui_frame_pace_t *pace) {
     libgui_desktop_init(&desktop_layer, 0, 0, fb_w, fb_h);
     libgui_desktop_set_palette(&desktop_layer, col_desktop(), rgb(30, 41, 59), col_accent());
     cursor_restore_before_draw(fb_w, fb_h);
-    units = 0U;
+    done_units = 0U;
     if (damage_is_full()) {
         paint_damage_span(0, 0, fb_w, fb_h);
         damage_clear();
-        units += 4U;
+        done_units += 4U;
     } else {
-        int32_t count = damage_rect_count();
         int32_t idx = 0;
-        while (idx < count) {
+        while (idx < damage_rect_count()) {
             int32_t dx = 0;
             int32_t dy = 0;
             int32_t dw = 0;
             int32_t dh = 0;
-            if (idx > 0 && pace && !libgui_frame_pace_within_budget(pace, pit_get_ticks(), units)) {
+            if (idx > 0 && pace && !libgui_frame_pace_within_budget(pace, pit_get_ticks(), done_units)) {
                 break;
             }
             if (damage_get_rect(idx, &dx, &dy, &dw, &dh)) {
                 paint_damage_span(dx, dy, dw, dh);
                 (void)damage_consume_rect(idx);
-                count = damage_rect_count();
-                units += 1U;
+                done_units += 1U;
             } else {
                 idx += 1;
             }
@@ -162,6 +160,10 @@ void gui_desktop_present_budgeted(libgui_frame_pace_t *pace) {
     }
     cursor_save_and_draw(libgui_pointer_x(), libgui_pointer_y(), fb_w, fb_h, current_cursor_accent());
     present_busy = 0;
+}
+
+void gui_desktop_present_budgeted(libgui_frame_pace_t *pace) {
+    gui_desktop_flush_frame(pace);
 }
 
 void gui_desktop_frame_step(uint64_t now_tick, uint64_t pit_hz) {
@@ -270,13 +272,17 @@ int gui_desktop_open(const char *name) {
         return 0;
     }
     if (name[0] == 'a') {
-        if (widget_window_rect(about_id, 0, 0, 0, 0) != 0) {
-            if (widget_window_open(fb.width / 4ULL, fb.height / 4ULL, 280ULL, 120ULL) == 0) {
-                about_id = widget_window_count() > 0U ? widget_window_count() - 1U : 2U;
-            }
+        if (about_id != 0xFFFFFFFFU && widget_window_rect(about_id, 0, 0, 0, 0) == 0) {
+            (void)gui_window_close(about_id);
+            about_id = 0xFFFFFFFFU;
+            gui_desktop_present_damage();
+            return 0;
         }
-        (void)widget_focus_set(about_id);
-        (void)widget_raise(about_id);
+        if (widget_window_open(fb.width / 4ULL, fb.height / 4ULL, 280ULL, 120ULL) == 0) {
+            about_id = widget_window_count() > 0U ? widget_window_count() - 1U : 2U;
+            (void)widget_focus_set(about_id);
+            (void)widget_raise(about_id);
+        }
         gui_desktop_present_damage();
         return 0;
     }
