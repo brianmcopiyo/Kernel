@@ -1,9 +1,12 @@
 #include "desktop_internal.h"
+#include "../../libgui/libgui.h"
 
 void gui_desktop_input_mouse(int32_t x, int32_t y, uint8_t buttons) {
     struct framebuffer_info fb = framebuffer_get_info();
+    struct libgui_taskbar bar;
     uint32_t hit;
     uint32_t id = 0U;
+    uint32_t dock_hit;
     uint8_t pressed;
     uint8_t released;
     uint64_t px;
@@ -25,10 +28,23 @@ void gui_desktop_input_mouse(int32_t x, int32_t y, uint8_t buttons) {
     }
     px = (uint64_t)x;
     py = (uint64_t)y;
-    (void)gui_cursor_move(px, py);
     pressed = (uint8_t)((buttons & 1U) & ~(last_buttons & 1U));
     released = (uint8_t)((last_buttons & 1U) & ~(buttons & 1U));
     if (pressed) {
+        libgui_taskbar_layout(&bar, fb.width, fb.height, DESKTOP_DOCK_H);
+        dock_hit = libgui_taskbar_hit(&bar, px, py);
+        if (dock_hit == LIBGUI_TASKBAR_TERM) {
+            (void)widget_focus_set(term_id);
+            (void)widget_raise(term_id);
+            gui_desktop_present();
+        } else if (dock_hit == LIBGUI_TASKBAR_SYS) {
+            (void)widget_focus_set(sys_id);
+            (void)widget_raise(sys_id);
+            gui_desktop_present();
+        } else if (dock_hit == LIBGUI_TASKBAR_THEME) {
+            uint32_t next = (gui_theme() + 1U) % 3U;
+            (void)gui_desktop_theme_set(next);
+        }
         hit = gui_hit_test(px, py, &id);
         if (hit != GUI_HIT_NONE) {
             (void)widget_focus_set(id);

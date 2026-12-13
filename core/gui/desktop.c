@@ -1,5 +1,5 @@
 #include "desktop_internal.h"
-#include "../../drivers/input/ps2_mouse.h"
+#include "../../libgui/libgui.h"
 
 int desktop_on;
 uint32_t term_id;
@@ -14,8 +14,6 @@ uint64_t last_tick_paint;
 
 void gui_desktop_present(void) {
     struct framebuffer_info fb = framebuffer_get_info();
-    uint64_t cx;
-    uint64_t cy;
     if (!desktop_on || !fb.ready) {
         return;
     }
@@ -28,9 +26,8 @@ void gui_desktop_present(void) {
     }
     bind_terminal();
     paint_dock(fb.width, fb.height);
-    cx = fb.width / 2ULL;
-    cy = fb.height / 2ULL;
-    (void)gui_cursor_set(cx, cy);
+    libgui_pointer_bounds(fb.width, fb.height);
+    libgui_pointer_draw();
 }
 
 void desktop_glyph_before(void) {
@@ -52,11 +49,13 @@ int gui_desktop_start(void) {
     dragging = 0U;
     last_buttons = 0U;
     last_tick_paint = pit_get_ticks();
+    libgui_init();
+    libgui_pointer_bounds(fb.width, fb.height);
+    libgui_pointer_warp((int32_t)(fb.width / 2ULL), (int32_t)(fb.height / 2ULL));
     (void)font_set_spacing(2ULL, 8ULL, 14ULL);
     layout_windows(fb.width, fb.height);
     console_set_glyph_hooks(desktop_glyph_before, desktop_glyph_after);
     gui_desktop_present();
-    ps2_mouse_warp((int32_t)(fb.width / 2ULL), (int32_t)(fb.height / 2ULL));
     console_set_framebuffer_output(1);
     return 0;
 }

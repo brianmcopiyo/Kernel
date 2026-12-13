@@ -31,6 +31,7 @@
 #include "memory.h"
 #include "gpu.h"
 #include "gui.h"
+#include "../libgui/libgui.h"
 #include "dma.h"
 #include "audit.h"
 #include "ipc.h"
@@ -263,21 +264,12 @@ void kmain(void) {
     shell_init();
 
     for (;;) {
-        ps2_mouse_drain();
         if (gui_desktop_active()) {
-            int32_t mx = ps2_mouse_x();
-            int32_t my = ps2_mouse_y();
-            uint8_t mb = ps2_mouse_buttons();
-            static int32_t last_mx = 0;
-            static int32_t last_my = 0;
-            static uint8_t last_mb = 0U;
-            if (mx != last_mx || my != last_my || mb != last_mb) {
-                gui_desktop_input_mouse(mx, my, mb);
-                last_mx = mx;
-                last_my = my;
-                last_mb = mb;
-            }
+            (void)libgui_pointer_pump();
+            gui_desktop_input_mouse(libgui_pointer_x(), libgui_pointer_y(), libgui_pointer_buttons_get());
             gui_desktop_tick();
+        } else {
+            ps2_mouse_drain();
         }
         ps2_keyboard_drain();
         {

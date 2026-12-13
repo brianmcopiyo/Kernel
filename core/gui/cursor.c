@@ -92,9 +92,15 @@ int gui_cursor_set(uint64_t x, uint64_t y) {
     uint64_t sw;
     uint64_t sh;
     surface_extent(&sw, &sh, 0, 0);
-    if (x >= sw || y >= sh) {
+    if (sw == 0ULL || sh == 0ULL) {
         gui_set_status(GUI_STATUS_RANGE);
         return -1;
+    }
+    if (x >= sw) {
+        x = sw - 1ULL;
+    }
+    if (y >= sh) {
+        y = sh - 1ULL;
     }
     gui_cursor_restore_under();
     cursor_px = x;

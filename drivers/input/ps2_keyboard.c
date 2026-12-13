@@ -116,7 +116,8 @@ void ps2_keyboard_set_hot_callback(keyboard_hot_callback_t cb) {
 }
 
 void __attribute__((no_caller_saved_registers)) ps2_keyboard_handle_interrupt(void) {
-    if ((port_inb(PS2_STATUS_PORT) & PS2_STATUS_OBF) != 0) {
+    uint8_t status = port_inb(PS2_STATUS_PORT);
+    if ((status & PS2_STATUS_OBF) != 0 && (status & 0x20U) == 0U) {
         uint8_t scancode = port_inb(PS2_DATA_PORT);
         if (scancode == 0xE0U) {
             extended_scancode = 1;

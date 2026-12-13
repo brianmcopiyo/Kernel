@@ -92,4 +92,8 @@ void pic_clear_mask(uint8_t irq_line) {
     uint8_t shift = (irq_line < 8U) ? irq_line : (uint8_t)(irq_line - 8U);
     uint8_t value = (uint8_t)(port_inb(port) & ~(1U << shift));
     port_outb(port, value);
+    if (irq_line >= 8U) {
+        uint8_t master = (uint8_t)(port_inb(PIC1_DATA) & ~(1U << 2));
+        port_outb(PIC1_DATA, master);
+    }
 }
