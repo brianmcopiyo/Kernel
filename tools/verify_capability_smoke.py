@@ -280,10 +280,16 @@ FORBIDDEN_16BIT = COMMON_FORBIDDEN + [
     "variant_kernel_base_ok",
     "gui32_init",
     "ui32_window_open",
+    "gui32_cursor_set",
+    "ui32_hit_test",
     "gui_init",
     "compositor_flush",
     "surface_pixel_offset",
     "widget_window_open",
+    "gui_cursor_set",
+    "gui_hit_test",
+    "surface_blit",
+    "widget_scrollbar",
 ]
 
 FORBIDDEN_32BIT = COMMON_FORBIDDEN + [
