@@ -7,6 +7,7 @@
 #include "dma.h"
 #include "ipc.h"
 #include "coreinv.h"
+#include "video.h"
 #include "../variant.h"
 #include "../../core/shell.h"
 #include "../../drivers/serial/uart16550.h"
@@ -94,6 +95,7 @@ static void init32_state(void) {
     dma32_init();
     ipc32_init();
     core32_init();
+    fb32_init();
 }
 
 static int auth32_execute(const char *line) {
@@ -162,7 +164,7 @@ static int parse32_u32(const char *s, uint32_t *out) {
 
 static int builtin32_dispatch(const char *line) {
     if (eq32(line, "help")) {
-        console_puts("arch width page32 map32 bound32 exc32 pf32 sched32 tick32 sleep32 ring32 syscall32 blk32 fs32 net32 bus32 dma32 audit32 ipc32 sync32 drv32 core32 inv32 store\n");
+        console_puts("arch width page32 map32 bound32 exc32 pf32 sched32 tick32 sleep32 ring32 syscall32 blk32 fs32 net32 bus32 dma32 audit32 ipc32 sync32 drv32 core32 inv32 fb32 gpu32 store\n");
         return 0;
     }
     (void)line;
@@ -664,6 +666,49 @@ int shell_execute_line(const char *line) {
         console_put_dec(core32_faults());
         console_puts(" status=");
         console_put_dec(core32_status());
+        console_putc('\n');
+        return 0;
+    }
+    if (eq32(line, "fb32")) {
+        priv32_enter_kernel();
+        (void)fb32_set_mode(320u, 200u, FB32_FMT_XRGB8888);
+        (void)fb32_set_clip(0u, 0u, 320u, 200u);
+        (void)fb32_clear(0u);
+        (void)fb32_fill(8u, 8u, 16u, 16u, 0x00FF00u);
+        (void)fb32_blit(24u, 24u, 8u, 8u, 8u, 8u);
+        console_puts("fb32 w=");
+        console_put_dec(fb32_width());
+        console_puts(" h=");
+        console_put_dec(fb32_height());
+        console_puts(" pitch=");
+        console_put_dec(fb32_pitch());
+        console_puts(" bpp=");
+        console_put_dec(fb32_bpp());
+        console_puts(" fills=");
+        console_put_dec(fb32_fills());
+        console_puts(" blits=");
+        console_put_dec(fb32_blits());
+        console_puts(" status=");
+        console_put_dec(fb32_status());
+        console_putc('\n');
+        return 0;
+    }
+    if (eq32(line, "gpu32")) {
+        priv32_enter_kernel();
+        (void)gpu32_set_color(0x00FFFFFFu);
+        (void)gpu32_set_cursor(3u, 5u);
+        console_puts("gpu32 active=");
+        console_put_dec(gpu32_active());
+        console_puts(" cmds=");
+        console_put_dec(gpu32_commands());
+        console_puts(" cursor=");
+        console_put_dec(gpu32_cursor_row());
+        console_puts(",");
+        console_put_dec(gpu32_cursor_col());
+        console_puts(" color=");
+        console_put_dec(gpu32_color());
+        console_puts(" status=");
+        console_put_dec(fb32_status());
         console_putc('\n');
         return 0;
     }
