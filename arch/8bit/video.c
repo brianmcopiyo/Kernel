@@ -18,8 +18,8 @@ static int vid8_priv_ok(void) {
 }
 
 static void type8_recompute(void) {
-    type8_m.char_step8 = (uint8_t)(type8_m.glyph_w + type8_m.char_gap8);
-    type8_m.stride8 = (uint8_t)(VID8_COLS * type8_m.char_step8);
+    type8_m.char_step8 = variant_add8_sat(type8_m.glyph_w, type8_m.char_gap8);
+    type8_m.stride8 = variant_mul8_sat(VID8_COLS, type8_m.char_step8);
 }
 
 void vid8_init(void) {

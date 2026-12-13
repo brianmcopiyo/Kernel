@@ -56,7 +56,7 @@ uint8_t priv8_syscall(uint8_t number, uint8_t arg) {
     uint8_t status = PRIV8_STATUS_OK;
     priv8_last_nr = number;
     priv8_last_a = arg;
-    priv8_calls = (uint8_t)(priv8_calls + 1U);
+    priv8_calls = variant_add8_sat(priv8_calls, 1U);
     switch (number) {
     case PRIV8_SYSCALL_NOP:
         status = PRIV8_STATUS_OK;

@@ -84,8 +84,8 @@ int net8_push_rx(uint8_t value) {
         net8_last_status = NET8_STATUS_OK;
     }
     net8_rx[net8_rx_len] = value;
-    net8_rx_len = (uint8_t)(net8_rx_len + 1U);
-    net8_rx_total = (uint8_t)(net8_rx_total + 1U);
+    net8_rx_len = variant_add8_sat(net8_rx_len, 1U);
+    net8_rx_total = variant_add8_sat(net8_rx_total, 1U);
     net8_lsr = (uint8_t)(net8_lsr | NET8_LSR_DR);
     return 0;
 }
@@ -122,8 +122,8 @@ int net8_push_tx(uint8_t value) {
         return -1;
     }
     net8_tx[net8_tx_len] = value;
-    net8_tx_len = (uint8_t)(net8_tx_len + 1U);
-    net8_tx_total = (uint8_t)(net8_tx_total + 1U);
+    net8_tx_len = variant_add8_sat(net8_tx_len, 1U);
+    net8_tx_total = variant_add8_sat(net8_tx_total, 1U);
     net8_lsr = (uint8_t)(net8_lsr & (uint8_t)~(NET8_LSR_THRE | NET8_LSR_TEMT));
     if (net8_tx_len < NET8_FRAME_CAP) {
         net8_lsr = (uint8_t)(net8_lsr | NET8_LSR_THRE);
@@ -134,7 +134,7 @@ int net8_push_tx(uint8_t value) {
 }
 
 int net8_tick(void) {
-    net8_ticks = (uint8_t)(net8_ticks + 1U);
+    net8_ticks = variant_add8_sat(net8_ticks, 1U);
     net8_last_status = NET8_STATUS_OK;
     return 0;
 }
@@ -143,7 +143,7 @@ int net8_command_step(void) {
     if (!net8_priv_ok(0U)) {
         return -1;
     }
-    net8_cmds = (uint8_t)(net8_cmds + 1U);
+    net8_cmds = variant_add8_sat(net8_cmds, 1U);
     net8_last_status = NET8_STATUS_OK;
     return 0;
 }

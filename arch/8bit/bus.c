@@ -73,6 +73,21 @@ uint8_t variant_add8_sat(uint8_t left, uint8_t right) {
     return (uint8_t)sum;
 }
 
+uint8_t variant_sub8_sat(uint8_t left, uint8_t right) {
+    if (left < right) {
+        return 0;
+    }
+    return (uint8_t)(left - right);
+}
+
+uint8_t variant_mul8_sat(uint8_t left, uint8_t right) {
+    uint16_t prod = (uint16_t)left * (uint16_t)right;
+    if (prod > ARCH_BYTE_MAX) {
+        return (uint8_t)ARCH_BYTE_MAX;
+    }
+    return (uint8_t)prod;
+}
+
 int variant_self_test(void) {
     uint8_t window[ARCH_PAGE_SIZE];
     uint8_t offset = variant_zero_page_offset(0x0140U);
@@ -102,6 +117,12 @@ int variant_self_test(void) {
         return -1;
     }
     if (variant_add8_sat(0x20U, 0x15U) != 0x35U) {
+        return -1;
+    }
+    if (variant_sub8_sat(0x10U, 0x20U) != 0U || variant_sub8_sat(0x20U, 0x10U) != 0x10U) {
+        return -1;
+    }
+    if (variant_mul8_sat(0x10U, 0x10U) != 0xFFU || variant_mul8_sat(0x04U, 0x05U) != 0x14U) {
         return -1;
     }
     return 0;

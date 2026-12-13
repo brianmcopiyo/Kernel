@@ -71,7 +71,9 @@ int core8_check(void) {
     if (sched8_current() >= SCHED8_SLOT_COUNT ||
         runnable > SCHED8_SLOT_COUNT ||
         sleeping > SCHED8_SLOT_COUNT ||
-        (uint8_t)(runnable + sleeping) > SCHED8_SLOT_COUNT) {
+        sched8_blocked_count() > SCHED8_SLOT_COUNT ||
+        sched8_exited_count() > SCHED8_SLOT_COUNT ||
+        sleeping > (uint8_t)(SCHED8_SLOT_COUNT - runnable)) {
         faults = (uint8_t)(faults + 1U);
     } else {
         for (i = 0; i < SCHED8_SLOT_COUNT; i++) {

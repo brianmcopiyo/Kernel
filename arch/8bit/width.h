@@ -39,6 +39,8 @@ uint8_t variant_bank_offset(arch_addr_t offset);
 uint16_t variant_bank_compose(arch_bank_t bank, arch_addr_t offset);
 uint8_t variant_add8_wrap(uint8_t left, uint8_t right);
 uint8_t variant_add8_sat(uint8_t left, uint8_t right);
+uint8_t variant_sub8_sat(uint8_t left, uint8_t right);
+uint8_t variant_mul8_sat(uint8_t left, uint8_t right);
 int variant_extent_ok(uint64_t base, uint64_t length);
 int variant_self_test(void);
 

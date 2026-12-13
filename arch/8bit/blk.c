@@ -67,12 +67,16 @@ uint8_t blk8_write_count(void) {
 
 int blk8_read(uint8_t sector, uint8_t offset, uint8_t *out) {
     uint16_t index;
-    if (!out || !blk8_access_ok(sector, offset)) {
+    if (!out) {
+        blk8_last_status = BLK8_STATUS_BADOFF;
+        return -1;
+    }
+    if (!blk8_access_ok(sector, offset)) {
         return -1;
     }
     index = (uint16_t)((uint16_t)sector * BLK8_SECTOR_BYTES + offset);
     *out = blk8_data[index];
-    blk8_reads = (uint8_t)(blk8_reads + 1U);
+    blk8_reads = variant_add8_sat(blk8_reads, 1U);
     blk8_last_status = BLK8_STATUS_OK;
     return 0;
 }
@@ -85,7 +89,7 @@ int blk8_write(uint8_t sector, uint8_t offset, uint8_t value) {
     index = (uint16_t)((uint16_t)sector * BLK8_SECTOR_BYTES + offset);
     blk8_data[index] = value;
     blk8_dirty = (uint8_t)(blk8_dirty | (uint8_t)(1U << (sector & 0x07U)));
-    blk8_writes = (uint8_t)(blk8_writes + 1U);
+    blk8_writes = variant_add8_sat(blk8_writes, 1U);
     irq8_set_bank_status(sector);
     blk8_last_status = BLK8_STATUS_DIRTY;
     return 0;
@@ -105,7 +109,7 @@ int blk8_erase(uint8_t sector) {
         blk8_data[(uint16_t)sector * BLK8_SECTOR_BYTES + i] = 0xFFU;
     }
     blk8_dirty = (uint8_t)(blk8_dirty | (uint8_t)(1U << (sector & 0x07U)));
-    blk8_erases = (uint8_t)(blk8_erases + 1U);
+    blk8_erases = variant_add8_sat(blk8_erases, 1U);
     blk8_last_status = BLK8_STATUS_DIRTY;
     return 0;
 }

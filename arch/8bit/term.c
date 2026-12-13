@@ -27,7 +27,14 @@ static int term8_priv_ok(void) {
 }
 
 static void term8_mark(uint8_t row, uint8_t col, uint8_t ch, uint8_t attr) {
-    uint8_t idx = (uint8_t)(row * TERM8_COLS + col);
+    uint8_t idx;
+    if (row >= TERM8_ROWS || col >= TERM8_COLS) {
+        return;
+    }
+    idx = (uint8_t)(row * TERM8_COLS + col);
+    if (idx >= TERM8_CELLS) {
+        return;
+    }
     term8_buf[idx].ch = ch;
     term8_buf[idx].attr = attr;
 }
@@ -37,7 +44,11 @@ static void term8_scroll_up(void) {
     uint8_t c;
     for (r = 0; r + 1U < TERM8_ROWS; r++) {
         for (c = 0; c < TERM8_COLS; c++) {
-            term8_buf[r * TERM8_COLS + c] = term8_buf[(uint8_t)((r + 1U) * TERM8_COLS + c)];
+            uint8_t dst = (uint8_t)(r * TERM8_COLS + c);
+            uint8_t src = (uint8_t)((r + 1U) * TERM8_COLS + c);
+            if (dst < TERM8_CELLS && src < TERM8_CELLS) {
+                term8_buf[dst] = term8_buf[src];
+            }
         }
     }
     for (c = 0; c < TERM8_COLS; c++) {

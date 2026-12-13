@@ -139,7 +139,7 @@ int sched8_spawn(uint8_t quantum) {
             sched8_tasks[i].flags = 0;
             sched8_tasks[i].app_id = i;
             sched8_tasks[i].exit_code = 0;
-            sched8_tasks[i].generation = (uint8_t)(sched8_tasks[i].generation + 1U);
+            sched8_tasks[i].generation = variant_add8_sat(sched8_tasks[i].generation, 1U);
             sched8_tasks[i].waiter = 0xFFU;
             if (i >= sched8_used) {
                 sched8_used = (uint8_t)(i + 1U);
@@ -219,7 +219,7 @@ int sched8_unblock(uint8_t id) {
         return -1;
     }
     sched8_tasks[id].state = SCHED8_STATE_READY;
-    sched8_tasks[id].wakes = (uint8_t)(sched8_tasks[id].wakes + 1U);
+    sched8_tasks[id].wakes = variant_add8_sat(sched8_tasks[id].wakes, 1U);
     return 0;
 }
 
@@ -269,6 +269,11 @@ int sched8_wait(uint8_t id, uint8_t *code) {
     if (sched8_tasks[id].state == SCHED8_STATE_IDLE) {
         return -1;
     }
+    if (sched8_tasks[id].waiter < SCHED8_SLOT_COUNT &&
+        sched8_tasks[id].waiter != sched8_current_id &&
+        sched8_tasks[sched8_tasks[id].waiter].state == SCHED8_STATE_BLOCKED) {
+        return -1;
+    }
     sched8_tasks[id].waiter = sched8_current_id;
     return sched8_block();
 }
@@ -280,7 +285,7 @@ int sched8_reap(uint8_t id) {
     sched8_tasks[id].state = SCHED8_STATE_IDLE;
     sched8_tasks[id].flags = 0;
     sched8_tasks[id].waiter = 0xFFU;
-    sched8_tasks[id].generation = (uint8_t)(sched8_tasks[id].generation + 1U);
+    sched8_tasks[id].generation = variant_add8_sat(sched8_tasks[id].generation, 1U);
     return 0;
 }
 

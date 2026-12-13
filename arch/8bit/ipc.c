@@ -136,7 +136,7 @@ int sync8_try_lock(uint8_t owner) {
         return -1;
     }
     if (sync8_lock_held) {
-        sync8_lock_contend = (uint8_t)(sync8_lock_contend + 1U);
+        sync8_lock_contend = variant_add8_sat(sync8_lock_contend, 1U);
         ipc8_last_status = IPC8_STATUS_HELD;
         return -1;
     }
