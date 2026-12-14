@@ -8,8 +8,8 @@ void term_compute_viewport_metrics(term_rect_t vp, int32_t raw_col, int32_t raw_
     if (!out) {
         return;
     }
-    avail_w = vp.w > 8 ? vp.w - 8 : 0;
-    avail_h = vp.h > 8 ? vp.h - 8 : 0;
+    avail_w = vp.w > 0 ? vp.w : 0;
+    avail_h = vp.h > 0 ? vp.h : 0;
     vcols = avail_w / 8;
     vrows = avail_h / 14;
     if (vcols > TERMOUT_MAX_COLS) {
@@ -184,10 +184,10 @@ void console_set_viewport(uint64_t x, uint64_t y, uint64_t w, uint64_t h) {
         vp.w = (int32_t)view_w;
         vp.h = (int32_t)view_h;
         term_compute_viewport_metrics(vp, (int32_t)cursor_col, (int32_t)cursor_row, &metrics);
-        if (metrics.visible_cols > 0 && max_cols > (uint64_t)metrics.visible_cols) {
+        if (metrics.visible_cols > 0) {
             max_cols = (uint64_t)metrics.visible_cols;
         }
-        if (metrics.visible_rows > 0 && max_rows > (uint64_t)metrics.visible_rows) {
+        if (metrics.visible_rows > 0) {
             max_rows = (uint64_t)metrics.visible_rows;
         }
         if (max_cols > (uint64_t)TERMOUT_MAX_COLS) {

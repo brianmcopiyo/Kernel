@@ -82,8 +82,17 @@ void paint_window_chrome(uint32_t id, const char *title, uint32_t client) {
         libgui_form_paint_damaged(&form, form.x, form.y, form.w, eh);
     }
     libgui_form_set_occlude_win(-1);
-    if (!clip_on || span_hits(form.x + 8, form.y + 4, 180, 16, clip_x, clip_y, clip_w, clip_h)) {
-        draw_str((uint64_t)form.x + 10ULL, (uint64_t)form.y + 8ULL, title, col_text(), title_c);
+    {
+        int32_t b = form.border_px > 0 ? form.border_px : 1;
+        int32_t close_x = form.x + form.w - b - 16;
+        int32_t max_x = close_x - 14;
+        int32_t min_x = max_x - 14;
+        int32_t title_x = form.x + 10;
+        int32_t title_y = form.y + 8;
+        int32_t title_w = min_x - 4 - title_x;
+        if (title_w > 0 && (!clip_on || span_hits(title_x, title_y, title_w, 16, clip_x, clip_y, clip_w, clip_h))) {
+            draw_str_clipped(title_x, title_y, title, col_text(), title_c, title_x, form.y + 4, title_w, 16);
+        }
     }
 }
 
@@ -283,7 +292,13 @@ void dock_render_pill_clean(ui_rect_t box, ui_rect_t clip, uint32_t fill_col, ui
     if (!ui_rect_overlap(box, clip)) {
         return;
     }
-    pill_clip = box;
+    pill_clip.x = ui_max_i32(box.x, clip.x);
+    pill_clip.y = ui_max_i32(box.y, clip.y);
+    pill_clip.w = ui_min_i32(box.x + box.w, clip.x + clip.w) - pill_clip.x;
+    pill_clip.h = ui_min_i32(box.y + box.h, clip.y + clip.h) - pill_clip.y;
+    if (pill_clip.w <= 0 || pill_clip.h <= 0) {
+        return;
+    }
     fill_rect_unoccluded_spans(-1, box.x, box.y, box.w, box.h, pill_clip, fill_col);
     if (box.w >= 4 && box.h >= 4) {
         fill_rect_unoccluded_spans(-1, box.x, box.y, box.w, 1, pill_clip, border_col);
@@ -303,8 +318,8 @@ void dock_render_pill_clean(ui_rect_t box, ui_rect_t clip, uint32_t fill_col, ui
     if (ty < box.y + 1) {
         ty = box.y + 1;
     }
-    draw_str_clipped(tx, ty, label, text_col, fill_col, box.x + 2, box.y + 1, box.w > 4 ? box.w - 4 : 0,
-                     box.h > 2 ? box.h - 2 : 0);
+    draw_str_clipped(tx, ty, label, text_col, fill_col, pill_clip.x + 2, pill_clip.y + 1,
+                     pill_clip.w > 4 ? pill_clip.w - 4 : 0, pill_clip.h > 2 ? pill_clip.h - 2 : 0);
 }
 
 void dock_draw_pill_label(ui_rect_t box, ui_rect_t clip, uint32_t fill_col, uint32_t text_col, const char *label) {
@@ -318,6 +333,16 @@ void desktop_dock_prepare(libgui_taskbar_t *bar, int32_t sw, int32_t sh) {
     }
     libgui_taskbar_layout(bar, sw, sh, (int32_t)DESKTOP_DOCK_H, 40, 8);
     libgui_taskbar_set_items(bar, dock_widths, DESKTOP_DOCK_ITEM_COUNT);
+}
+
+void desktop_mark_dock_dirty(void) {
+    libgui_taskbar_t bar;
+    struct framebuffer_info fb = framebuffer_get_info();
+    if (!fb.ready) {
+        return;
+    }
+    desktop_dock_prepare(&bar, (int32_t)fb.width, (int32_t)fb.height);
+    surface_mark_dirty(bar.x - 2, bar.y - 2, bar.w + 4, bar.h + 4);
 }
 
 void paint_dock(uint64_t sw, uint64_t sh) {

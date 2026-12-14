@@ -119,8 +119,13 @@ int collect_higher_occluders(int32_t win_id, ui_rect_t clip, ui_rect_t *out_occ,
         if (!top || top->minimized) {
             continue;
         }
-        if (win_id >= 0 && top->z <= self_z) {
-            continue;
+        if (win_id >= 0) {
+            if (top->z < self_z) {
+                continue;
+            }
+            if (top->z == self_z && i >= win_id) {
+                continue;
+            }
         }
         r.x = (int32_t)top->x;
         r.y = (int32_t)top->y;

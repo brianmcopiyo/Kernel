@@ -85,6 +85,8 @@ void paint_sysmon(uint64_t sw, uint64_t sh);
 void paint_about(void);
 void paint_dock(uint64_t sw, uint64_t sh);
 void desktop_dock_prepare(libgui_taskbar_t *bar, int32_t sw, int32_t sh);
+void desktop_mark_dock_dirty(void);
+int32_t active_focused_dock_slot(void);
 void desktop_pointer_mark_dirty(int32_t old_x, int32_t old_y, int32_t new_x, int32_t new_y);
 void bind_terminal(void);
 void layout_windows(uint64_t sw, uint64_t sh);

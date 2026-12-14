@@ -223,11 +223,9 @@ void libgui_pointer_pump(void) {
         if (g_present_hook != 0) {
             g_present_hook();
         }
-        last_draw_x = g_ptr_owner.x;
-        last_draw_y = g_ptr_owner.y;
-        have_last_draw = 1;
-        needs_redraw = 0;
-        g_ptr_owner.dirty = 0;
+        needs_redraw = 1;
+        g_ptr_owner.dirty = 1;
+        libgui_pointer_draw();
         return;
     }
     if (!pointer_overlay_saved() || needs_redraw || g_ptr_owner.dirty) {

@@ -63,19 +63,15 @@ void input_commit_or_abort_on_slot_change(int32_t changed_win_id) {
         return;
     }
     act_w = window_slot_active(g_manip.target_win_id);
-    if (!act_w || act_w->minimized || g_manip.target_win_id == changed_win_id) {
-        mark_window_with_border_dirty(act_w);
-        if (act_w) {
-            mark_overlapping_windows_dirty(g_manip.target_win_id);
-        }
-        g_manip.active_mode = MANIP_NONE;
-        g_manip.target_win_id = -1;
-        dragging = 0U;
-        resizing = 0U;
-        drag_id = 0U;
-        resize_id = 0U;
-        libgui_pointer_invalidate();
+    if (!act_w || act_w->minimized) {
+        cancel_window_manipulation_if_active(0);
+        return;
     }
+    if (changed_win_id != g_manip.target_win_id) {
+        cancel_window_manipulation_if_active(1);
+        return;
+    }
+    cancel_window_manipulation_if_active(0);
 }
 
 void drag_begin(int32_t win_id, int32_t px, int32_t py) {
@@ -313,7 +309,10 @@ int gui_desktop_scancode(uint8_t scancode, uint8_t alt) {
         return 0;
     }
     if (scancode == 0x01U) {
-        cancel_window_manipulation_if_active(1);
+        if (g_manip.active_mode != MANIP_NONE) {
+            cancel_window_manipulation_if_active(1);
+            gui_desktop_present_damage();
+        }
         return 1;
     }
     if (scancode == 0x3BU) {

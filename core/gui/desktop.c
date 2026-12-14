@@ -224,6 +224,8 @@ void gui_desktop_tick_overlap_safe(uint64_t now_tick) {
     int32_t sw;
     int32_t sh;
     struct gui_window *sys;
+    static int32_t last_dock_slot = -2;
+    int32_t dock_slot;
     if (!desktop_is_active()) {
         return;
     }
@@ -242,15 +244,24 @@ void gui_desktop_tick_overlap_safe(uint64_t now_tick) {
     } else if (sw > 0) {
         surface_mark_dirty(0, 0, sw, (int32_t)DESKTOP_BAR_H + 2);
     }
+    dock_slot = active_focused_dock_slot();
+    if (dock_slot != last_dock_slot) {
+        desktop_mark_dock_dirty();
+        last_dock_slot = dock_slot;
+    }
     sys = window_slot_active((int32_t)sys_id);
     if (sys && !sys->minimized) {
-        int32_t cx = (int32_t)sys->x + 4;
-        int32_t cy = (int32_t)sys->y + (int32_t)GUI_TITLE_PX + 4;
-        int32_t cw = (int32_t)sys->w - 8;
-        int32_t ch = window_current_height(sys) - (int32_t)GUI_TITLE_PX - 8;
+        int32_t cx = (int32_t)sys->x + 8;
+        int32_t cy = (int32_t)sys->y + (int32_t)GUI_TITLE_PX + 8;
+        int32_t cw = (int32_t)sys->w - 16;
+        int32_t ch = 96;
+        int32_t client_h = window_current_height(sys) - (int32_t)GUI_TITLE_PX - 16;
+        if (ch > client_h) {
+            ch = client_h;
+        }
         if (cw > 0 && ch > 0) {
             surface_mark_dirty(cx, cy, cw, ch);
-            mark_overlapping_windows_dirty((int32_t)sys_id);
+            mark_overlapping_intersection_dirty((int32_t)sys_id);
         }
     }
 }
@@ -349,6 +360,8 @@ int gui_desktop_theme_set(uint32_t theme) {
     }
     if (desktop_on) {
         libgui_desktop_set_palette(&desktop_layer, col_desktop(), col_line(), col_accent());
+        sync_terminal_viewport_preserve_text();
+        desktop_mark_dock_dirty();
         gui_desktop_present();
     }
     return 0;
@@ -384,10 +397,12 @@ int gui_desktop_open(const char *name) {
         if (about_id != 0xFFFFFFFFU && window_slot_active((int32_t)about_id)) {
             w = window_slot_active((int32_t)about_id);
             if (w) {
-                surface_mark_dirty((int32_t)w->x, (int32_t)w->y, (int32_t)w->w, window_current_height(w));
+                mark_window_with_border_dirty(w);
+                mark_overlapping_windows_dirty((int32_t)about_id);
             }
             (void)gui_window_close(about_id);
             about_id = 0xFFFFFFFFU;
+            desktop_mark_dock_dirty();
             gui_desktop_present_damage();
             return 0;
         }
@@ -405,8 +420,10 @@ int gui_desktop_open(const char *name) {
             (void)widget_raise(about_id);
             w = window_slot_active((int32_t)about_id);
             if (w) {
-                surface_mark_dirty((int32_t)w->x, (int32_t)w->y, (int32_t)w->w, window_current_height(w));
+                mark_window_with_border_dirty(w);
+                mark_overlapping_windows_dirty((int32_t)about_id);
             }
+            desktop_mark_dock_dirty();
         }
         gui_desktop_present_damage();
         return 0;

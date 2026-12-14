@@ -79,6 +79,9 @@ int libgui_frame_pace_due(const libgui_frame_pace_t *pace, uint64_t now_tick) {
     if (pace->completed_frames == 0 || pace->last_frame_tick == 0) {
         return 1;
     }
+    if (pace->deferred_rects > 0U) {
+        return 1;
+    }
     if (now_tick < pace->last_frame_tick) {
         return 1;
     }
