@@ -1,4 +1,7 @@
 #include "paint_internal.h"
+#include "apps/terminal.h"
+#include "apps/sysmon.h"
+#include "apps/about.h"
 
 int clip_on;
 int32_t clip_x;
@@ -11,78 +14,6 @@ z_entry_t g_f2b_order[GUI_WINDOW_MAX];
 int32_t g_f2b_front_limit;
 int g_f2b_active;
 
-
-uint64_t term_cx;
-uint64_t term_cy;
-uint64_t term_cw;
-uint64_t term_ch;
-int term_bound;
-
-
-void sync_terminal_viewport_preserve_text(void) {
-    libgui_form_t form;
-    int32_t cx;
-    int32_t cy;
-    int32_t cw;
-    int32_t ch;
-    if (widget_fill_form(term_id, &form) != 0 || form.minimized) {
-        return;
-    }
-    libgui_form_client_rect(&form, &cx, &cy, &cw, &ch);
-    term_cx = (uint64_t)cx;
-    term_cy = (uint64_t)cy;
-    term_cw = (uint64_t)cw;
-    term_ch = (uint64_t)ch;
-    term_bound = 1;
-    {
-        const ui_palette_bundle_t *b = gui_theme_bundle();
-        if (b) {
-            console_set_palette(b->term_fg, b->term_bg);
-        } else {
-            console_set_palette(0xE2E8F0U, 0x0B1220U);
-        }
-    }
-    console_set_viewport((uint64_t)cx, (uint64_t)cy, (uint64_t)cw, (uint64_t)ch);
-}
-
-void bind_terminal(void) {
-    libgui_form_t form;
-    int32_t cx;
-    int32_t cy;
-    int32_t cw;
-    int32_t ch;
-    uint32_t bg;
-    if (widget_fill_form(term_id, &form) != 0) {
-        return;
-    }
-    bg = col_term();
-    paint_window_chrome(term_id, "Terminal", bg);
-    if (form.minimized) {
-        return;
-    }
-    libgui_form_client_rect(&form, &cx, &cy, &cw, &ch);
-    term_cx = (uint64_t)cx;
-    term_cy = (uint64_t)cy;
-    term_cw = (uint64_t)cw;
-    term_ch = (uint64_t)ch;
-    term_bound = 1;
-    (void)bg;
-    {
-        const ui_palette_bundle_t *b = gui_theme_bundle();
-        if (b) {
-            console_set_palette(b->term_fg, b->term_bg);
-        } else {
-            console_set_palette(0xE2E8F0U, 0x0B1220U);
-        }
-    }
-    console_set_viewport((uint64_t)cx, (uint64_t)cy, (uint64_t)cw, (uint64_t)ch);
-    if (clip_on) {
-        console_replay_clipped((uint64_t)clip_x, (uint64_t)clip_y, (uint64_t)clip_w, (uint64_t)clip_h);
-    } else {
-        console_replay_viewport();
-    }
-}
-
 void paint_window_chrome_front_priority(int32_t wid, struct gui_window *w, const z_entry_t *order, int32_t idx,
                                                fb_rect_t clip) {
     int32_t prev_ctx;
@@ -93,51 +24,11 @@ void paint_window_chrome_front_priority(int32_t wid, struct gui_window *w, const
     prev_ctx = paint_win_ctx;
     paint_win_ctx = wid;
     if ((uint32_t)wid == term_id) {
-        paint_window_chrome(term_id, "Terminal", col_term());
+        terminal_paint_chrome();
     } else if ((uint32_t)wid == sys_id) {
-        paint_window_chrome(sys_id, "System Monitor", col_panel());
+        sysmon_paint_chrome();
     } else if ((uint32_t)wid == about_id) {
-        paint_window_chrome(about_id, "About", col_panel());
-    }
-    paint_win_ctx = prev_ctx;
-}
-
-void paint_terminal_client_front_priority(struct gui_window *w, const z_entry_t *order, int32_t idx,
-                                                fb_rect_t clip) {
-    libgui_form_t form;
-    int32_t cx;
-    int32_t cy;
-    int32_t cw;
-    int32_t ch;
-    int32_t prev_ctx;
-    (void)order;
-    (void)w;
-    (void)clip;
-    g_f2b_front_limit = idx;
-    if (widget_fill_form(term_id, &form) != 0 || form.minimized) {
-        return;
-    }
-    libgui_form_client_rect(&form, &cx, &cy, &cw, &ch);
-    term_cx = (uint64_t)cx;
-    term_cy = (uint64_t)cy;
-    term_cw = (uint64_t)cw;
-    term_ch = (uint64_t)ch;
-    term_bound = 1;
-    {
-        const ui_palette_bundle_t *b = gui_theme_bundle();
-        if (b) {
-            console_set_palette(b->term_fg, b->term_bg);
-        } else {
-            console_set_palette(0xE2E8F0U, 0x0B1220U);
-        }
-    }
-    console_set_viewport((uint64_t)cx, (uint64_t)cy, (uint64_t)cw, (uint64_t)ch);
-    prev_ctx = paint_win_ctx;
-    paint_win_ctx = (int32_t)term_id;
-    if (clip_on) {
-        console_replay_clipped((uint64_t)clip_x, (uint64_t)clip_y, (uint64_t)clip_w, (uint64_t)clip_h);
-    } else {
-        console_replay_viewport();
+        about_paint_chrome();
     }
     paint_win_ctx = prev_ctx;
 }
@@ -152,9 +43,9 @@ void paint_window_client_front_priority(int32_t wid, struct gui_window *w, const
     prev_ctx = paint_win_ctx;
     paint_win_ctx = wid;
     if ((uint32_t)wid == sys_id) {
-        paint_sysmon(0ULL, 0ULL);
+        sysmon_paint(0ULL, 0ULL);
     } else if ((uint32_t)wid == about_id) {
-        paint_about();
+        about_paint();
     }
     paint_win_ctx = prev_ctx;
 }
@@ -258,7 +149,7 @@ void paint_scene_damage_front_to_back(int32_t dx, int32_t dy, int32_t dw, int32_
         }
         paint_window_chrome_front_priority(wid, w, g_f2b_order, idx, clip);
         if ((uint32_t)wid == term_id) {
-            paint_terminal_client_front_priority(w, g_f2b_order, idx, clip);
+            terminal_paint_client_front(w, g_f2b_order, idx, clip);
         } else {
             paint_window_client_front_priority(wid, w, g_f2b_order, idx, clip);
         }
@@ -283,11 +174,11 @@ void paint_window_occluded(int32_t win_id, int32_t dx, int32_t dy, int32_t dw, i
     prev_ctx = paint_win_ctx;
     paint_win_ctx = win_id;
     if ((uint32_t)win_id == term_id) {
-        bind_terminal();
+        terminal_bind_paint();
     } else if ((uint32_t)win_id == sys_id) {
-        paint_sysmon(0ULL, 0ULL);
+        sysmon_paint(0ULL, 0ULL);
     } else if ((uint32_t)win_id == about_id) {
-        paint_about();
+        about_paint();
     }
     paint_win_ctx = prev_ctx;
 }

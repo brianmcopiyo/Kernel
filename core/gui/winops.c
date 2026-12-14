@@ -2,9 +2,8 @@
 #include "desktop_internal.h"
 #include "paint.h"
 #include "surface.h"
+#include "apps/terminal.h"
 #include "../../libgui/form.h"
-
-void sync_terminal_viewport_preserve_text(void);
 
 void mark_window_with_border_dirty(const struct gui_window *w) {
     int32_t pad;
@@ -448,7 +447,7 @@ void drag_move_window_clean(int32_t win_id, int32_t target_x, int32_t target_y, 
     mark_window_with_border_dirty(w);
     mark_overlapping_windows_dirty(win_id);
     if ((uint32_t)win_id == term_id) {
-        sync_terminal_viewport_preserve_text();
+        terminal_sync_viewport();
     }
 }
 
@@ -535,7 +534,7 @@ int widget_window_resize(uint32_t id, uint64_t w, uint64_t h) {
     mark_window_with_border_dirty(&windows[id]);
     mark_overlapping_windows_dirty((int32_t)id);
     if (id == term_id) {
-        sync_terminal_viewport_preserve_text();
+        terminal_sync_viewport();
     }
     gui_set_status(GUI_STATUS_OK);
     return 0;
@@ -587,7 +586,7 @@ int widget_window_minimize(uint32_t id) {
     surface_mark_dirty(wx - 2, wy - 2, ww + 4, max_h + 4);
     desktop_mark_dock_dirty();
     if (w->minimized == 0U && id == term_id) {
-        sync_terminal_viewport_preserve_text();
+        terminal_sync_viewport();
     }
     gui_set_status(GUI_STATUS_OK);
     return 0;
@@ -629,7 +628,7 @@ int widget_window_toggle_max(uint32_t id) {
     mark_window_with_border_dirty(w);
     mark_overlapping_windows_dirty((int32_t)id);
     if (id == term_id) {
-        sync_terminal_viewport_preserve_text();
+        terminal_sync_viewport();
     }
     gui_set_status(GUI_STATUS_OK);
     return 0;

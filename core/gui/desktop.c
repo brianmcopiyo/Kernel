@@ -1,5 +1,8 @@
 #include "desktop_internal.h"
 #include "widget_internal.h"
+#include "apps/terminal.h"
+#include "apps/sysmon.h"
+#include "apps/about.h"
 #include "../termout.h"
 
 int desktop_on;
@@ -39,24 +42,6 @@ int desktop_window_intersects(uint32_t id) {
         return 1;
     }
     return damage_intersects(x, y, w, h);
-}
-
-void desktop_console_damage(uint64_t x, uint64_t y, uint64_t w, uint64_t h) {
-    (void)damage_add_rect(x, y, w, h);
-}
-
-static void desktop_termout_row(uint32_t row) {
-    uint64_t x;
-    uint64_t y;
-    uint64_t w;
-    uint64_t h;
-    uint64_t lead;
-    console_get_viewport(&x, &y, &w, &h);
-    lead = font_line_leading();
-    if (lead == 0ULL) {
-        lead = 14ULL;
-    }
-    (void)damage_add_rect(x, y + ((uint64_t)row * lead), w, lead);
 }
 
 static int32_t gpu_screen_width(void) {
@@ -223,7 +208,6 @@ void gui_desktop_present_damage(void) {
 void gui_desktop_tick_overlap_safe(uint64_t now_tick) {
     int32_t sw;
     int32_t sh;
-    struct gui_window *sys;
     static int32_t last_dock_slot = -2;
     int32_t dock_slot;
     if (!desktop_is_active()) {
@@ -249,21 +233,7 @@ void gui_desktop_tick_overlap_safe(uint64_t now_tick) {
         desktop_mark_dock_dirty();
         last_dock_slot = dock_slot;
     }
-    sys = window_slot_active((int32_t)sys_id);
-    if (sys && !sys->minimized) {
-        int32_t cx = (int32_t)sys->x + 8;
-        int32_t cy = (int32_t)sys->y + (int32_t)GUI_TITLE_PX + 8;
-        int32_t cw = (int32_t)sys->w - 16;
-        int32_t ch = 96;
-        int32_t client_h = window_current_height(sys) - (int32_t)GUI_TITLE_PX - 16;
-        if (ch > client_h) {
-            ch = client_h;
-        }
-        if (cw > 0 && ch > 0) {
-            surface_mark_dirty(cx, cy, cw, ch);
-            mark_overlapping_intersection_dirty((int32_t)sys_id);
-        }
-    }
+    sysmon_mark_tick_dirty();
 }
 
 void gui_desktop_tick_scoped(uint64_t now_tick) {
@@ -343,8 +313,8 @@ int gui_desktop_start(void) {
     layout_windows(fb.width, fb.height);
     console_set_glyph_hooks(desktop_glyph_before, desktop_glyph_after);
     console_set_glyph_occlude(box_intersects_top_occluder);
-    console_set_damage_hook(desktop_console_damage);
-    termout_set_row_hook(desktop_termout_row);
+    console_set_damage_hook(terminal_report_console_damage);
+    termout_set_row_hook(terminal_report_row_damage);
     gui_desktop_present();
     console_set_framebuffer_output(1);
     return 0;
@@ -360,7 +330,7 @@ int gui_desktop_theme_set(uint32_t theme) {
     }
     if (desktop_on) {
         libgui_desktop_set_palette(&desktop_layer, col_desktop(), col_line(), col_accent());
-        sync_terminal_viewport_preserve_text();
+        terminal_sync_viewport();
         desktop_mark_dock_dirty();
         gui_desktop_present();
     }
@@ -368,7 +338,6 @@ int gui_desktop_theme_set(uint32_t theme) {
 }
 
 int gui_desktop_open(const char *name) {
-    struct framebuffer_info fb = framebuffer_get_info();
     if (!desktop_on) {
         return -1;
     }
@@ -388,45 +357,7 @@ int gui_desktop_open(const char *name) {
         return 0;
     }
     if (name[0] == 'a') {
-        int32_t aw = 340;
-        int32_t ah = 190;
-        int32_t ax;
-        int32_t ay;
-        int32_t bar_h = (int32_t)DESKTOP_BAR_H;
-        struct gui_window *w;
-        if (about_id != 0xFFFFFFFFU && window_slot_active((int32_t)about_id)) {
-            w = window_slot_active((int32_t)about_id);
-            if (w) {
-                mark_window_with_border_dirty(w);
-                mark_overlapping_windows_dirty((int32_t)about_id);
-            }
-            (void)gui_window_close(about_id);
-            about_id = 0xFFFFFFFFU;
-            desktop_mark_dock_dirty();
-            gui_desktop_present_damage();
-            return 0;
-        }
-        ax = ((int32_t)fb.width - aw) / 2;
-        ay = bar_h + 24;
-        if (ax < 8) {
-            ax = 8;
-        }
-        if (ay < bar_h + 4) {
-            ay = bar_h + 4;
-        }
-        if (widget_window_open((uint64_t)ax, (uint64_t)ay, (uint64_t)aw, (uint64_t)ah) == 0) {
-            about_id = focus_id;
-            (void)widget_focus_set(about_id);
-            (void)widget_raise(about_id);
-            w = window_slot_active((int32_t)about_id);
-            if (w) {
-                mark_window_with_border_dirty(w);
-                mark_overlapping_windows_dirty((int32_t)about_id);
-            }
-            desktop_mark_dock_dirty();
-        }
-        gui_desktop_present_damage();
-        return 0;
+        return about_toggle();
     }
     return -1;
 }

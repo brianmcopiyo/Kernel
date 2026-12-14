@@ -20,11 +20,6 @@ extern int32_t paint_win_ctx;
 extern z_entry_t g_f2b_order[GUI_WINDOW_MAX];
 extern int32_t g_f2b_front_limit;
 extern int g_f2b_active;
-extern uint64_t term_cx;
-extern uint64_t term_cy;
-extern uint64_t term_cw;
-extern uint64_t term_ch;
-extern int term_bound;
 
 int32_t ui_min_i32(int32_t a, int32_t b);
 int32_t ui_max_i32(int32_t a, int32_t b);
@@ -55,7 +50,6 @@ void fill_rect_unoccluded_spans(int32_t win_id, int32_t x, int32_t y, int32_t w,
                                 uint32_t color);
 void paint_window_chrome_front_priority(int32_t wid, struct gui_window *w, const z_entry_t *order, int32_t idx,
                                         fb_rect_t clip);
-void paint_terminal_client_front_priority(struct gui_window *w, const z_entry_t *order, int32_t idx, fb_rect_t clip);
 void paint_window_client_front_priority(int32_t wid, struct gui_window *w, const z_entry_t *order, int32_t idx,
                                         fb_rect_t clip);
 void paint_top_bar_front_priority(const z_entry_t *order, int32_t win_count, fb_rect_t clip, int32_t force_full);

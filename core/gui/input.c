@@ -1,6 +1,8 @@
 #include "desktop_internal.h"
 #include "widget_internal.h"
 #include "paint.h"
+#include "apps/terminal.h"
+#include "apps/about.h"
 #include "../../libgui/libgui.h"
 
 enum {
@@ -42,7 +44,7 @@ void cancel_window_manipulation_if_active(int32_t revert_geometry) {
         mark_window_with_border_dirty(w);
         mark_overlapping_windows_dirty(win_id);
         if ((uint32_t)win_id == term_id) {
-            sync_terminal_viewport_preserve_text();
+            terminal_sync_viewport();
         }
     } else if (w) {
         mark_window_with_border_dirty(w);
@@ -176,7 +178,7 @@ static void resize_window_step(int32_t px, int32_t py, int32_t scr_w, int32_t sc
     mark_window_with_border_dirty(w);
     mark_overlapping_windows_dirty(g_manip.target_win_id);
     if ((uint32_t)g_manip.target_win_id == term_id) {
-        sync_terminal_viewport_preserve_text();
+        terminal_sync_viewport();
     }
 }
 
@@ -194,7 +196,7 @@ static void handle_window_chrome_action(int32_t win_id, uint32_t hit_kind, int32
         if ((uint32_t)win_id != term_id) {
             close_window_and_refocus(win_id);
             if ((uint32_t)win_id == about_id) {
-                about_id = 0xFFFFFFFFU;
+                about_on_closed();
             }
         }
         return;

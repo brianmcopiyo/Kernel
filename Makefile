@@ -142,6 +142,9 @@ BIT64_SUBSYSTEM_SRCS := \
 	core/gui/paint_draw.c \
 	core/gui/paint_chrome.c \
 	core/gui/input.c \
+	core/gui/apps/terminal.c \
+	core/gui/apps/sysmon.c \
+	core/gui/apps/about.c \
 	libgui/libgui.c \
 	libgui/bridge.c \
 	libgui/rect.c \
