@@ -175,7 +175,7 @@ void paint_dock_front_priority(const z_entry_t *order, int32_t win_count, fb_rec
     libgui_taskbar_t bar;
     (void)force_full;
     g_f2b_front_limit = win_count;
-    libgui_taskbar_layout(&bar, (int32_t)fb.width, (int32_t)fb.height, (int32_t)DESKTOP_DOCK_H, 40, 8);
+    desktop_dock_prepare(&bar, (int32_t)fb.width, (int32_t)fb.height);
     if (!span_hits(bar.x, bar.y, bar.w, bar.h, clip.x, clip.y, clip.w, clip.h)) {
         return;
     }

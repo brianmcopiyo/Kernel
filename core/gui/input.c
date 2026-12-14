@@ -265,16 +265,16 @@ void gui_desktop_input_mouse(int32_t x, int32_t y, uint8_t buttons) {
     pressed = (uint8_t)((buttons & 1U) & ~(last_buttons & 1U));
     released = (uint8_t)((last_buttons & 1U) & ~(buttons & 1U));
     if (pressed) {
-        libgui_taskbar_layout(&bar, (int32_t)fb.width, (int32_t)fb.height, (int32_t)DESKTOP_DOCK_H, 40, 8);
+        desktop_dock_prepare(&bar, (int32_t)fb.width, (int32_t)fb.height);
         dock_hit = libgui_taskbar_hit(&bar, x, y);
         if (dock_hit != LIBGUI_TASKBAR_HIT_NONE) {
-            if (dock_hit == LIBGUI_TASKBAR_HIT_TERM) {
+            if (dock_hit == DESKTOP_DOCK_ITEM_TERM) {
                 dock_activate_window(term_id);
-            } else if (dock_hit == LIBGUI_TASKBAR_HIT_SYSMON) {
+            } else if (dock_hit == DESKTOP_DOCK_ITEM_SYSMON) {
                 dock_activate_window(sys_id);
-            } else if (dock_hit == LIBGUI_TASKBAR_HIT_ABOUT) {
+            } else if (dock_hit == DESKTOP_DOCK_ITEM_ABOUT) {
                 (void)gui_desktop_open("about");
-            } else if (dock_hit == LIBGUI_TASKBAR_HIT_THEME) {
+            } else if (dock_hit == DESKTOP_DOCK_ITEM_THEME) {
                 uint32_t next = (gui_theme() + 1U) % 3U;
                 (void)gui_desktop_theme_set(next);
             }

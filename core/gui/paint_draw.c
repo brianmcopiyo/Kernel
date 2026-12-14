@@ -244,7 +244,7 @@ int wallpaper_rect_obscured(uint64_t x, uint64_t y, uint64_t w, uint64_t h, uint
     if (rect_inside(x, y, w, h, 0ULL, 0ULL, sw, DESKTOP_BAR_H)) {
         return 1;
     }
-    libgui_taskbar_layout(&bar, (int32_t)sw, (int32_t)sh, (int32_t)DESKTOP_DOCK_H, 40, 8);
+    desktop_dock_prepare(&bar, (int32_t)sw, (int32_t)sh);
     if (rect_inside(x, y, w, h, (uint64_t)bar.x, (uint64_t)bar.y, (uint64_t)bar.w, (uint64_t)bar.h)) {
         return 1;
     }

@@ -2,6 +2,7 @@
 #define LIBGUI_BRIDGE_H
 
 #include <stdint.h>
+#include "span.h"
 
 #define LIBGUI_EV_NONE 0U
 #define LIBGUI_EV_MOTION 1U
@@ -29,20 +30,13 @@ struct libgui_event {
 
 typedef struct libgui_event libgui_event_t;
 
+typedef libgui_span_cmd_t surface_span_cmd_t;
+typedef libgui_span_sink_fn surface_span_sink_fn;
+
 void libgui_bridge_init(void);
 int libgui_event_post(const struct libgui_event *event);
 int libgui_event_poll(struct libgui_event *out);
 int libgui_bridge_poll_event(libgui_event_t *out);
-typedef struct {
-    int32_t x;
-    int32_t y;
-    int32_t w;
-    int32_t h;
-    uint32_t color;
-} surface_span_cmd_t;
-
-typedef void (*surface_span_sink_fn)(const surface_span_cmd_t *cmd, void *user_ctx);
-
 int libgui_surface_put(uint64_t x, uint64_t y, uint32_t color);
 uint32_t libgui_surface_get(uint64_t x, uint64_t y);
 int libgui_surface_fill(uint64_t x, uint64_t y, uint64_t w, uint64_t h, uint32_t color);
@@ -56,13 +50,5 @@ int64_t libgui_bridge_syscall_surface_checked(uint64_t op, uint64_t x, uint64_t 
                                               uint64_t color);
 int64_t syscall_dispatch_gui_bridge(uint64_t nr, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4,
                                     uint64_t a5);
-int damage_add_rect(uint64_t x, uint64_t y, uint64_t w, uint64_t h);
-int damage_add_span(uint64_t x, uint64_t y, uint64_t w);
-void damage_clear(void);
-void damage_begin(void);
-void damage_end(void);
-int damage_clip_active(void);
-uint32_t damage_overflow(void);
-int damage_intersects(uint64_t x, uint64_t y, uint64_t w, uint64_t h);
 
 #endif

@@ -144,6 +144,11 @@ BIT64_SUBSYSTEM_SRCS := \
 	core/gui/input.c \
 	libgui/libgui.c \
 	libgui/bridge.c \
+	libgui/rect.c \
+	libgui/span.c \
+	libgui/fill.c \
+	libgui/button.c \
+	libgui/palette.c \
 	libgui/desktop.c \
 	libgui/taskbar.c \
 	libgui/form.c \

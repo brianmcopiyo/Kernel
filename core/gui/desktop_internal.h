@@ -27,6 +27,11 @@
 #define DESKTOP_TERM_ID 0U
 #define DESKTOP_SYS_ID 1U
 #define DESKTOP_ABOUT_ID 2U
+#define DESKTOP_DOCK_ITEM_TERM 0
+#define DESKTOP_DOCK_ITEM_SYSMON 1
+#define DESKTOP_DOCK_ITEM_ABOUT 2
+#define DESKTOP_DOCK_ITEM_THEME 3
+#define DESKTOP_DOCK_ITEM_COUNT 4
 
 extern int desktop_on;
 extern uint32_t term_id;
@@ -79,6 +84,8 @@ void paint_window_chrome(uint32_t id, const char *title, uint32_t client);
 void paint_sysmon(uint64_t sw, uint64_t sh);
 void paint_about(void);
 void paint_dock(uint64_t sw, uint64_t sh);
+void desktop_dock_prepare(libgui_taskbar_t *bar, int32_t sw, int32_t sh);
+void desktop_pointer_mark_dirty(int32_t old_x, int32_t old_y, int32_t new_x, int32_t new_y);
 void bind_terminal(void);
 void layout_windows(uint64_t sw, uint64_t sh);
 void desktop_glyph_before(void);

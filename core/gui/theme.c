@@ -5,6 +5,7 @@
 #include "../../drivers/console/console.h"
 #include "../../libgui/desktop.h"
 #include "../../libgui/taskbar.h"
+#include "../../libgui/palette.h"
 
 static uint32_t theme_id;
 static struct gui_palette palette;
@@ -78,10 +79,10 @@ void apply_theme_bundle_all_layers(uint32_t theme) {
     cursor_set_accent_color(g_bundle.cursor_accent);
     console_set_palette(g_bundle.term_fg, g_bundle.term_bg);
     libgui_desktop_set_palette(&desktop_layer, g_bundle.desktop_bg, g_bundle.grid_line, g_bundle.cursor_accent);
+    libgui_palette_store_dock(g_bundle.dock_bg, g_bundle.grid_line, g_bundle.pill_active, g_bundle.pill_inactive,
+                              g_bundle.text_fg);
     libgui_taskbar_set_palette(&g_theme_bar_colors, g_bundle.dock_bg, g_bundle.grid_line, g_bundle.pill_active,
                                g_bundle.pill_inactive, g_bundle.text_fg);
-    libgui_taskbar_store_theme_colors(g_bundle.dock_bg, g_bundle.grid_line, g_bundle.pill_active,
-                                      g_bundle.pill_inactive, g_bundle.text_fg);
     surface_mark_full_dirty();
 }
 

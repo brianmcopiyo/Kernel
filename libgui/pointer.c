@@ -1,8 +1,8 @@
 #include "pointer.h"
 #include "bridge.h"
+#include "rect.h"
 #include "../core/gui.h"
 #include "../core/gui/cursor.h"
-#include "../core/gui/surface.h"
 #include "../drivers/input/ps2_mouse.h"
 
 typedef struct {
@@ -19,41 +19,33 @@ static int32_t last_draw_x;
 static int32_t last_draw_y;
 static int have_last_draw;
 static int needs_redraw;
+static libgui_pointer_release_fn g_release_hook;
+static libgui_pointer_dirty_fn g_dirty_hook;
+static libgui_pointer_present_fn g_present_hook;
 
-void input_release_active_action(int32_t px, int32_t py);
-
-static int32_t ptr_clamp_bound(int32_t v, int32_t lo, int32_t hi) {
-    if (hi < lo) {
-        return lo;
-    }
-    if (v < lo) {
-        return lo;
-    }
-    if (v > hi) {
-        return hi;
-    }
-    return v;
+void libgui_pointer_set_release_hook(libgui_pointer_release_fn fn) {
+    g_release_hook = fn;
 }
 
-static void clamp_pointer(void) {
-    int32_t max_x = bound_w > 1ULL ? (int32_t)(bound_w - 1ULL) : 0;
-    int32_t max_y = bound_h > 1ULL ? (int32_t)(bound_h - 1ULL) : 0;
-    g_ptr_owner.x = ptr_clamp_bound(g_ptr_owner.x, 0, max_x);
-    g_ptr_owner.y = ptr_clamp_bound(g_ptr_owner.y, 0, max_y);
+void libgui_pointer_set_dirty_hook(libgui_pointer_dirty_fn fn) {
+    g_dirty_hook = fn;
+}
+
+void libgui_pointer_set_present_hook(libgui_pointer_present_fn fn) {
+    g_present_hook = fn;
 }
 
 void pointer_owner_mark_cursor_region(int32_t old_x, int32_t old_y, int32_t new_x, int32_t new_y) {
-    surface_mark_dirty(old_x - 2, old_y - 2, 12, 12);
-    if (new_x != old_x || new_y != old_y) {
-        surface_mark_dirty(new_x - 2, new_y - 2, 12, 12);
+    if (g_dirty_hook != 0) {
+        g_dirty_hook(old_x, old_y, new_x, new_y);
     }
 }
 
 void pointer_owner_set_pos(int32_t nx, int32_t ny, int32_t fb_w, int32_t fb_h) {
     int32_t ox = g_ptr_owner.x;
     int32_t oy = g_ptr_owner.y;
-    int32_t cx = ptr_clamp_bound(nx, 0, fb_w > 0 ? fb_w - 1 : 0);
-    int32_t cy = ptr_clamp_bound(ny, 0, fb_h > 0 ? fb_h - 1 : 0);
+    int32_t cx = libgui_i32_clamp(nx, 0, fb_w > 0 ? fb_w - 1 : 0);
+    int32_t cy = libgui_i32_clamp(ny, 0, fb_h > 0 ? fb_h - 1 : 0);
     if (cx != ox || cy != oy) {
         g_ptr_owner.x = cx;
         g_ptr_owner.y = cy;
@@ -75,8 +67,8 @@ void pointer_owner_update_buttons(uint32_t next_buttons, int32_t px, int32_t py)
     g_ptr_owner.buttons = next_buttons;
     left_down = (next_buttons & 1U) != 0U ? 1U : 0U;
     prev_left = (prev & 1U) != 0U ? 1U : 0U;
-    if (!left_down && prev_left) {
-        input_release_active_action(px, py);
+    if (!left_down && prev_left && g_release_hook != 0) {
+        g_release_hook(px, py);
     }
 }
 
@@ -94,7 +86,12 @@ void libgui_pointer_reset(void) {
 void libgui_pointer_bounds(uint64_t width, uint64_t height) {
     bound_w = width;
     bound_h = height;
-    clamp_pointer();
+    {
+        int32_t max_x = bound_w > 1ULL ? (int32_t)(bound_w - 1ULL) : 0;
+        int32_t max_y = bound_h > 1ULL ? (int32_t)(bound_h - 1ULL) : 0;
+        g_ptr_owner.x = libgui_i32_clamp(g_ptr_owner.x, 0, max_x);
+        g_ptr_owner.y = libgui_i32_clamp(g_ptr_owner.y, 0, max_y);
+    }
 }
 
 void libgui_pointer_warp(int32_t x, int32_t y) {
@@ -223,7 +220,9 @@ void libgui_pointer_pump(void) {
     libgui_pointer_sync_ps2();
     if (g_ptr_owner.x != ox || g_ptr_owner.y != oy) {
         pointer_owner_mark_cursor_region(ox, oy, g_ptr_owner.x, g_ptr_owner.y);
-        gui_desktop_present_damage();
+        if (g_present_hook != 0) {
+            g_present_hook();
+        }
         last_draw_x = g_ptr_owner.x;
         last_draw_y = g_ptr_owner.y;
         have_last_draw = 1;

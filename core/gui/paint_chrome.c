@@ -208,13 +208,13 @@ int32_t active_focused_dock_slot(void) {
     }
     pick = focused_id >= 0 ? focused_id : best_id;
     if (pick >= 0 && (uint32_t)pick == term_id) {
-        return 0;
+        return DESKTOP_DOCK_ITEM_TERM;
     }
     if (pick >= 0 && (uint32_t)pick == sys_id) {
-        return 1;
+        return DESKTOP_DOCK_ITEM_SYSMON;
     }
     if (pick >= 0 && about_id != 0xFFFFFFFFU && (uint32_t)pick == about_id) {
-        return 2;
+        return DESKTOP_DOCK_ITEM_ABOUT;
     }
     return -1;
 }
@@ -311,6 +311,15 @@ void dock_draw_pill_label(ui_rect_t box, ui_rect_t clip, uint32_t fill_col, uint
     dock_render_pill_clean(box, clip, fill_col, col_line(), text_col, label);
 }
 
+void desktop_dock_prepare(libgui_taskbar_t *bar, int32_t sw, int32_t sh) {
+    static const int32_t dock_widths[DESKTOP_DOCK_ITEM_COUNT] = {96, 136, 76, 80};
+    if (bar == 0) {
+        return;
+    }
+    libgui_taskbar_layout(bar, sw, sh, (int32_t)DESKTOP_DOCK_H, 40, 8);
+    libgui_taskbar_set_items(bar, dock_widths, DESKTOP_DOCK_ITEM_COUNT);
+}
+
 void paint_dock(uint64_t sw, uint64_t sh) {
     libgui_taskbar_t bar;
     int32_t slot;
@@ -319,12 +328,13 @@ void paint_dock(uint64_t sw, uint64_t sh) {
     ui_rect_t sysmon_box;
     ui_rect_t about_box;
     ui_rect_t theme_box;
+    libgui_rect_t box;
     uint32_t fill_term;
     uint32_t fill_sys;
     uint32_t fill_abt;
     uint32_t fill_theme;
     uint32_t border;
-    libgui_taskbar_layout(&bar, (int32_t)sw, (int32_t)sh, (int32_t)DESKTOP_DOCK_H, 40, 8);
+    desktop_dock_prepare(&bar, (int32_t)sw, (int32_t)sh);
     libgui_taskbar_set_palette(&bar, col_panel(), col_line(), col_accent(), rgb(30, 41, 59), col_text());
     slot = active_focused_dock_slot();
     if (clip_on) {
@@ -341,29 +351,33 @@ void paint_dock(uint64_t sw, uint64_t sh) {
     libgui_taskbar_set_occlude(1);
     libgui_taskbar_paint_chrome(&bar, clip.x, clip.y, clip.w, clip.h);
     libgui_taskbar_set_occlude(0);
-    term_box.x = bar.term_box.x;
-    term_box.y = bar.term_box.y;
-    term_box.w = bar.term_box.w;
-    term_box.h = bar.term_box.h;
-    sysmon_box.x = bar.sysmon_box.x;
-    sysmon_box.y = bar.sysmon_box.y;
-    sysmon_box.w = bar.sysmon_box.w;
-    sysmon_box.h = bar.sysmon_box.h;
-    about_box.x = bar.about_box.x;
-    about_box.y = bar.about_box.y;
-    about_box.w = bar.about_box.w;
-    about_box.h = bar.about_box.h;
-    theme_box.x = bar.theme_box.x;
-    theme_box.y = bar.theme_box.y;
-    theme_box.w = bar.theme_box.w;
-    theme_box.h = bar.theme_box.h;
+    box = libgui_taskbar_item_box(&bar, DESKTOP_DOCK_ITEM_TERM);
+    term_box.x = box.x;
+    term_box.y = box.y;
+    term_box.w = box.w;
+    term_box.h = box.h;
+    box = libgui_taskbar_item_box(&bar, DESKTOP_DOCK_ITEM_SYSMON);
+    sysmon_box.x = box.x;
+    sysmon_box.y = box.y;
+    sysmon_box.w = box.w;
+    sysmon_box.h = box.h;
+    box = libgui_taskbar_item_box(&bar, DESKTOP_DOCK_ITEM_ABOUT);
+    about_box.x = box.x;
+    about_box.y = box.y;
+    about_box.w = box.w;
+    about_box.h = box.h;
+    box = libgui_taskbar_item_box(&bar, DESKTOP_DOCK_ITEM_THEME);
+    theme_box.x = box.x;
+    theme_box.y = box.y;
+    theme_box.w = box.w;
+    theme_box.h = box.h;
     border = col_line();
     {
         const ui_palette_bundle_t *b = gui_theme_bundle();
         uint32_t inactive = b ? b->pill_inactive : rgb(30, 41, 59);
-        fill_term = slot == 0 ? col_accent() : inactive;
-        fill_sys = slot == 1 ? col_accent() : inactive;
-        fill_abt = slot == 2 ? col_accent() : inactive;
+        fill_term = slot == DESKTOP_DOCK_ITEM_TERM ? col_accent() : inactive;
+        fill_sys = slot == DESKTOP_DOCK_ITEM_SYSMON ? col_accent() : inactive;
+        fill_abt = slot == DESKTOP_DOCK_ITEM_ABOUT ? col_accent() : inactive;
         fill_theme = inactive;
     }
     dock_render_pill_clean(term_box, clip, fill_term, border, col_text(), "Terminal");

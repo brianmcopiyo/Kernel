@@ -20,6 +20,13 @@ libgui_desktop_t desktop_layer;
 static int present_busy;
 static libgui_frame_pace_t g_frame_pace;
 
+void desktop_pointer_mark_dirty(int32_t old_x, int32_t old_y, int32_t new_x, int32_t new_y) {
+    surface_mark_dirty(old_x - 2, old_y - 2, 12, 12);
+    if (new_x != old_x || new_y != old_y) {
+        surface_mark_dirty(new_x - 2, new_y - 2, 12, 12);
+    }
+}
+
 int desktop_window_intersects(uint32_t id) {
     uint64_t x;
     uint64_t y;
@@ -313,6 +320,10 @@ int gui_desktop_start(void) {
     last_buttons = 0U;
     last_tick_paint = pit_get_ticks();
     libgui_init();
+    libgui_fill_set_occlude(paint_span_unoccluded);
+    libgui_pointer_set_release_hook(input_release_active_action);
+    libgui_pointer_set_dirty_hook(desktop_pointer_mark_dirty);
+    libgui_pointer_set_present_hook(gui_desktop_present_damage);
     libgui_frame_pace_init(&g_frame_pace, (uint64_t)pit_get_frequency(), 60ULL);
     libgui_desktop_init(&desktop_layer, 0, 0, (int32_t)fb.width, (int32_t)fb.height);
     libgui_pointer_bounds(fb.width, fb.height);

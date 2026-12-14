@@ -64,16 +64,7 @@ uint32_t libgui_surface_get(uint64_t x, uint64_t y) {
 
 void libgui_surface_emit_rect(int32_t x, int32_t y, int32_t w, int32_t h, uint32_t color,
                               surface_span_sink_fn sink, void *user_ctx) {
-    surface_span_cmd_t cmd;
-    if (w <= 0 || h <= 0 || sink == 0) {
-        return;
-    }
-    cmd.x = x;
-    cmd.y = y;
-    cmd.w = w;
-    cmd.h = h;
-    cmd.color = color;
-    sink(&cmd, user_ctx);
+    libgui_span_emit(x, y, w, h, color, sink, user_ctx);
 }
 
 int libgui_surface_fill(uint64_t x, uint64_t y, uint64_t w, uint64_t h, uint32_t color) {
