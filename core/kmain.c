@@ -31,6 +31,7 @@
 #include "memory.h"
 #include "gpu.h"
 #include "gui.h"
+#include "gui/kernel_api.h"
 #include "../libgui/libgui.h"
 #include "dma.h"
 #include "audit.h"
@@ -264,12 +265,7 @@ void kmain(void) {
     shell_init();
 
     for (;;) {
-        if (gui_desktop_active()) {
-            gui_desktop_idle_step();
-        } else {
-            ps2_mouse_drain();
-        }
-        ps2_keyboard_drain();
+        gui_kernel_idle_step();
         {
             char c;
             while (uart16550_try_getc(COM1_BASE_PORT, &c)) {

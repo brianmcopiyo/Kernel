@@ -3,7 +3,7 @@
 #include "../arch/x86_64/tss.h"
 #include "../mm/vmm.h"
 #include "../arch/variant.h"
-#include "../libgui/bridge.h"
+#include "gui/kernel_api.h"
 
 static struct syscall_state syscall_current;
 static uint8_t syscall_kernel_stack[4096] __attribute__((aligned(16)));
@@ -171,10 +171,10 @@ uint64_t syscall_dispatch(uint64_t number, uint64_t arg0, uint64_t arg1, uint64_
         status = syscall_user_pointer_ok(arg0, arg1 == 0ULL ? 1ULL : arg1) ? SYSCALL_OK : SYSCALL_ERR_BADPTR;
         break;
     case SYSCALL_NR_EVENT:
-        status = (uint64_t)syscall_dispatch_gui_bridge(number, arg0, arg1, arg2, arg3, arg4, arg5);
+        status = (uint64_t)gui_syscall_event(arg0, arg1, arg2, arg3);
         break;
     case SYSCALL_NR_SURFACE:
-        status = (uint64_t)syscall_dispatch_gui_bridge(number, arg0, arg1, arg2, arg3, arg4, arg5);
+        status = (uint64_t)gui_syscall_surface(arg0, arg1, arg2, arg3, arg4, arg5);
         break;
     default:
         status = SYSCALL_ERR_BADNUM;

@@ -25,7 +25,7 @@ void uart16550_init(uint16_t base_port) {
     port_outb(REG_MCR(base_port), MCR_DTR_RTS_OUT2);
 }
 
-static int __attribute__((always_inline, no_caller_saved_registers)) tx_ready(uint16_t base_port) {
+static inline int tx_ready(uint16_t base_port) {
     return (port_inb(REG_LSR(base_port)) & LSR_TX_EMPTY) != 0;
 }
 

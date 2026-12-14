@@ -4,10 +4,12 @@
 #include "gui/theme.h"
 #include "gui/cursor.h"
 #include "gui/window.h"
+#include "gui/kernel_api.h"
 #include "textmetric.h"
 #include "../drivers/gpu/font.h"
 
 void gui_init(void) {
+    gui_kernel_api_init();
     compositor_reset();
     gui_theme_reset();
     widget_reset();

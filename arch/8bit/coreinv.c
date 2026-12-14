@@ -52,7 +52,7 @@ int core8_check(void) {
     uint8_t sleeping;
     uint8_t running = 0;
 
-    if (variant_bank_offset(variant_word_narrow(0x1A5U)) > ARCH_ZERO_PAGE_LIMIT ||
+    if (variant_bank_offset(variant_word_narrow(0x1A5U)) != (uint8_t)(0x1A5U & ARCH_ZERO_PAGE_LIMIT) ||
         variant_add8_sat(0xF0U, 0x20U) != ARCH_BYTE_MAX ||
         variant_add8_wrap(0xF0U, 0x20U) != 0x10U ||
         !variant_extent_ok(0ULL, 16ULL) ||
@@ -62,7 +62,7 @@ int core8_check(void) {
         mask = (uint8_t)(mask | CORE8_BIT_BANK);
     }
 
-    if (IRQ8_COUNT != 8U || irq8_pending_mask() > 0xFFU) {
+    if (IRQ8_COUNT != 8U || (irq8_pending_mask() & (uint8_t)~0xFFU) != 0U) {
         faults = (uint8_t)(faults + 1U);
     } else {
         mask = (uint8_t)(mask | CORE8_BIT_IRQ);

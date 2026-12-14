@@ -30,7 +30,7 @@ static void enqueue_hot(uint8_t scancode, uint8_t alt) {
     hot_head = next;
 }
 
-static char __attribute__((always_inline, no_caller_saved_registers)) apply_shift(char c) {
+static inline char apply_shift(char c) {
     if (c >= 'a' && c <= 'z') {
         return (char)(c - 'a' + 'A');
     }

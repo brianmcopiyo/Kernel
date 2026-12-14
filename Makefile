@@ -127,6 +127,8 @@ BIT64_SUBSYSTEM_SRCS := \
 	core/gui.c \
 	core/gui/surface.c \
 	core/gui/surface_draw.c \
+	core/gui/event.c \
+	core/gui/kernel_api.c \
 	core/gui/widget.c \
 	core/gui/controls.c \
 	core/gui/winops.c \

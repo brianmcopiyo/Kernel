@@ -1,7 +1,7 @@
 #include "ps2_mouse.h"
 #include "../../arch/x86_64/io.h"
 #include "../../arch/x86_64/pic.h"
-#include "../../libgui/bridge.h"
+#include "../../core/gui/event.h"
 
 #define PS2_DATA_PORT 0x60U
 #define PS2_STATUS_PORT 0x64U
@@ -165,10 +165,10 @@ void ps2_mouse_set_coords(int32_t x, int32_t y) {
 void ps2_mouse_drain(void) {
     while (ev_tail != ev_head) {
         struct mouse_event ev = ev_queue[ev_tail];
-        struct libgui_event ge;
+        struct gui_event ge;
         ev_tail = (ev_tail + 1U) % 32U;
         buttons = ev.buttons;
-        ge.type = LIBGUI_EV_MOTION;
+        ge.type = GUI_EV_MOTION;
         ge.x = pos_x + ev.dx;
         ge.y = pos_y + ev.dy;
         ge.dx = ev.dx;
@@ -176,6 +176,6 @@ void ps2_mouse_drain(void) {
         ge.button_mask = ev.buttons;
         ge.scancode = 0U;
         ge.alt = 0U;
-        (void)libgui_event_post(&ge);
+        (void)gui_event_post(&ge);
     }
 }
